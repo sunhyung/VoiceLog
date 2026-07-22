@@ -1,0 +1,140 @@
+import Foundation
+
+/// A saved model answer, kept alongside the recording that produced it.
+///
+/// A summary that disappears when the window closes is barely worth generating — and
+/// regenerating it costs another request, another wait, and on a paid provider another bill.
+public struct IntelligenceNote: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    /// Which prompt produced it, so a list of notes is readable without opening each one.
+    public var promptTitle: String
+    public var text: String
+    /// Recorded because answers are not reproducible across models, and knowing which one
+    /// wrote a summary is the first thing you want when it looks wrong.
+    public var model: String
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        promptTitle: String,
+        text: String,
+        model: String,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.promptTitle = promptTitle
+        self.text = text
+        self.model = model
+        self.createdAt = createdAt
+    }
+}
+
+/// What the caller sees while a request runs.
+public enum IntelligenceEvent: Sendable, Equatable {
+    /// Human-readable progress, for meetings long enough to need more than one request.
+    case status(String)
+    /// A piece of the answer.
+    case text(String)
+}
+
+/// Runs a prompt against a recording, splitting the work when the meeting is too long to send
+/// in one request.
+public struct IntelligenceService: Sendable {
+
+    private let client: LLMClient
+
+    public init(client: LLMClient = LLMClient()) {
+        self.client = client
+    }
+
+    /// Streams the model's answer.
+    ///
+    /// Short meetings go straight to the model. Long ones are condensed chunk by chunk first
+    /// and the condensations are then answered over — the alternative, silently truncating the
+    /// transcript, would produce a confident summary of half a meeting with no sign that
+    /// anything was missing.
+    public func run(
+        prompt: IntelligencePrompt,
+        on recording: Recording,
+        question: String = "",
+        configuration: LLMConfiguration,
+        apiKey: String?,
+        chunkLimit: Int = TranscriptPrompt.defaultChunkLimit
+    ) -> AsyncThrowingStream<IntelligenceEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let chunks = TranscriptPrompt.chunks(recording, limit: chunkLimit)
+                    guard !chunks.isEmpty else { throw LLMError.emptyResponse }
+
+                    let header = TranscriptPrompt.header(for: recording)
+                    let transcript: String
+
+                    if chunks.count == 1 {
+                        transcript = "\(header)\n\n\(chunks[0])"
+                    } else {
+                        var digests: [String] = []
+                        for (index, chunk) in chunks.enumerated() {
+                            try Task.checkCancellation()
+                            continuation.yield(
+                                .status("긴 회의를 나눠 읽는 중… (\(index + 1)/\(chunks.count))"))
+                            let digest = try await client.complete(
+                                system: prompt.system,
+                                user: Self.condensePrompt(
+                                    chunk: chunk, index: index, total: chunks.count,
+                                    question: question),
+                                configuration: configuration,
+                                apiKey: apiKey)
+                            digests.append("── 구간 \(index + 1)/\(chunks.count) ──\n\(digest)")
+                        }
+                        continuation.yield(.status("정리한 내용을 종합하는 중…"))
+                        transcript = "\(header)\n\n" + digests.joined(separator: "\n\n")
+                    }
+
+                    try Task.checkCancellation()
+                    let user = prompt.filled(transcript: transcript, question: question)
+                    for try await piece in client.stream(
+                        system: prompt.system, user: user,
+                        configuration: configuration, apiKey: apiKey)
+                    {
+                        continuation.yield(.text(piece))
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The map step of the long-meeting path.
+    ///
+    /// The instruction insists on keeping speaker names and timecodes: without them the final
+    /// pass could still write a fluent summary, but it could no longer say who committed to
+    /// what — which for a meeting transcript is most of the value.
+    static func condensePrompt(chunk: String, index: Int, total: Int, question: String) -> String {
+        var instruction = """
+            아래는 긴 회의 전사의 \(index + 1)번째 구간입니다(전체 \(total)개 중). 이 구간에서
+            일어난 일을 빠짐없이 정리하세요. 요약이 아니라 압축입니다.
+            - 화자 이름과 타임코드를 그대로 유지하세요.
+            - 결정, 숫자, 날짜, 이름, 약속은 반드시 남기세요.
+            - 이 구간에 없는 내용은 쓰지 마세요.
+            """
+        if !question.isEmpty {
+            instruction += """
+
+                또한 이 구간에 다음 질문과 관련된 내용이 있다면 반드시 포함하세요: \(question)
+                """
+        }
+        return """
+            \(instruction)
+
+            <chunk>
+            \(chunk)
+            </chunk>
+            """
+    }
+}

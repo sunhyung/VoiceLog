@@ -25,6 +25,11 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     public var systemTrackFilename: String?
     public var speakers: [Speaker]
     public var segments: [TranscriptSegment]
+    /// Summaries and answers a language model produced for this recording.
+    ///
+    /// Optional so recordings written before the feature existed still decode; `nil` and `[]`
+    /// mean the same thing here.
+    public var notes: [IntelligenceNote]?
 
     public init(
         id: UUID = UUID(),
@@ -37,7 +42,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         microphoneTrackFilename: String? = nil,
         systemTrackFilename: String? = nil,
         speakers: [Speaker] = [],
-        segments: [TranscriptSegment] = []
+        segments: [TranscriptSegment] = [],
+        notes: [IntelligenceNote]? = nil
     ) {
         self.id = id
         self.title = title
@@ -50,6 +56,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.systemTrackFilename = systemTrackFilename
         self.speakers = speakers
         self.segments = segments
+        self.notes = notes
     }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }
@@ -106,6 +113,24 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
             edited.text = trimmed
             return edited
         }
+        return copy
+    }
+
+    /// A copy with one generated note added, newest first.
+    ///
+    /// Notes accumulate rather than replace: running "요약" and then "액션 아이템" should leave
+    /// you with both, and a second summary is worth keeping next to the first when you have
+    /// corrected the transcript in between.
+    public func addingNote(_ note: IntelligenceNote) -> Recording {
+        var copy = self
+        copy.notes = [note] + (notes ?? [])
+        return copy
+    }
+
+    public func removingNote(withID id: UUID) -> Recording {
+        guard let notes else { return self }
+        var copy = self
+        copy.notes = notes.filter { $0.id != id }
         return copy
     }
 

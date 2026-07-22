@@ -6,18 +6,37 @@ import VoiceLogCore
 
 struct TranscriptView: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var intelligence: IntelligenceViewModel
     let recording: Recording
 
     @State private var player = TrackPlayer()
     @State private var draftTitle = ""
+    /// Remembered across launches: whether the AI pane is wanted is a working preference, not
+    /// a property of any one recording.
+    @AppStorage("VoiceLog.showAIPanel") private var showsAIPanel = true
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-            Divider()
-            transcript
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                Divider()
+                transcript
+            }
+            if showsAIPanel {
+                Divider()
+                IntelligencePanel(
+                    model: model, intelligence: intelligence, recording: recording)
+            }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showsAIPanel.toggle()
+                } label: {
+                    Label("AI 패널", systemImage: "sparkles")
+                }
+                .help(showsAIPanel ? "AI 패널 숨기기" : "AI 패널 보기")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     ForEach(TranscriptFormat.allCases) { format in

@@ -3,6 +3,7 @@ import VoiceLogCore
 
 struct ContentView: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var intelligence: IntelligenceViewModel
 
     @State private var isDropTargeted = false
 
@@ -12,7 +13,7 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300)
         } detail: {
             if let recording = model.selectedRecording {
-                TranscriptView(model: model, recording: recording)
+                TranscriptView(model: model, intelligence: intelligence, recording: recording)
             } else {
                 ContentUnavailableView(
                     "녹음을 선택하세요",

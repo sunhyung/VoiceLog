@@ -1,0 +1,221 @@
+import SwiftUI
+import VoiceLogCore
+
+/// Provider, model, key, and the prompt library.
+struct AISettingsView: View {
+    @Bindable var intelligence: IntelligenceViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var keyDraft = ""
+    @State private var editingPrompt: IntelligencePrompt?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TabView {
+                providerTab.tabItem { Label("제공자", systemImage: "server.rack") }
+                promptTab.tabItem { Label("프롬프트", systemImage: "text.badge.star") }
+            }
+            .padding(.top, 10)
+
+            Divider()
+            HStack {
+                Spacer()
+                Button("완료") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+        }
+        .frame(width: 520, height: 460)
+        .sheet(item: $editingPrompt) { prompt in
+            PromptEditor(prompt: prompt) { edited in
+                intelligence.update(edited)
+            }
+        }
+    }
+
+    // MARK: - Provider
+
+    private var providerTab: some View {
+        Form {
+            Section {
+                Picker("제공자", selection: $intelligence.configuration.provider) {
+                    // Local first, and visibly separated: choosing between "stays on this Mac"
+                    // and "goes to someone's server" is the decision that actually matters here.
+                    Section("이 Mac에서 실행") {
+                        ForEach(LLMProvider.allCases.filter(\.isLocal)) { provider in
+                            Text(provider.displayName).tag(provider)
+                        }
+                    }
+                    Section("클라우드") {
+                        ForEach(LLMProvider.allCases.filter { !$0.isLocal }) { provider in
+                            Text(provider.displayName).tag(provider)
+                        }
+                    }
+                }
+
+                Label(
+                    intelligence.configuration.provider.summary,
+                    systemImage: intelligence.configuration.provider.isLocal
+                        ? "lock.fill" : "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(
+                    intelligence.configuration.provider.isLocal ? Color.secondary : Color.orange)
+
+                TextField("모델", text: $intelligence.configuration.model)
+                TextField(
+                    "엔드포인트 (비우면 기본값)",
+                    text: $intelligence.configuration.baseURLOverride,
+                    prompt: Text(intelligence.configuration.provider.defaultBaseURL))
+            }
+
+            if intelligence.configuration.provider.requiresAPIKey
+                || intelligence.configuration.provider == .custom
+            {
+                Section("API 키") {
+                    HStack {
+                        SecureField(
+                            intelligence.hasAPIKey ? "저장됨 — 바꾸려면 새 키 입력" : "API 키",
+                            text: $keyDraft)
+                        Button("저장") {
+                            intelligence.saveAPIKey(keyDraft)
+                            keyDraft = ""
+                        }
+                        .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    if intelligence.hasAPIKey {
+                        Button("저장된 키 삭제", role: .destructive) {
+                            intelligence.removeAPIKey()
+                            keyDraft = ""
+                        }
+                        .controlSize(.small)
+                    }
+                    Text("키는 macOS 키체인에 저장되며 이 Mac에서만 사용됩니다.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section("고급") {
+                if intelligence.configuration.provider == .anthropic {
+                    Toggle("확장 사고 사용", isOn: $intelligence.configuration.adaptiveThinking)
+                    Text("Claude 4.6 이전 모델을 쓴다면 꺼야 합니다.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Stepper(
+                    "최대 응답 길이: \(intelligence.configuration.maxOutputTokens) 토큰",
+                    value: $intelligence.configuration.maxOutputTokens,
+                    in: 512...32768, step: 1024)
+            }
+        }
+        .formStyle(.grouped)
+        // The Keychain is shared state; something else may have changed it since this sheet
+        // was built.
+        .onAppear { intelligence.refreshKeyPresence() }
+    }
+
+    // MARK: - Prompts
+
+    private var promptTab: some View {
+        VStack(spacing: 0) {
+            List {
+                Section("기본 제공") {
+                    ForEach(PromptLibrary.builtIns) { prompt in
+                        HStack {
+                            Text(prompt.title)
+                            Spacer()
+                            Button("복사해서 편집") {
+                                editingPrompt = intelligence.duplicate(prompt)
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                        }
+                    }
+                }
+                Section("내 프롬프트") {
+                    if intelligence.customPrompts.isEmpty {
+                        Text("아직 없습니다.")
+                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                    }
+                    ForEach(intelligence.customPrompts) { prompt in
+                        HStack {
+                            Text(prompt.title)
+                            Spacer()
+                            Button("편집") { editingPrompt = prompt }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                            Button(role: .destructive) {
+                                intelligence.deleteCustomPrompt(withID: prompt.id)
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            Divider()
+            HStack {
+                Button("새 프롬프트") { editingPrompt = intelligence.addCustomPrompt() }
+                Spacer()
+            }
+            .padding(12)
+        }
+    }
+}
+
+// MARK: - Prompt editor
+
+private struct PromptEditor: View {
+    @State var prompt: IntelligencePrompt
+    let onSave: (IntelligencePrompt) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("제목", text: $prompt.title)
+                .textFieldStyle(.roundedBorder)
+
+            Text("역할 (시스템 프롬프트)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $prompt.system)
+                .font(.callout.monospaced())
+                .frame(height: 90)
+                .border(.quaternary)
+
+            Text("지시문 — {{transcript}} 자리에 전사가 들어갑니다")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextEditor(text: $prompt.template)
+                .font(.callout.monospaced())
+                .frame(minHeight: 160)
+                .border(.quaternary)
+
+            if !prompt.template.contains("{{transcript}}") {
+                Label(
+                    "{{transcript}}가 없어 전사가 지시문 끝에 덧붙습니다.",
+                    systemImage: "info.circle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                Spacer()
+                Button("취소") { dismiss() }
+                Button("저장") {
+                    onSave(prompt)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(prompt.title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(16)
+        .frame(width: 520, height: 520)
+    }
+}

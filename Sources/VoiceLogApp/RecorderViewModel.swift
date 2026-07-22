@@ -310,6 +310,31 @@ final class RecorderViewModel {
         }
     }
 
+    /// Saves a model-generated summary or answer alongside the recording.
+    ///
+    /// Kept here rather than in `IntelligenceViewModel` so the recording store has exactly one
+    /// writer. Two objects saving copies of the same recording is how an edited transcript
+    /// gets silently overwritten by a stale one.
+    func addNote(_ note: IntelligenceNote, to recording: Recording) async {
+        do {
+            try await store.save(recording.addingNote(note))
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteNote(withID id: UUID, from recording: Recording) async {
+        let updated = recording.removingNote(withID: id)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func trackURL(for recording: Recording, track: AudioTrack) async -> URL? {
         await store.trackURL(for: recording, track: track)
     }

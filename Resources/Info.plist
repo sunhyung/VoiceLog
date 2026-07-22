@@ -39,5 +39,19 @@
 	<string>회의 중 내 목소리를 녹음하고 전사하기 위해 마이크를 사용합니다. 녹음과 전사는 모두 이 Mac 안에서만 처리됩니다.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>녹음된 회의 음성을 텍스트로 변환하기 위해 온디바이스 음성 인식을 사용합니다. 음성이 외부로 전송되지 않습니다.</string>
+
+	<!-- Needed only when the AI endpoint is a machine on the LAN rather than this one.
+	     Loopback (localhost Ollama or LM Studio) is exempt, but without this key macOS 15+
+	     silently drops connections to a NAS or desktop running the model. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>같은 네트워크의 다른 기기에서 실행 중인 AI 모델(Ollama, LM Studio 등)에 연결하기 위해 사용합니다. 직접 지정한 주소로만 연결합니다.</string>
+
+	<!-- Local model servers speak plain HTTP. Scoped to local hostnames only: connections to
+	     the public internet still require TLS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

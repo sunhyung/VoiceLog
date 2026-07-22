@@ -1,0 +1,241 @@
+import Foundation
+import Observation
+import OSLog
+import VoiceLogCore
+
+/// Owns everything about talking to a language model: which provider, which prompts, and the
+/// answer currently streaming in.
+///
+/// Kept apart from `RecorderViewModel` because the two have nothing to do with each other —
+/// recording works with no provider configured, and summarising works on a recording made
+/// weeks ago. Bundling them would mean every AI setting change invalidated the recorder view.
+@MainActor
+@Observable
+final class IntelligenceViewModel {
+
+    // MARK: - Settings
+
+    var configuration: LLMConfiguration {
+        didSet {
+            guard configuration != oldValue else { return }
+            if configuration.provider != oldValue.provider {
+                // Each provider has its own key, its own host and its own model names; carrying
+                // any of them across would produce a request that fails for a reason the user
+                // cannot see. Reset to that provider's defaults instead.
+                configuration.baseURLOverride = ""
+                configuration.model = configuration.provider.defaultModel
+                refreshKeyPresence()
+            }
+            persistConfiguration()
+        }
+    }
+
+    var customPrompts: [IntelligencePrompt] {
+        didSet { persistCustomPrompts() }
+    }
+
+    /// Whether a key for the current provider is in the Keychain.
+    ///
+    /// The key itself is never read back into the UI. There is no reason for it to sit in an
+    /// observable object, and a field that shows a stored secret invites shoulder-surfing.
+    private(set) var hasAPIKey = false
+
+    var prompts: [IntelligencePrompt] { PromptLibrary.all(customPrompts: customPrompts) }
+
+    /// True when a request would actually be sent rather than failing on missing settings.
+    var isReady: Bool { configuration.isUsable(hasAPIKey: hasAPIKey) }
+
+    /// Warning to show before anything is sent off this machine.
+    var privacyWarning: String? {
+        configuration.provider.isLocal
+            ? nil
+            : "전사 내용 전체가 \(configuration.provider.displayName) 서버로 전송됩니다."
+    }
+
+    // MARK: - Run state
+
+    private(set) var isRunning = false
+    /// Progress text for long meetings, which take more than one request.
+    private(set) var status = ""
+    /// The answer so far. Shown as it arrives so a slow local model does not look hung.
+    private(set) var streamedText = ""
+    private(set) var runningPromptTitle = ""
+    var errorMessage: String?
+
+    // MARK: - Collaborators
+
+    private let service = IntelligenceService()
+    private let log = Logger(subsystem: "app.voicelog", category: "Intelligence")
+    private var runTask: Task<Void, Never>?
+
+    private static let configurationKey = "VoiceLog.llmConfiguration"
+    private static let promptsKey = "VoiceLog.customPrompts"
+
+    init() {
+        let defaults = UserDefaults.standard
+        let decoder = JSONDecoder()
+
+        if let data = defaults.data(forKey: Self.configurationKey),
+            let saved = try? decoder.decode(LLMConfiguration.self, from: data)
+        {
+            configuration = saved
+        } else {
+            // Local by default. Everything else this app does stays on the Mac; the AI features
+            // should not be the one place that quietly starts uploading meeting transcripts.
+            configuration = LLMConfiguration(provider: .ollama)
+        }
+
+        if let data = defaults.data(forKey: Self.promptsKey),
+            let saved = try? decoder.decode([IntelligencePrompt].self, from: data)
+        {
+            customPrompts = saved
+        } else {
+            customPrompts = []
+        }
+
+        refreshKeyPresence()
+    }
+
+    // MARK: - API keys
+
+    func refreshKeyPresence() {
+        hasAPIKey = APIKeyStore.hasKey(for: configuration.provider)
+    }
+
+    /// Stores a key for the current provider. A blank value removes the stored one.
+    func saveAPIKey(_ key: String) {
+        guard APIKeyStore.setKey(key, for: configuration.provider) else {
+            errorMessage = "키체인에 API 키를 저장하지 못했습니다."
+            return
+        }
+        refreshKeyPresence()
+    }
+
+    func removeAPIKey() {
+        APIKeyStore.removeKey(for: configuration.provider)
+        refreshKeyPresence()
+    }
+
+    // MARK: - Running a prompt
+
+    /// Runs `prompt` against `recording` and returns the finished note, or `nil` if it failed
+    /// or was cancelled.
+    ///
+    /// The caller saves the note rather than this object doing it, because the recording store
+    /// belongs to `RecorderViewModel` and duplicating write access to it in two places is how
+    /// two views end up saving conflicting copies.
+    func run(
+        _ prompt: IntelligencePrompt, on recording: Recording, question: String = ""
+    ) async -> IntelligenceNote? {
+        guard !isRunning else { return nil }
+        guard isReady else {
+            errorMessage =
+                configuration.provider.requiresAPIKey && !hasAPIKey
+                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
+                : LLMError.notConfigured.localizedDescription
+            return nil
+        }
+        guard !recording.segments.isEmpty else {
+            errorMessage = "전사된 내용이 없어 요약할 수 없습니다."
+            return nil
+        }
+
+        isRunning = true
+        status = ""
+        streamedText = ""
+        errorMessage = nil
+        runningPromptTitle = prompt.title
+        defer {
+            isRunning = false
+            status = ""
+            runTask = nil
+        }
+
+        // Read the key here rather than holding it in a property: it lives in memory only for
+        // the duration of the request.
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+
+        let task = Task { @MainActor in
+            do {
+                for try await event in service.run(
+                    prompt: prompt, on: recording, question: question,
+                    configuration: configuration, apiKey: apiKey)
+                {
+                    switch event {
+                    case .status(let text): self.status = text
+                    case .text(let piece): self.streamedText += piece
+                    }
+                }
+            } catch is CancellationError {
+                // Cancelling is a user action, not a failure — leave the partial text visible.
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.log.error("Prompt failed: \(error.localizedDescription)")
+            }
+        }
+        runTask = task
+        await task.value
+
+        let text = streamedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, errorMessage == nil else { return nil }
+        return IntelligenceNote(promptTitle: prompt.title, text: text, model: configuration.model)
+    }
+
+    func cancel() {
+        runTask?.cancel()
+        runTask = nil
+    }
+
+    func clearOutput() {
+        streamedText = ""
+        status = ""
+        runningPromptTitle = ""
+    }
+
+    // MARK: - Custom prompts
+
+    @discardableResult
+    func addCustomPrompt() -> IntelligencePrompt {
+        let prompt = IntelligencePrompt(
+            title: "새 프롬프트",
+            system: PromptLibrary.builtIns[0].system,
+            template: "다음 전사를 바탕으로 …\n\n<transcript>\n{{transcript}}\n</transcript>")
+        customPrompts.append(prompt)
+        return prompt
+    }
+
+    /// Copies a built-in so it can be edited. Built-ins themselves stay untouched, which is
+    /// what makes them a reliable fallback when an edited prompt stops working.
+    @discardableResult
+    func duplicate(_ prompt: IntelligencePrompt) -> IntelligencePrompt {
+        let copy = IntelligencePrompt(
+            title: "\(prompt.title) 복사본",
+            system: prompt.system,
+            template: prompt.template)
+        customPrompts.append(copy)
+        return copy
+    }
+
+    func update(_ prompt: IntelligencePrompt) {
+        guard let index = customPrompts.firstIndex(where: { $0.id == prompt.id }) else { return }
+        customPrompts[index] = prompt
+    }
+
+    func deleteCustomPrompt(withID id: UUID) {
+        customPrompts.removeAll { $0.id == id }
+    }
+
+    // MARK: - Persistence
+
+    private func persistConfiguration() {
+        guard let data = try? JSONEncoder().encode(configuration) else { return }
+        UserDefaults.standard.set(data, forKey: Self.configurationKey)
+    }
+
+    private func persistCustomPrompts() {
+        guard let data = try? JSONEncoder().encode(customPrompts) else { return }
+        UserDefaults.standard.set(data, forKey: Self.promptsKey)
+    }
+}
