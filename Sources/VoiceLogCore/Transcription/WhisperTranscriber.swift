@@ -39,8 +39,18 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
 
     private let log = Logger(subsystem: "app.voicelog", category: "WhisperTranscriber")
     private var pipeline: WhisperKit?
+    private let chunkingStrategy: ChunkingStrategy
 
-    public init() {}
+    /// - Parameter chunkingStrategy: `.none` by default, and deliberately so. WhisperKit's
+    ///   `.vad` strategy splits audio longer than 30 s into chunks it transcribes separately —
+    ///   and `VADAudioChunker.updateSeekOffsetsForResults` *silently discards* any chunk that
+    ///   fails, logging at debug level. On a 38 s test file that lost the first 19 seconds with
+    ///   no error surfaced. `.none` uses Whisper's own sequential 30 s window loop instead,
+    ///   which cannot drop audio. Hallucination over silence is already handled by
+    ///   `noSpeechThreshold` and `compressionRatioThreshold`, not by chunking.
+    public init(chunkingStrategy: ChunkingStrategy = .none) {
+        self.chunkingStrategy = chunkingStrategy
+    }
 
     public func prepare(for locale: Locale) async throws {
         guard Self.whisperLanguageCode(for: locale) != nil else {
@@ -64,9 +74,7 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
             // whole Whisper segment would go to one speaker, and a segment often spans a
             // speaker change.
             wordTimestamps: true,
-            // Whisper hallucinates text over long silences, and a meeting track is mostly
-            // silence for whichever side is listening. VAD chunking skips those stretches.
-            chunkingStrategy: .vad)
+            chunkingStrategy: chunkingStrategy)
 
         let results = try await pipeline.transcribe(
             audioPath: fileURL.path, decodeOptions: options)

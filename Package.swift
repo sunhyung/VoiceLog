@@ -9,6 +9,8 @@ let package = Package(
     products: [
         .library(name: "VoiceLogCore", targets: ["VoiceLogCore"]),
         .executable(name: "VoiceLog", targets: ["VoiceLogApp"]),
+        // Runs both transcription engines over the same file so their output can be compared.
+        .executable(name: "voicelog-eval", targets: ["VoiceLogEval"]),
     ],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.15.5"),
@@ -26,6 +28,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "VoiceLogApp",
+            dependencies: ["VoiceLogCore"]
+        ),
+        .executableTarget(
+            name: "VoiceLogEval",
             dependencies: ["VoiceLogCore"]
         ),
         .testTarget(

@@ -69,6 +69,16 @@ swift build          # 라이브러리 + 앱 빌드
 swift test           # 42개 단위 테스트
 ```
 
+### 두 엔진 비교하기
+
+같은 오디오에 두 전사 엔진을 모두 돌려 결과를 나란히 출력합니다. 화자분리는 한 번만 실행해 공유하므로, 차이는 순수하게 전사 품질에서 옵니다.
+
+```bash
+swift run voicelog-eval ~/Library/Application\ Support/VoiceLog/Recordings/<uuid>/system.wav ko-KR
+```
+
+입력은 16 kHz mono WAV면 무엇이든 됩니다. 어느 엔진을 쓸지 고르기 전에 자기 회의 녹음으로 직접 확인해 보는 용도입니다.
+
 ## 저장 구조
 
 녹음 1건 = 폴더 1개. 복사·백업·삭제를 통째로 할 수 있고, `meta.json`은 자기 폴더 밖을 가리키지 않습니다.
