@@ -45,6 +45,32 @@ public actor MeetingProcessor {
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
     }
 
+    /// Diarizes a track, or returns no spans if the diarizer cannot.
+    ///
+    /// Losing speaker labels is a much smaller loss than losing the transcript. A track with
+    /// no speech at all makes the diarizer throw `No speech detected in audio` — and an
+    /// in-person meeting records exactly that on the system track, since nothing is playing
+    /// through the Mac. Letting that error propagate used to discard the microphone
+    /// transcript that had already succeeded.
+    private func diarizeOrGiveUp(
+        _ fileURL: URL,
+        speakerIDPrefix: String,
+        onProgress: (@Sendable (Double) -> Void)? = nil
+    ) async -> [DiarizedSpan] {
+        do {
+            return try await diarization.diarize(
+                fileURL: fileURL, speakerIDPrefix: speakerIDPrefix, onProgress: onProgress)
+        } catch {
+            log.warning(
+                """
+                Diarization failed for \(fileURL.lastPathComponent, privacy: .public): \
+                \(error.localizedDescription, privacy: .public). \
+                Continuing with a single speaker.
+                """)
+            return []
+        }
+    }
+
     /// Downloads the speech and diarization models if they are not cached.
     ///
     /// Call this before recording starts; both downloads are hundreds of megabytes on first
@@ -65,16 +91,17 @@ public actor MeetingProcessor {
 
         var groups: [[TranscriptSegment]] = []
 
-        if let micURL = capture.microphoneTrackURL {
+        // A track with nothing on it is skipped outright. An in-person meeting records a
+        // silent system track, and Whisper spends about 1.4x the recording's length chewing
+        // through silence to return nothing.
+        if let micURL = capture.microphoneTrackURL, AudioProbe.containsAudibleSound(micURL) {
             onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
             let words = try await transcriber.transcribe(fileURL: micURL, locale: locale)
 
-            let spans: [DiarizedSpan]
+            var spans: [DiarizedSpan] = []
             if diarizesMicrophoneTrack {
                 onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.3))
-                spans = try await diarization.diarize(fileURL: micURL, speakerIDPrefix: "room")
-            } else {
-                spans = []
+                spans = await diarizeOrGiveUp(micURL, speakerIDPrefix: "room")
             }
 
             groups.append(
@@ -83,14 +110,12 @@ public actor MeetingProcessor {
                     fallbackSpeakerID: Speaker.localUserID))
         }
 
-        if let systemURL = capture.systemTrackURL {
+        if let systemURL = capture.systemTrackURL, AudioProbe.containsAudibleSound(systemURL) {
             onProgress?(Progress(stage: .transcribingSystemAudio, fraction: 0.4))
             let words = try await transcriber.transcribe(fileURL: systemURL, locale: locale)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
-            let spans = try await diarization.diarize(
-                fileURL: systemURL, speakerIDPrefix: "system"
-            ) { fraction in
+            let spans = await diarizeOrGiveUp(systemURL, speakerIDPrefix: "system") { fraction in
                 onProgress?(
                     Progress(stage: .identifyingSpeakers, fraction: 0.65 + 0.3 * fraction))
             }
