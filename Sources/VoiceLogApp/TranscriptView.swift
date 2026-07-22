@@ -68,17 +68,24 @@ struct TranscriptView: View {
         .padding(16)
     }
 
+    /// Speaker names are editable in place. For an in-person recording this is the only way
+    /// the transcript can gain a "나" — the diarizer separates the voices in a shared room but
+    /// cannot know which one is the person holding the Mac.
     private var speakerLegend: some View {
-        HStack(spacing: 10) {
-            ForEach(recording.speakers) { speaker in
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(SpeakerPalette.color(for: speaker.colorIndex))
-                        .frame(width: 9, height: 9)
-                    Text(speaker.displayName)
-                        .font(.caption)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                ForEach(recording.speakers) { speaker in
+                    SpeakerNameField(speaker: speaker) { newName in
+                        Task {
+                            await model.renameSpeaker(
+                                withID: speaker.id, in: recording, to: newName)
+                        }
+                    }
                 }
             }
+            Text("화자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
         }
     }
 
@@ -138,6 +145,53 @@ struct TranscriptView: View {
         } catch {
             model.errorMessage = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Editable speaker name
+
+private struct SpeakerNameField: View {
+    let speaker: Speaker
+    let onCommit: (String) -> Void
+
+    @State private var draft: String = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(SpeakerPalette.color(for: speaker.colorIndex))
+                .frame(width: 9, height: 9)
+            TextField("이름", text: $draft)
+                .textFieldStyle(.plain)
+                .font(.caption)
+                .focused($isFocused)
+                .frame(width: 72)
+                .onSubmit { commit() }
+                // Committing on focus loss too: clicking away is how people expect an inline
+                // field to save, and losing the edit silently would be worse than saving it.
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { commit() }
+                }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(.quaternary.opacity(isFocused ? 0.8 : 0.35), in: .capsule)
+        .onAppear { draft = speaker.displayName }
+        .onChange(of: speaker.displayName) { _, name in
+            // Keep in step when the recording is reloaded after a save elsewhere.
+            if !isFocused { draft = name }
+        }
+    }
+
+    private func commit() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            draft = speaker.displayName  // reject a blank name rather than persist it
+            return
+        }
+        guard trimmed != speaker.displayName else { return }
+        onCommit(trimmed)
     }
 }
 

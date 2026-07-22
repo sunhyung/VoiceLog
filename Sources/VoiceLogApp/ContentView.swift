@@ -150,10 +150,17 @@ private struct RecorderPanel: View {
     @ViewBuilder
     private var settings: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle("내 마이크", isOn: $model.capturesMicrophone)
-            Toggle("상대 음성(시스템 오디오)", isOn: $model.capturesSystemAudio)
-            Toggle("한 공간에 여러 명", isOn: $model.diarizesMicrophoneTrack)
-                .help("이 Mac의 마이크를 여러 사람이 함께 쓸 때 켜세요.")
+            Picker("회의 유형", selection: $model.meetingMode) {
+                ForEach(MeetingMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Text(model.meetingMode.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             // Rendered only once the list is known. A Picker whose selection matches none of
             // its options silently rewrites the binding to the first option — and for the
@@ -206,8 +213,7 @@ private struct RecorderPanel: View {
         case .idle:
             return model.modelsReady ? "녹음할 준비가 되었습니다." : "모델을 내려받는 중입니다…"
         case .recording:
-            var tracks: [String] = []
-            if model.capturesMicrophone { tracks.append("마이크") }
+            var tracks = ["마이크"]
             if model.capturesSystemAudio { tracks.append("시스템 오디오") }
             return "녹음 중 · " + tracks.joined(separator: " + ")
         case .processing(_, let fraction):

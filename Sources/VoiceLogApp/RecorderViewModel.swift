@@ -52,10 +52,19 @@ final class RecorderViewModel {
             }
         }
     }
-    var capturesMicrophone = true
-    var capturesSystemAudio = true
-    /// Enable when several people share this Mac's microphone in one room.
-    var diarizesMicrophoneTrack = false
+    /// How this meeting is being held. Drives what gets captured and how speakers are found.
+    var meetingMode: MeetingMode = .remote {
+        didSet {
+            guard meetingMode != oldValue else { return }
+            UserDefaults.standard.set(meetingMode.rawValue, forKey: Self.meetingModeDefaultsKey)
+        }
+    }
+
+    // Derived from the mode rather than stored, so the capture settings can never drift into
+    // a combination that records the wrong thing.
+    var capturesMicrophone: Bool { meetingMode.capturesMicrophone }
+    var capturesSystemAudio: Bool { meetingMode.capturesSystemAudio }
+    var diarizesMicrophoneTrack: Bool { meetingMode.diarizesMicrophoneTrack }
 
     var selectedRecording: Recording? {
         recordings.first { $0.id == selectedRecordingID }
@@ -72,6 +81,7 @@ final class RecorderViewModel {
 
     private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
+    private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: Self.localeDefaultsKey) {
@@ -81,6 +91,11 @@ final class RecorderViewModel {
             let engine = TranscriptionEngine(rawValue: saved)
         {
             transcriptionEngine = engine
+        }
+        if let saved = UserDefaults.standard.string(forKey: Self.meetingModeDefaultsKey),
+            let mode = MeetingMode(rawValue: saved)
+        {
+            meetingMode = mode
         }
     }
 
@@ -132,10 +147,7 @@ final class RecorderViewModel {
 
     func startRecording() async {
         guard phase == .idle else { return }
-        guard capturesMicrophone || capturesSystemAudio else {
-            errorMessage = "마이크와 시스템 오디오 중 최소 하나는 켜야 합니다."
-            return
-        }
+        // No "nothing selected" case to guard: every MeetingMode records the microphone.
 
         let id = UUID()
         do {
@@ -243,6 +255,23 @@ final class RecorderViewModel {
     func rename(_ recording: Recording, to title: String) async {
         var updated = recording
         updated.title = title
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Renames one speaker within a recording and saves.
+    ///
+    /// This is how an in-person transcript gets a "나": the diarizer can separate the voices
+    /// in a shared room but has no way to know which one is the person holding the Mac, so
+    /// the user says which.
+    func renameSpeaker(withID speakerID: String, in recording: Recording, to newName: String) async
+    {
+        let updated = recording.renamingSpeaker(withID: speakerID, to: newName)
+        guard updated != recording else { return }
         do {
             try await store.save(updated)
             await refreshRecordings()

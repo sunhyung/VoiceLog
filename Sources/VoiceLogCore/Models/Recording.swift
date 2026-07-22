@@ -57,6 +57,29 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         speaker(withID: id)?.displayName ?? id
     }
 
+    /// A copy with one speaker renamed.
+    ///
+    /// In-person recordings cannot tell which cluster is the person holding the Mac, so the
+    /// transcript starts with everyone labelled "참석자 N" and the user corrects it here —
+    /// typically by renaming one of them to "나". Only `displayName` changes; segments keep
+    /// referring to the speaker by `id`, so nothing else has to be rewritten.
+    ///
+    /// A blank or whitespace-only name is ignored rather than persisted, since an unnamed
+    /// speaker would leave the transcript unreadable.
+    public func renamingSpeaker(withID id: String, to newName: String) -> Recording {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return self }
+
+        var copy = self
+        copy.speakers = speakers.map { speaker in
+            guard speaker.id == id else { return speaker }
+            var renamed = speaker
+            renamed.displayName = trimmed
+            return renamed
+        }
+        return copy
+    }
+
     /// A default title built from when the meeting happened.
     public static func defaultTitle(for date: Date, locale: Locale = .current) -> String {
         let formatter = DateFormatter()
