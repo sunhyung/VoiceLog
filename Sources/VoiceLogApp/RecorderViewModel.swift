@@ -29,11 +29,19 @@ final class RecorderViewModel {
 
     /// BCP-47 identifier of the meeting language, e.g. `"ko-KR"`.
     var localeIdentifier: String = Locale.current.identifier(.bcp47) {
-        didSet { UserDefaults.standard.set(localeIdentifier, forKey: Self.localeDefaultsKey) }
+        didSet {
+            guard localeIdentifier != oldValue else { return }
+            // Only persist a choice made against a populated list. A SwiftUI Picker rewrites
+            // its binding to the first option whenever the selection is not among the options,
+            // so while `availableLocales` is still empty any write here is the framework
+            // talking, not the user. Persisting those wrote a language nobody picked.
+            guard !availableLocales.isEmpty else { return }
+            UserDefaults.standard.set(localeIdentifier, forKey: Self.localeDefaultsKey)
+        }
     }
     /// Which recognizer to transcribe with. Changing it re-reads the supported languages,
     /// since Whisper and Apple do not cover the same set.
-    var transcriptionEngine: TranscriptionEngine = .apple {
+    var transcriptionEngine: TranscriptionEngine = .whisperLargeV3 {
         didSet {
             guard transcriptionEngine != oldValue else { return }
             UserDefaults.standard.set(transcriptionEngine.rawValue, forKey: Self.engineDefaultsKey)

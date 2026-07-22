@@ -6,9 +6,11 @@ import Speech
 
 /// Transcribes with Apple's on-device speech models (`SpeechAnalyzer`, macOS 26).
 ///
-/// The default engine: the models ship with the OS, start instantly, and support Korean.
-/// ``WhisperTranscriber`` is the alternative when a meeting mixes Korean and English heavily
-/// enough that Whisper's stronger code-switching is worth its download and slower processing.
+/// The fast option: the models ship with the OS, need almost no download, and transcribe far
+/// quicker than real time. ``WhisperTranscriber`` is the default because it is markedly more
+/// accurate on Korean — on a 33 s synthetic meeting this engine dropped one utterance entirely
+/// and reduced another to two syllables — but this is the right choice when turnaround matters
+/// more than transcript quality, or when the ~630 MB Whisper download is unwelcome.
 ///
 /// `.audioTimeRange` is requested so every run of the result carries the span it was spoken
 /// in. Those spans are what ``TranscriptMerger`` matches against diarizer output; without

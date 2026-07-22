@@ -37,7 +37,9 @@ public actor MeetingProcessor {
     private let diarization = DiarizationEngine()
     private let log = Logger(subsystem: "app.voicelog", category: "MeetingProcessor")
 
-    public init(engine: TranscriptionEngine = .apple, diarizesMicrophoneTrack: Bool = false) {
+    public init(
+        engine: TranscriptionEngine = .whisperLargeV3, diarizesMicrophoneTrack: Bool = false
+    ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack

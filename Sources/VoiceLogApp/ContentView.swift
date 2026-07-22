@@ -155,13 +155,21 @@ private struct RecorderPanel: View {
             Toggle("한 공간에 여러 명", isOn: $model.diarizesMicrophoneTrack)
                 .help("이 Mac의 마이크를 여러 사람이 함께 쓸 때 켜세요.")
 
-            Picker("언어", selection: $model.localeIdentifier) {
-                ForEach(model.availableLocales, id: \.identifier) { locale in
-                    Text(RecorderViewModel.displayName(for: locale))
-                        .tag(locale.identifier(.bcp47))
+            // Rendered only once the list is known. A Picker whose selection matches none of
+            // its options silently rewrites the binding to the first option — and for the
+            // instant before `load()` fills this in, the list is empty, which is exactly that
+            // case. That transient used to persist a language the user never chose.
+            if model.availableLocales.isEmpty {
+                LabeledContent("언어", value: "불러오는 중…")
+            } else {
+                Picker("언어", selection: $model.localeIdentifier) {
+                    ForEach(model.availableLocales, id: \.identifier) { locale in
+                        Text(RecorderViewModel.displayName(for: locale))
+                            .tag(locale.identifier(.bcp47))
+                    }
                 }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
 
             Picker("전사 엔진", selection: $model.transcriptionEngine) {
                 ForEach(TranscriptionEngine.allCases) { engine in

@@ -8,9 +8,14 @@ import WhisperKit
 /// family, no Python runtime, no `ffmpeg`, and no Hugging Face token, so it can ship inside
 /// a signed `.app`.
 ///
-/// Whisper is offered because it generally handles Korean/English code-switching better than
-/// Apple's recognizer, which is exactly the shape of a lot of real meetings. The cost is a
-/// ~630 MB first-run download and slower processing.
+/// The default engine, chosen on measured Korean accuracy: over a 33 s synthetic three-speaker
+/// meeting it transcribed 5 of 7 utterances exactly, against 2 of 7 for ``AppleTranscriber``,
+/// which additionally dropped one utterance entirely. The cost is a ~630 MB first-run download
+/// and roughly 8x-real-time processing instead of Apple's ~100x.
+///
+/// Whisper is also reputed to handle Korean/English code-switching better, but that is *not*
+/// verified here: synthesised Korean speech spells Latin words out letter by letter, so the
+/// test audio could not contain real code-switching. Only human recordings can settle it.
 ///
 /// - Important: Like ``DiarizationEngine``, this is a class rather than an actor because
 ///   `WhisperKit` is a non-`Sendable` class with nonisolated async methods. It must not be
