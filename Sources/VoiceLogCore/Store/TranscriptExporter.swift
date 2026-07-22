@@ -44,6 +44,47 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
     }
 }
 
+/// Formats whose output is bytes rather than text.
+///
+/// Kept apart from `TranscriptFormat` rather than folded into it. The text formats all return a
+/// `String` and a single API can serve them; PDF and Word return `Data`, and merging the two
+/// would force every caller to handle a `Data` it has no use for — or force these two through a
+/// string, which cannot hold either of them.
+public enum DocumentFormat: String, Codable, Sendable, CaseIterable, Identifiable {
+    case pdf
+    case docx
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .pdf: return "PDF"
+        case .docx: return "Word (.docx)"
+        }
+    }
+
+    public var fileExtension: String { rawValue }
+
+    public var contentType: UTType {
+        switch self {
+        case .pdf: return .pdf
+        // The Word type is not a system constant; identifying it by extension is what the save
+        // panel needs, and an unknown identifier would leave the panel with no extension at all.
+        case .docx: return UTType(filenameExtension: "docx") ?? .data
+        }
+    }
+
+    /// The bytes for `recording` in this format.
+    public func data(
+        for recording: Recording, locale: Locale = .current, timeZone: TimeZone = .current
+    ) -> Data {
+        switch self {
+        case .pdf: return PDFExporter.export(recording, locale: locale, timeZone: timeZone)
+        case .docx: return DocxExporter.export(recording, locale: locale, timeZone: timeZone)
+        }
+    }
+}
+
 /// Renders a recording into any supported text format.
 ///
 /// Subtitle formats exist because a transcript is only half of what people want from a
@@ -85,6 +126,14 @@ public enum TranscriptExporter {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let base = safeTitle.isEmpty ? "transcript" : safeTitle
         return "\(base).\(format.fileExtension)"
+    }
+
+    public static func suggestedFilename(for recording: Recording, document: DocumentFormat)
+        -> String
+    {
+        let base = (suggestedFilename(for: recording, format: .plainText) as NSString)
+            .deletingPathExtension
+        return "\(base).\(document.fileExtension)"
     }
 
     // MARK: - Formats

@@ -45,6 +45,9 @@ struct TranscriptView: View {
                     ForEach(TranscriptFormat.allCases) { format in
                         Button(format.displayName) { export(as: format, translation: nil) }
                     }
+                    Divider()
+                    Button("PDF") { exportDocument(.pdf, translation: nil) }
+                    Button("Word (.docx)") { exportDocument(.docx, translation: nil) }
                     if let translations = recording.translations, !translations.isEmpty {
                         Divider()
                         ForEach(translations) { translation in
@@ -53,6 +56,11 @@ struct TranscriptView: View {
                                     Button(format.displayName) {
                                         export(as: format, translation: translation)
                                     }
+                                }
+                                Divider()
+                                Button("PDF") { exportDocument(.pdf, translation: translation) }
+                                Button("Word (.docx)") {
+                                    exportDocument(.docx, translation: translation)
                                 }
                             }
                         }
@@ -174,6 +182,31 @@ struct TranscriptView: View {
     }
 
     // MARK: - Export
+
+    private func exportDocument(_ format: DocumentFormat, translation: TranslatedTranscript?) {
+        let subject = translation.map { recording.applyingTranslation($0) } ?? recording
+
+        let panel = NSSavePanel()
+        var name = TranscriptExporter.suggestedFilename(for: subject, document: format)
+        if let translation {
+            let stem = (name as NSString).deletingPathExtension
+            name = "\(stem).\(translation.languageIdentifier).\(format.fileExtension)"
+        }
+        panel.nameFieldStringValue = name
+        panel.allowedContentTypes = [format.contentType]
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Rendering can take a moment on a long meeting, and it does not need the main thread.
+        Task.detached {
+            let data = format.data(for: subject)
+            do {
+                try data.write(to: url, options: .atomic)
+            } catch {
+                await MainActor.run { model.errorMessage = error.localizedDescription }
+            }
+        }
+    }
 
     private func export(as format: TranscriptFormat, translation: TranslatedTranscript?) {
         // The exported recording is the original with its text swapped, so timings and speakers
