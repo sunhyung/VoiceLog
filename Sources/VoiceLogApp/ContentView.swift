@@ -154,6 +154,8 @@ private struct RecorderPanel: View {
 
             importButton
 
+            watchFolderControl
+
             settings
         }
         .padding(14)
@@ -177,6 +179,68 @@ private struct RecorderPanel: View {
         }
         .controlSize(.small)
         .disabled(model.phase.isBusy)
+    }
+
+    /// Picks a folder whose new files get transcribed on their own.
+    ///
+    /// The status line names the folder rather than just saying "on": a watch folder that is
+    /// quietly pointed at the wrong directory looks identical to one that is broken.
+    @ViewBuilder
+    private var watchFolderControl: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: model.isWatchingFolder ? "folder.fill.badge.gearshape" : "folder.badge.gearshape")
+                    .foregroundStyle(model.isWatchingFolder ? Color.accentColor : Color.secondary)
+                if let folder = model.watchFolderURL {
+                    Text(folder.lastPathComponent)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(folder.path)
+                } else {
+                    Text("감시 폴더 없음")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Menu {
+                    Button(model.isWatchingFolder ? "폴더 바꾸기…" : "폴더 선택…") {
+                        chooseWatchFolder()
+                    }
+                    if model.isWatchingFolder {
+                        Button("감시 중지", role: .destructive) {
+                            model.setWatchFolder(nil)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+            .font(.callout)
+
+            if model.isWatchingFolder {
+                Text(
+                    model.isImportingFromWatchFolder
+                        ? "새 파일을 가져오는 중…"
+                        : "이 폴더에 새로 들어오는 오디오·비디오를 자동으로 전사합니다."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func chooseWatchFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "감시 시작"
+        panel.message = "이 폴더에 들어오는 오디오·비디오 파일이 자동으로 전사됩니다."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.setWatchFolder(url)
     }
 
     private var recordButton: some View {

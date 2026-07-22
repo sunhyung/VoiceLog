@@ -68,6 +68,17 @@ final class RecorderViewModel {
     var capturesSystemAudio: Bool { meetingMode.capturesSystemAudio }
     var diarizesMicrophoneTrack: Bool { meetingMode.diarizesMicrophoneTrack }
 
+    /// Folder whose new audio and video files are transcribed automatically, or `nil` when the
+    /// feature is off.
+    ///
+    /// Stored as a plain path rather than a security-scoped bookmark: this app is not
+    /// sandboxed, so a bookmark would buy nothing and cost a resolution step that can fail
+    /// silently on an unmounted volume.
+    private(set) var watchFolderURL: URL?
+    var isWatchingFolder: Bool { watchFolderURL != nil }
+    /// Set while the watcher is importing, so the UI can say why the app is busy on its own.
+    private(set) var isImportingFromWatchFolder = false
+
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
@@ -97,6 +108,16 @@ final class RecorderViewModel {
     private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
     private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
+    private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
+    private static let ledgerDefaultsKey = "VoiceLog.importLedger"
+
+    /// How often the watch folder is listed. Long enough to cost nothing, short enough that
+    /// dropping a file in feels like it worked.
+    private static let watchInterval = Duration.seconds(5)
+
+    private var watcher: FolderWatcher?
+    private var watchTask: Task<Void, Never>?
+    private var ledger = ImportLedger()
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: Self.localeDefaultsKey) {
@@ -112,6 +133,16 @@ final class RecorderViewModel {
         {
             meetingMode = mode
         }
+        if let path = UserDefaults.standard.string(forKey: Self.watchFolderDefaultsKey),
+            !path.isEmpty
+        {
+            watchFolderURL = URL(fileURLWithPath: path)
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.ledgerDefaultsKey),
+            let saved = try? JSONDecoder().decode(ImportLedger.self, from: data)
+        {
+            ledger = saved
+        }
     }
 
     // MARK: - Lifecycle
@@ -119,6 +150,7 @@ final class RecorderViewModel {
     func load() async {
         await refreshRecordings()
         await refreshLocales()
+        startWatching()
     }
 
     private func refreshLocales() async {
@@ -414,6 +446,64 @@ final class RecorderViewModel {
 
         phase = .idle
         await refreshRecordings()
+    }
+
+    // MARK: - Watch folder
+
+    /// Points the watcher at `url`, or turns it off when `url` is `nil`.
+    func setWatchFolder(_ url: URL?) {
+        stopWatching()
+        watchFolderURL = url
+        UserDefaults.standard.set(url?.path, forKey: Self.watchFolderDefaultsKey)
+        startWatching()
+    }
+
+    private func startWatching() {
+        guard let directory = watchFolderURL, watchTask == nil else { return }
+        let watcher = FolderWatcher(directory: directory)
+        self.watcher = watcher
+
+        watchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.watchInterval)
+                guard !Task.isCancelled else { return }
+                await self?.importSettledFiles(from: watcher)
+            }
+        }
+    }
+
+    private func stopWatching() {
+        watchTask?.cancel()
+        watchTask = nil
+        watcher = nil
+    }
+
+    /// Imports whatever has finished arriving since the last poll.
+    ///
+    /// Skipped entirely while anything else is running. Recording is the case that matters:
+    /// starting a transcription mid-meeting would compete for the same models and could make
+    /// the recording itself stutter, and the files will still be there in five seconds.
+    private func importSettledFiles(from watcher: FolderWatcher) async {
+        guard phase == .idle else { return }
+
+        let fresh = ledger.newFiles(among: await watcher.poll())
+        guard !fresh.isEmpty else { return }
+
+        isImportingFromWatchFolder = true
+        defer { isImportingFromWatchFolder = false }
+
+        await importFiles(at: fresh.map(\.url))
+
+        // Recorded after the attempt, and whether or not it succeeded. Recording beforehand
+        // would lose a file for good if the app quit mid-import; never recording a failure
+        // would retry a corrupt file every five seconds, forever.
+        for file in fresh { ledger.record(file) }
+        persistLedger()
+    }
+
+    private func persistLedger() {
+        guard let data = try? JSONEncoder().encode(ledger) else { return }
+        UserDefaults.standard.set(data, forKey: Self.ledgerDefaultsKey)
     }
 
     private func refreshRecordings() async {
