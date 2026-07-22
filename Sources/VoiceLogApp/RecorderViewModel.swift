@@ -367,6 +367,27 @@ final class RecorderViewModel {
         }
     }
 
+    /// Saves a translation beside the original transcript.
+    func addTranslation(_ translation: TranslatedTranscript, to recording: Recording) async {
+        do {
+            try await store.save(recording.addingTranslation(translation))
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteTranslation(for languageIdentifier: String, from recording: Recording) async {
+        let updated = recording.removingTranslation(for: languageIdentifier)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func trackURL(for recording: Recording, track: AudioTrack) async -> URL? {
         await store.trackURL(for: recording, track: track)
     }

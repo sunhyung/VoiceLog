@@ -39,8 +39,23 @@ struct TranscriptView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    // Formats first, translations as sub-menus. A translated transcript is the
+                    // point of translating at all — subtitles in the viewer's language — so it
+                    // belongs in the same menu as the original, not behind a separate flow.
                     ForEach(TranscriptFormat.allCases) { format in
-                        Button(format.displayName) { export(as: format) }
+                        Button(format.displayName) { export(as: format, translation: nil) }
+                    }
+                    if let translations = recording.translations, !translations.isEmpty {
+                        Divider()
+                        ForEach(translations) { translation in
+                            Menu(translation.displayName) {
+                                ForEach(TranscriptFormat.allCases) { format in
+                                    Button(format.displayName) {
+                                        export(as: format, translation: translation)
+                                    }
+                                }
+                            }
+                        }
                     }
                 } label: {
                     Label("내보내기", systemImage: "square.and.arrow.up")
@@ -160,16 +175,27 @@ struct TranscriptView: View {
 
     // MARK: - Export
 
-    private func export(as format: TranscriptFormat) {
+    private func export(as format: TranscriptFormat, translation: TranslatedTranscript?) {
+        // The exported recording is the original with its text swapped, so timings and speakers
+        // survive; only the words change.
+        let subject = translation.map { recording.applyingTranslation($0) } ?? recording
+
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = TranscriptExporter.suggestedFilename(
-            for: recording, format: format)
+        var name = TranscriptExporter.suggestedFilename(for: subject, format: format)
+        if let translation {
+            // Distinguishes the file on disk, where two exports of one meeting would otherwise
+            // be indistinguishable until opened.
+            let stem = (name as NSString).deletingPathExtension
+            let ext = (name as NSString).pathExtension
+            name = "\(stem).\(translation.languageIdentifier).\(ext)"
+        }
+        panel.nameFieldStringValue = name
         panel.allowedContentTypes = [format.contentType]
         panel.canCreateDirectories = true
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try model.transcript(for: recording, as: format)
+            try model.transcript(for: subject, as: format)
                 .write(to: url, atomically: true, encoding: .utf8)
         } catch {
             model.errorMessage = error.localizedDescription

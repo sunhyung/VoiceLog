@@ -30,6 +30,12 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// Optional so recordings written before the feature existed still decode; `nil` and `[]`
     /// mean the same thing here.
     public var notes: [IntelligenceNote]?
+    /// Translations of this transcript, one per target language.
+    ///
+    /// Kept beside the original rather than replacing it: the transcript is the record of what
+    /// was said, and a translation is an interpretation of it. Losing the source to a
+    /// translation would make a mistranslation permanent and uncheckable.
+    public var translations: [TranslatedTranscript]?
 
     public init(
         id: UUID = UUID(),
@@ -43,7 +49,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         systemTrackFilename: String? = nil,
         speakers: [Speaker] = [],
         segments: [TranscriptSegment] = [],
-        notes: [IntelligenceNote]? = nil
+        notes: [IntelligenceNote]? = nil,
+        translations: [TranslatedTranscript]? = nil
     ) {
         self.id = id
         self.title = title
@@ -57,6 +64,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.speakers = speakers
         self.segments = segments
         self.notes = notes
+        self.translations = translations
     }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }
@@ -131,6 +139,50 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         guard let notes else { return self }
         var copy = self
         copy.notes = notes.filter { $0.id != id }
+        return copy
+    }
+
+    public func translation(for languageIdentifier: String) -> TranslatedTranscript? {
+        translations?.first { $0.languageIdentifier == languageIdentifier }
+    }
+
+    /// A copy with `translation` stored, replacing any existing one for the same language.
+    ///
+    /// Replacing rather than accumulating: two translations into the same language are two
+    /// attempts at one thing, and keeping both would leave the export menu asking which
+    /// English the user meant.
+    public func addingTranslation(_ translation: TranslatedTranscript) -> Recording {
+        var copy = self
+        var existing = translations ?? []
+        existing.removeAll { $0.languageIdentifier == translation.languageIdentifier }
+        copy.translations = existing + [translation]
+        return copy
+    }
+
+    /// A copy whose segment texts are `translation`'s, for handing to the exporter.
+    ///
+    /// Producing a translated *recording* rather than teaching every export format about
+    /// translations keeps the change in one place and makes the exported file exactly what it
+    /// claims to be: this transcript, in that language. Timings, speakers and segment
+    /// identities are untouched, so subtitles still line up with the audio.
+    ///
+    /// For export only — never save the result. It carries the original's `id`, so storing it
+    /// would overwrite the source transcript with its own translation.
+    public func applyingTranslation(_ translation: TranslatedTranscript) -> Recording {
+        var copy = self
+        copy.localeIdentifier = translation.languageIdentifier
+        copy.segments = segments.map { segment in
+            var translated = segment
+            translated.text = translation.text(for: segment)
+            return translated
+        }
+        return copy
+    }
+
+    public func removingTranslation(for languageIdentifier: String) -> Recording {
+        guard let translations else { return self }
+        var copy = self
+        copy.translations = translations.filter { $0.languageIdentifier != languageIdentifier }
         return copy
     }
 

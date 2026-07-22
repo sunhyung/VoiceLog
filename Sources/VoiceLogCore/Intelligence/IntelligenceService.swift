@@ -110,6 +110,50 @@ public struct IntelligenceService: Sendable {
         }
     }
 
+    // MARK: - Translation
+
+    /// Translates every segment into `languageIdentifier`, batch by batch.
+    ///
+    /// Batches run one after another rather than concurrently. Firing twenty requests at once
+    /// would be faster against a cloud provider and would flatten a local model — and the local
+    /// case is the default here. Sequential also means a rate limit stops the run at a known
+    /// point instead of scattering failures across the transcript.
+    ///
+    /// Returns a translation covering whatever succeeded. A batch whose reply cannot be matched
+    /// back to its segments is skipped, not guessed at: those segments keep their original text
+    /// and `coverage` reports the shortfall.
+    public func translate(
+        _ recording: Recording,
+        to languageIdentifier: String,
+        configuration: LLMConfiguration,
+        apiKey: String?,
+        batchLimit: Int = TranscriptTranslator.defaultBatchLimit,
+        onProgress: (@Sendable (Int, Int) -> Void)? = nil
+    ) async throws -> TranslatedTranscript {
+        let batches = TranscriptTranslator.batches(recording.segments, limit: batchLimit)
+        guard !batches.isEmpty else { throw LLMError.emptyResponse }
+
+        let system = TranscriptTranslator.systemPrompt(targetLanguage: languageIdentifier)
+        var texts: [String: String] = [:]
+
+        for (index, batch) in batches.enumerated() {
+            try Task.checkCancellation()
+            onProgress?(index + 1, batches.count)
+
+            let reply = try await client.complete(
+                system: system,
+                user: TranscriptTranslator.userPrompt(for: batch),
+                configuration: configuration,
+                apiKey: apiKey)
+
+            texts.merge(TranscriptTranslator.parse(reply, for: batch)) { _, new in new }
+        }
+
+        guard !texts.isEmpty else { throw LLMError.emptyResponse }
+        return TranslatedTranscript(
+            languageIdentifier: languageIdentifier, texts: texts, model: configuration.model)
+    }
+
     /// The map step of the long-meeting path.
     ///
     /// The instruction insists on keeping speaker names and timecodes: without them the final

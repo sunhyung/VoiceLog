@@ -183,6 +183,91 @@ final class IntelligenceViewModel {
         return IntelligenceNote(promptTitle: prompt.title, text: text, model: configuration.model)
     }
 
+    // MARK: - Translation
+
+    /// Languages offered in the translate menu.
+    ///
+    /// A short curated list rather than every locale the system knows: the picker is for the
+    /// handful of languages a meeting actually gets translated into, and a thousand-entry menu
+    /// would make the common case slower, not more capable. Any other language is still
+    /// reachable by writing a custom prompt.
+    static let translationTargets = [
+        "en", "ko", "ja", "zh-Hans", "es", "fr", "de", "pt", "vi", "th", "id", "ru",
+    ]
+
+    static func languageName(_ identifier: String) -> String {
+        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+
+    private(set) var translationProgress: String = ""
+
+    /// Translates the whole transcript, returning the result for the caller to save.
+    func translate(_ recording: Recording, to languageIdentifier: String) async
+        -> TranslatedTranscript?
+    {
+        guard !isRunning else { return nil }
+        guard isReady else {
+            errorMessage =
+                configuration.provider.requiresAPIKey && !hasAPIKey
+                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
+                : LLMError.notConfigured.localizedDescription
+            return nil
+        }
+        guard !recording.segments.isEmpty else {
+            errorMessage = "전사된 내용이 없어 번역할 수 없습니다."
+            return nil
+        }
+
+        isRunning = true
+        errorMessage = nil
+        runningPromptTitle = "\(Self.languageName(languageIdentifier))(으)로 번역"
+        translationProgress = ""
+        defer {
+            isRunning = false
+            translationProgress = ""
+            runTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+
+        var result: TranslatedTranscript?
+        let task = Task { @MainActor in
+            do {
+                result = try await service.translate(
+                    recording, to: languageIdentifier,
+                    configuration: configuration, apiKey: apiKey
+                ) { done, total in
+                    Task { @MainActor in
+                        self.translationProgress = "번역 중… (\(done)/\(total))"
+                    }
+                }
+            } catch is CancellationError {
+                // Nothing to report: stopping was the user's choice.
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.log.error("Translation failed: \(error.localizedDescription)")
+            }
+        }
+        runTask = task
+        await task.value
+
+        guard let translation = result else { return nil }
+
+        // A translation covering almost nothing is a failure wearing a success's clothes — say
+        // so rather than saving a transcript that is still in the original language.
+        let coverage = translation.coverage(of: recording.segments)
+        if coverage < 0.5 {
+            errorMessage = """
+                번역이 \(Int(coverage * 100))%만 완료되었습니다. \
+                모델이 줄 번호를 지키지 않았을 수 있습니다. 다시 시도하거나 다른 모델을 써보세요.
+                """
+            return nil
+        }
+        return translation
+    }
+
     func cancel() {
         runTask?.cancel()
         runTask = nil

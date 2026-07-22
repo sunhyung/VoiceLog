@@ -100,13 +100,19 @@ struct IntelligencePanel: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !intelligence.status.isEmpty {
+                    let progress =
+                        intelligence.status.isEmpty
+                        ? intelligence.translationProgress : intelligence.status
+                    if !progress.isEmpty {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text(intelligence.status)
+                            Text(progress)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
+                    }
+                    ForEach(recording.translations ?? []) { translation in
+                        translationRow(translation)
                     }
                     if !intelligence.streamedText.isEmpty {
                         liveAnswer
@@ -115,7 +121,7 @@ struct IntelligencePanel: View {
                         savedNote(note)
                     }
                     if intelligence.streamedText.isEmpty, (recording.notes ?? []).isEmpty,
-                        !intelligence.isRunning
+                        (recording.translations ?? []).isEmpty, !intelligence.isRunning
                     {
                         Text("위에서 프롬프트를 골라 실행하거나, 아래에 질문을 입력하세요.")
                             .font(.caption)
@@ -131,18 +137,76 @@ struct IntelligencePanel: View {
     }
 
     private var promptBar: some View {
-        Menu {
-            ForEach(intelligence.prompts) { prompt in
-                Button(prompt.title) { run(prompt) }
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(intelligence.prompts) { prompt in
+                    Button(prompt.title) { run(prompt) }
+                }
+            } label: {
+                Label("프롬프트", systemImage: "wand.and.stars")
             }
-        } label: {
-            Label("프롬프트 실행", systemImage: "wand.and.stars")
-                .frame(maxWidth: .infinity)
+            .menuStyle(.borderlessButton)
+
+            Menu {
+                ForEach(IntelligenceViewModel.translationTargets, id: \.self) { language in
+                    Button {
+                        translate(to: language)
+                    } label: {
+                        // A tick marks languages already done, so re-running is a deliberate
+                        // choice rather than an accidental second bill.
+                        if recording.translation(for: language) != nil {
+                            Label(
+                                IntelligenceViewModel.languageName(language),
+                                systemImage: "checkmark")
+                        } else {
+                            Text(IntelligenceViewModel.languageName(language))
+                        }
+                    }
+                }
+            } label: {
+                Label("번역", systemImage: "character.bubble")
+            }
+            .menuStyle(.borderlessButton)
         }
-        .menuStyle(.borderlessButton)
         .disabled(intelligence.isRunning || recording.segments.isEmpty)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    /// Finished translations, with the coverage figure kept visible.
+    ///
+    /// A translation that only reached 80% of the transcript still exports as a
+    /// complete-looking subtitle file, with the missing lines silently in the original
+    /// language. Showing the number is the only way the user finds out before sending it on.
+    private func translationRow(_ translation: TranslatedTranscript) -> some View {
+        let coverage = translation.coverage(of: recording.segments)
+        return HStack(spacing: 6) {
+            Image(systemName: "character.bubble")
+                .foregroundStyle(.secondary)
+            Text(translation.displayName)
+                .font(.callout)
+            if coverage < 1 {
+                Text("\(Int(coverage * 100))%")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .help("일부 구간이 번역되지 않아 원문 그대로 남아 있습니다.")
+            }
+            Spacer(minLength: 0)
+            Button(role: .destructive) {
+                Task {
+                    await model.deleteTranslation(
+                        for: translation.languageIdentifier, from: recording)
+                }
+            } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8))
     }
 
     /// The answer as it arrives. Unsaved until the run finishes — a half-written summary is
@@ -239,6 +303,14 @@ struct IntelligencePanel: View {
             if let note = await intelligence.run(prompt, on: recording) {
                 await model.addNote(note, to: recording)
                 intelligence.clearOutput()
+            }
+        }
+    }
+
+    private func translate(to language: String) {
+        Task {
+            if let translation = await intelligence.translate(recording, to: language) {
+                await model.addTranslation(translation, to: recording)
             }
         }
     }
