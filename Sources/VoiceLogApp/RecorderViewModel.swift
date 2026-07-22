@@ -527,6 +527,42 @@ final class RecorderViewModel {
         UserDefaults.standard.set(data, forKey: Self.ledgerDefaultsKey)
     }
 
+    // MARK: - Import from a URL
+
+    /// Whether `yt-dlp` is installed, so the UI can explain its absence rather than fail later.
+    var isYouTubeToolAvailable: Bool { YouTubeImporter.isAvailable }
+
+    /// Downloads the audio behind `url` and runs it through the same pipeline as any other file.
+    ///
+    /// The download is a separate phase from the import because it is the slow, network-bound
+    /// part and the one most likely to fail — showing "가져오는 중" while a 40-minute talk
+    /// downloads would misreport where the time is going and where an error came from.
+    func importFromURL(_ url: String) async {
+        guard phase == .idle else { return }
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        phase = .importing(filename: "다운로드 중…", fraction: 0)
+        let downloaded: URL
+        do {
+            downloaded = try await YouTubeImporter.download(trimmed) { [weak self] fraction in
+                Task { @MainActor in
+                    self?.phase = .importing(filename: "다운로드 중…", fraction: fraction)
+                }
+            }
+        } catch {
+            phase = .idle
+            errorMessage = error.localizedDescription
+            log.error("URL import failed: \(error.localizedDescription)")
+            return
+        }
+
+        phase = .idle
+        await importFiles(at: [downloaded])
+        // The temporary directory holds only this download; the audio now lives in the library.
+        try? FileManager.default.removeItem(at: downloaded.deletingLastPathComponent())
+    }
+
     private func refreshRecordings() async {
         do {
             recordings = try await store.list()

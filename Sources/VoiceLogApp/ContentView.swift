@@ -131,6 +131,9 @@ private struct RecordingRow: View {
 private struct RecorderPanel: View {
     @Bindable var model: RecorderViewModel
 
+    @State private var isShowingURLPrompt = false
+    @State private var urlDraft = ""
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -153,6 +156,8 @@ private struct RecorderPanel: View {
             }
 
             importButton
+
+            urlImportButton
 
             watchFolderControl
 
@@ -179,6 +184,66 @@ private struct RecorderPanel: View {
         }
         .controlSize(.small)
         .disabled(model.phase.isBusy)
+    }
+
+    /// Fetches the audio behind a video link.
+    ///
+    /// Shown even when `yt-dlp` is missing, with the button disabled and the reason stated.
+    /// Hiding it instead would leave someone looking for a feature the app advertises with no
+    /// way to discover why it is not there.
+    @ViewBuilder
+    private var urlImportButton: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                urlDraft = ""
+                isShowingURLPrompt = true
+            } label: {
+                Label("링크에서 가져오기", systemImage: "link")
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
+            .disabled(model.phase.isBusy || !model.isYouTubeToolAvailable)
+
+            if !model.isYouTubeToolAvailable {
+                Text("yt-dlp이 설치되어 있지 않습니다. `brew install yt-dlp`")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .sheet(isPresented: $isShowingURLPrompt) {
+            urlPrompt
+        }
+    }
+
+    private var urlPrompt: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("영상 링크에서 가져오기")
+                .font(.headline)
+            TextField("https://…", text: $urlDraft)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 380)
+                .onSubmit(startURLImport)
+            Text("YouTube를 비롯해 yt-dlp이 지원하는 사이트의 오디오를 받아 전사합니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("취소") { isShowingURLPrompt = false }
+                Button("가져오기", action: startURLImport)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!YouTubeImporter.isSupportedURL(urlDraft))
+            }
+        }
+        .padding(18)
+    }
+
+    private func startURLImport() {
+        let url = urlDraft
+        guard YouTubeImporter.isSupportedURL(url) else { return }
+        isShowingURLPrompt = false
+        Task { await model.importFromURL(url) }
     }
 
     /// Picks a folder whose new files get transcribed on their own.
