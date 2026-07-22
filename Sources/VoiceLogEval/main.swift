@@ -31,12 +31,36 @@ let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
 let skipsDiarization = arguments.contains("--no-diarization")
 let inPersonMode = arguments.contains("--in-person")
 
-let fileURL = URL(fileURLWithPath: path)
-guard FileManager.default.fileExists(atPath: fileURL.path) else {
-    print("✗ 파일을 찾을 수 없습니다: \(fileURL.path)")
+let inputURL = URL(fileURLWithPath: path)
+guard FileManager.default.fileExists(atPath: inputURL.path) else {
+    print("✗ 파일을 찾을 수 없습니다: \(inputURL.path)")
     exit(1)
 }
 let locale = Locale(identifier: localeIdentifier)
+
+/// Anything that is not already a canonical 16 kHz mono WAV is decoded first, so the CLI
+/// accepts whatever a user would drop on the app: mp3, m4a, mp4, mov, and the rest.
+func canonicalTrack(for url: URL) async -> URL {
+    if url.pathExtension.lowercased() == "wav" { return url }
+
+    let destination = FileManager.default.temporaryDirectory
+        .appendingPathComponent("voicelog-import-\(UUID().uuidString).wav")
+    print("\n▸ 가져오기 (\(url.pathExtension.lowercased()) → 16kHz mono WAV)")
+    do {
+        let start = Date()
+        let duration = try await MediaImporter.convertToCanonicalTrack(
+            from: url, to: destination)
+        print(
+            "  \(String(format: "%.1f", duration))초 변환 완료 · \(String(format: "%.1f", Date().timeIntervalSince(start)))초 소요"
+        )
+        return destination
+    } catch {
+        print("  ✗ 실패: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
+let fileURL = await canonicalTrack(for: inputURL)
 
 func timecode(_ seconds: TimeInterval) -> String {
     let total = Int(max(0, seconds))
@@ -47,7 +71,7 @@ func elapsed(since start: Date) -> String {
     String(format: "%.1f초", Date().timeIntervalSince(start))
 }
 
-print("입력: \(fileURL.lastPathComponent)   언어: \(localeIdentifier)")
+print("입력: \(inputURL.lastPathComponent)   언어: \(localeIdentifier)")
 print(String(repeating: "=", count: 72))
 
 // MARK: - In-person path
