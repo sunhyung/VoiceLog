@@ -1,0 +1,82 @@
+import FluidAudio
+import Foundation
+import OSLog
+
+/// Answers "who spoke when" for one audio track.
+///
+/// Wraps FluidAudio's offline pipeline (pyannote segmentation → WeSpeaker embeddings →
+/// VBx clustering, all on the Neural Engine). The offline pipeline is used rather than the
+/// streaming one because VoiceLog diarizes after the meeting ends, where seeing the whole
+/// recording at once gives markedly better speaker separation than a sliding window can.
+///
+/// Model bundles (~100 MB) download from Hugging Face on first use and are cached by
+/// FluidAudio under Application Support.
+///
+/// - Important: This is a class rather than an actor because `OfflineDiarizerManager` is a
+///   non-`Sendable` class whose methods are nonisolated; owning it inside an actor would mean
+///   handing actor-isolated state to nonisolated code on every call. It guards its own Core ML
+///   state internally, but **one instance must not be driven from two tasks at once**.
+///   ``MeetingProcessor`` is an actor and calls these methods sequentially.
+public final class DiarizationEngine: @unchecked Sendable {
+
+    private let manager: OfflineDiarizerManager
+    private let log = Logger(subsystem: "app.voicelog", category: "DiarizationEngine")
+
+    public init() {
+        self.manager = OfflineDiarizerManager()
+    }
+
+    /// Downloads and compiles the Core ML bundles if they are not cached yet.
+    ///
+    /// Worth calling ahead of a recording: the first-run download is large enough that doing
+    /// it when the user stops recording would look like a hang.
+    public func prepareModels() async throws {
+        try await manager.prepareModels()
+    }
+
+    /// - Parameters:
+    ///   - fileURL: A mono 16 kHz WAV track, as written by ``TrackWriter``.
+    ///   - speakerIDPrefix: Prefix for generated speaker identifiers, e.g. `"system"` yields
+    ///     `system-1`, `system-2`, …
+    ///   - onProgress: Fraction complete, 0…1. Called on an unspecified executor.
+    /// - Returns: Speaker spans in chronological order, with stable identifiers.
+    public func diarize(
+        fileURL: URL,
+        speakerIDPrefix: String,
+        onProgress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> [DiarizedSpan] {
+        let result = try await manager.process(fileURL) { processed, total in
+            guard total > 0 else { return }
+            onProgress?(Double(processed) / Double(total))
+        }
+
+        let ordered = result.segments.sorted { $0.startTimeSeconds < $1.startTimeSeconds }
+
+        // FluidAudio's raw labels ("Speaker_3") reflect clustering order, which is arbitrary.
+        // Renumber by first appearance so the transcript reads 1, 2, 3… down the page.
+        var labels: [String: String] = [:]
+        var spans: [DiarizedSpan] = []
+        spans.reserveCapacity(ordered.count)
+
+        for segment in ordered {
+            let label: String
+            if let existing = labels[segment.speakerId] {
+                label = existing
+            } else {
+                label = "\(speakerIDPrefix)-\(labels.count + 1)"
+                labels[segment.speakerId] = label
+            }
+            spans.append(
+                DiarizedSpan(
+                    speakerID: label,
+                    range: TimeRange(
+                        start: TimeInterval(segment.startTimeSeconds),
+                        end: TimeInterval(segment.endTimeSeconds))))
+        }
+
+        log.info(
+            "Diarized \(fileURL.lastPathComponent): \(labels.count) speaker(s), \(spans.count) span(s)."
+        )
+        return spans
+    }
+}

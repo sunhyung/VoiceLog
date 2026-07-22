@@ -1,0 +1,227 @@
+import AVFoundation
+import AppKit
+import Observation
+import SwiftUI
+import VoiceLogCore
+
+struct TranscriptView: View {
+    @Bindable var model: RecorderViewModel
+    let recording: Recording
+
+    @State private var player = TrackPlayer()
+    @State private var draftTitle = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            transcript
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    exportMarkdown()
+                } label: {
+                    Label("Markdown으로 내보내기", systemImage: "square.and.arrow.up")
+                }
+                .disabled(recording.segments.isEmpty)
+            }
+        }
+        .onAppear { draftTitle = recording.title }
+        .onChange(of: recording.id) {
+            draftTitle = recording.title
+            player.stop()
+        }
+        .onDisappear { player.stop() }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("제목", text: $draftTitle)
+                .textFieldStyle(.plain)
+                .font(.title2.weight(.semibold))
+                .onSubmit {
+                    let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty, trimmed != recording.title else { return }
+                    Task { await model.rename(recording, to: trimmed) }
+                }
+
+            HStack(spacing: 10) {
+                Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
+                Text("·")
+                Text(durationText)
+                if player.isPlaying {
+                    Text("·")
+                    Button("정지") { player.stop() }
+                        .buttonStyle(.link)
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+
+            if !recording.speakers.isEmpty {
+                speakerLegend
+            }
+        }
+        .padding(16)
+    }
+
+    private var speakerLegend: some View {
+        HStack(spacing: 10) {
+            ForEach(recording.speakers) { speaker in
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(SpeakerPalette.color(for: speaker.colorIndex))
+                        .frame(width: 9, height: 9)
+                    Text(speaker.displayName)
+                        .font(.caption)
+                }
+            }
+        }
+    }
+
+    // MARK: - Transcript
+
+    @ViewBuilder
+    private var transcript: some View {
+        if recording.segments.isEmpty {
+            ContentUnavailableView(
+                "전사된 내용이 없습니다",
+                systemImage: "text.badge.xmark",
+                description: Text("녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    ForEach(recording.segments) { segment in
+                        SegmentRow(
+                            segment: segment,
+                            speaker: recording.speaker(withID: segment.speakerID),
+                            fallbackName: recording.displayName(forSpeakerID: segment.speakerID)
+                        ) {
+                            Task { await play(segment) }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+    }
+
+    private func play(_ segment: TranscriptSegment) async {
+        guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
+        player.play(url: url, from: segment.range.start)
+    }
+
+    private var durationText: String {
+        let total = Int(recording.duration.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%d분 %02d초", minutes, secs)
+    }
+
+    // MARK: - Export
+
+    private func exportMarkdown() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(recording.title).md"
+        panel.allowedContentTypes = [.plainText]
+        panel.canCreateDirectories = true
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try model.markdown(for: recording).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            model.errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Segment row
+
+private struct SegmentRow: View {
+    let segment: TranscriptSegment
+    let speaker: Speaker?
+    let fallbackName: String
+    let onPlay: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(SpeakerPalette.color(for: speaker?.colorIndex ?? 0))
+                    .frame(width: 9, height: 9)
+                Text(speaker?.displayName ?? fallbackName)
+                    .font(.callout.weight(.semibold))
+                Button(timecode) { onPlay() }
+                    .buttonStyle(.plain)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .help("이 지점부터 재생")
+            }
+            Text(segment.text)
+                .font(.body)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var timecode: String {
+        let total = Int(segment.range.start)
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%02d:%02d", minutes, secs)
+    }
+}
+
+// MARK: - Playback
+
+/// Plays one track at a time, seeking to a segment's start.
+///
+/// Only a single track plays at once: the microphone and system files are separate streams,
+/// and playing the one a segment actually came from is both simpler and less confusing than
+/// mixing them live.
+@MainActor
+@Observable
+final class TrackPlayer {
+    private(set) var isPlaying = false
+    private var player: AVAudioPlayer?
+    private var currentURL: URL?
+
+    func play(url: URL, from offset: TimeInterval) {
+        if currentURL != url || player == nil {
+            player = try? AVAudioPlayer(contentsOf: url)
+            player?.prepareToPlay()
+            currentURL = url
+        }
+        guard let player else { return }
+        player.currentTime = min(max(0, offset), max(0, player.duration - 0.05))
+        player.play()
+        isPlaying = true
+    }
+
+    func stop() {
+        player?.stop()
+        isPlaying = false
+    }
+}
+
+// MARK: - Colours
+
+enum SpeakerPalette {
+    /// Distinct hues that stay legible in both light and dark mode.
+    private static let colors: [Color] = [
+        .blue, .orange, .purple, .teal, .pink, .green, .indigo, .brown,
+    ]
+
+    static func color(for index: Int) -> Color {
+        colors[abs(index) % colors.count]
+    }
+}

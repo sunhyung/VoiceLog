@@ -1,0 +1,11 @@
+# SwiftPM build products and the assembled VoiceLog.app
+.build/
+.swiftpm/
+
+# Xcode
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+
+# macOS
+.DS_Store

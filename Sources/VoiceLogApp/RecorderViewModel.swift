@@ -1,0 +1,264 @@
+import Foundation
+import Observation
+import OSLog
+import VoiceLogCore
+
+/// Drives the whole app: recording, post-processing, and the saved library.
+@MainActor
+@Observable
+final class RecorderViewModel {
+
+    enum Phase: Equatable {
+        case idle
+        case recording
+        case processing(stage: MeetingProcessor.Stage, fraction: Double)
+
+        var isBusy: Bool { self != .idle }
+    }
+
+    // MARK: - Observable state
+
+    private(set) var recordings: [Recording] = []
+    private(set) var phase: Phase = .idle
+    private(set) var elapsed: TimeInterval = 0
+    private(set) var availableLocales: [Locale] = []
+    private(set) var modelsReady = false
+
+    var selectedRecordingID: Recording.ID?
+    var errorMessage: String?
+
+    /// BCP-47 identifier of the meeting language, e.g. `"ko-KR"`.
+    var localeIdentifier: String = Locale.current.identifier(.bcp47) {
+        didSet { UserDefaults.standard.set(localeIdentifier, forKey: Self.localeDefaultsKey) }
+    }
+    var capturesMicrophone = true
+    var capturesSystemAudio = true
+    /// Enable when several people share this Mac's microphone in one room.
+    var diarizesMicrophoneTrack = false
+
+    var selectedRecording: Recording? {
+        recordings.first { $0.id == selectedRecordingID }
+    }
+
+    // MARK: - Collaborators
+
+    private let store = RecordingStore()
+    private let log = Logger(subsystem: "app.voicelog", category: "RecorderViewModel")
+
+    private var session: CaptureSession?
+    private var activeRecordingID: UUID?
+    private var tickTask: Task<Void, Never>?
+
+    private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.localeDefaultsKey) {
+            localeIdentifier = saved
+        }
+    }
+
+    // MARK: - Lifecycle
+
+    func load() async {
+        await refreshRecordings()
+
+        let locales = await TranscriptionService.supportedLocales()
+        availableLocales = locales.sorted { lhs, rhs in
+            Self.displayName(for: lhs) < Self.displayName(for: rhs)
+        }
+
+        // If the saved language is not one this Mac can transcribe, fall back to a supported
+        // one rather than failing later with a confusing error.
+        if !availableLocales.contains(where: { $0.identifier(.bcp47) == localeIdentifier }),
+            let first = availableLocales.first
+        {
+            localeIdentifier = first.identifier(.bcp47)
+        }
+    }
+
+    /// Downloads the speech and diarization models ahead of time.
+    ///
+    /// Doing this up front matters: on a cold install both are hundreds of megabytes, and
+    /// paying that cost when the user stops a meeting would look like the app had frozen.
+    func prepareModels() async {
+        do {
+            let processor = MeetingProcessor()
+            try await processor.prepareModels(locale: Locale(identifier: localeIdentifier))
+            modelsReady = true
+        } catch {
+            modelsReady = false
+            log.error("Model preparation failed: \(error.localizedDescription)")
+        }
+    }
+
+    static func displayName(for locale: Locale) -> String {
+        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+    }
+
+    // MARK: - Recording
+
+    func startRecording() async {
+        guard phase == .idle else { return }
+        guard capturesMicrophone || capturesSystemAudio else {
+            errorMessage = "마이크와 시스템 오디오 중 최소 하나는 켜야 합니다."
+            return
+        }
+
+        let id = UUID()
+        do {
+            let directory = try await store.makeRecordingDirectory(id: id)
+            let session = CaptureSession(
+                directory: directory,
+                capturesMicrophone: capturesMicrophone,
+                capturesSystemAudio: capturesSystemAudio)
+            try await session.start()
+
+            self.session = session
+            self.activeRecordingID = id
+            self.elapsed = 0
+            self.phase = .recording
+            startTicking(session)
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Failed to start recording: \(error.localizedDescription)")
+            try? await store.delete(id: id)
+        }
+    }
+
+    func stopRecording() async {
+        guard phase == .recording, let session, let id = activeRecordingID else { return }
+
+        stopTicking()
+        self.session = nil
+        self.activeRecordingID = nil
+
+        let capture: CaptureResult
+        do {
+            capture = try await session.stop()
+        } catch {
+            phase = .idle
+            errorMessage = error.localizedDescription
+            log.error("Failed to stop recording: \(error.localizedDescription)")
+            return
+        }
+
+        let locale = Locale(identifier: localeIdentifier)
+        let createdAt = Date()
+
+        // Persist the audio before any processing runs. Transcription or diarization can
+        // fail — the irreplaceable part is the recording itself, so it is saved first.
+        var recording = Recording(
+            id: id,
+            title: Recording.defaultTitle(for: createdAt),
+            createdAt: createdAt,
+            duration: capture.duration,
+            localeIdentifier: localeIdentifier,
+            microphoneTrackFilename: capture.microphoneTrackURL?.lastPathComponent,
+            systemTrackFilename: capture.systemTrackURL?.lastPathComponent)
+
+        do {
+            try await store.save(recording)
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Failed to save recording: \(error.localizedDescription)")
+        }
+        await refreshRecordings()
+        selectedRecordingID = recording.id
+
+        phase = .processing(stage: .preparingModels, fraction: 0)
+
+        do {
+            let processor = MeetingProcessor(diarizesMicrophoneTrack: diarizesMicrophoneTrack)
+            let output = try await processor.process(
+                capture: capture, locale: locale
+            ) { [weak self] progress in
+                Task { @MainActor in
+                    self?.phase = .processing(stage: progress.stage, fraction: progress.fraction)
+                }
+            }
+
+            recording.segments = output.segments
+            recording.speakers = output.speakers
+            try await store.save(recording)
+        } catch {
+            errorMessage = """
+                전사·화자분리에 실패했습니다: \(error.localizedDescription)
+                녹음 파일은 그대로 보관되어 있습니다.
+                """
+            log.error("Processing failed: \(error.localizedDescription)")
+        }
+
+        phase = .idle
+        await refreshRecordings()
+        selectedRecordingID = recording.id
+    }
+
+    // MARK: - Library
+
+    func delete(_ recording: Recording) async {
+        do {
+            try await store.delete(id: recording.id)
+            if selectedRecordingID == recording.id { selectedRecordingID = nil }
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func rename(_ recording: Recording, to title: String) async {
+        var updated = recording
+        updated.title = title
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func trackURL(for recording: Recording, track: AudioTrack) async -> URL? {
+        await store.trackURL(for: recording, track: track)
+    }
+
+    func markdown(for recording: Recording) -> String {
+        MarkdownExporter.export(recording)
+    }
+
+    private func refreshRecordings() async {
+        do {
+            recordings = try await store.list()
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Failed to list recordings: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Elapsed-time ticker
+
+    private func startTicking(_ session: CaptureSession) {
+        tickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let seconds = await session.elapsed
+                await MainActor.run { self?.elapsed = seconds }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func stopTicking() {
+        tickTask?.cancel()
+        tickTask = nil
+    }
+}
+
+extension MeetingProcessor.Stage {
+    var localizedDescription: String {
+        switch self {
+        case .preparingModels: return "모델 준비 중…"
+        case .transcribingMicrophone: return "내 음성 전사 중…"
+        case .transcribingSystemAudio: return "상대 음성 전사 중…"
+        case .identifyingSpeakers: return "화자 분리 중…"
+        case .assembling: return "정리 중…"
+        }
+    }
+}
