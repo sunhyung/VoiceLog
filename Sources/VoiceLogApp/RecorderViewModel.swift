@@ -31,6 +31,19 @@ final class RecorderViewModel {
     var localeIdentifier: String = Locale.current.identifier(.bcp47) {
         didSet { UserDefaults.standard.set(localeIdentifier, forKey: Self.localeDefaultsKey) }
     }
+    /// Which recognizer to transcribe with. Changing it re-reads the supported languages,
+    /// since Whisper and Apple do not cover the same set.
+    var transcriptionEngine: TranscriptionEngine = .apple {
+        didSet {
+            guard transcriptionEngine != oldValue else { return }
+            UserDefaults.standard.set(transcriptionEngine.rawValue, forKey: Self.engineDefaultsKey)
+            modelsReady = false
+            Task {
+                await refreshLocales()
+                await prepareModels()
+            }
+        }
+    }
     var capturesMicrophone = true
     var capturesSystemAudio = true
     /// Enable when several people share this Mac's microphone in one room.
@@ -50,10 +63,16 @@ final class RecorderViewModel {
     private var tickTask: Task<Void, Never>?
 
     private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
+    private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
 
     init() {
         if let saved = UserDefaults.standard.string(forKey: Self.localeDefaultsKey) {
             localeIdentifier = saved
+        }
+        if let saved = UserDefaults.standard.string(forKey: Self.engineDefaultsKey),
+            let engine = TranscriptionEngine(rawValue: saved)
+        {
+            transcriptionEngine = engine
         }
     }
 
@@ -61,18 +80,24 @@ final class RecorderViewModel {
 
     func load() async {
         await refreshRecordings()
+        await refreshLocales()
+    }
 
-        let locales = await TranscriptionService.supportedLocales()
+    private func refreshLocales() async {
+        let locales = await transcriptionEngine.supportedLocales()
         availableLocales = locales.sorted { lhs, rhs in
             Self.displayName(for: lhs) < Self.displayName(for: rhs)
         }
 
-        // If the saved language is not one this Mac can transcribe, fall back to a supported
-        // one rather than failing later with a confusing error.
+        // If the saved language is not one this engine can transcribe, fall back to a
+        // supported one rather than failing later with a confusing error.
         if !availableLocales.contains(where: { $0.identifier(.bcp47) == localeIdentifier }),
-            let first = availableLocales.first
+            let match = availableLocales.first(where: {
+                $0.language.languageCode?.identifier
+                    == Locale(identifier: localeIdentifier).language.languageCode?.identifier
+            }) ?? availableLocales.first
         {
-            localeIdentifier = first.identifier(.bcp47)
+            localeIdentifier = match.identifier(.bcp47)
         }
     }
 
@@ -82,7 +107,7 @@ final class RecorderViewModel {
     /// paying that cost when the user stops a meeting would look like the app had frozen.
     func prepareModels() async {
         do {
-            let processor = MeetingProcessor()
+            let processor = MeetingProcessor(engine: transcriptionEngine)
             try await processor.prepareModels(locale: Locale(identifier: localeIdentifier))
             modelsReady = true
         } catch {
@@ -153,6 +178,7 @@ final class RecorderViewModel {
             createdAt: createdAt,
             duration: capture.duration,
             localeIdentifier: localeIdentifier,
+            transcriptionEngine: transcriptionEngine,
             microphoneTrackFilename: capture.microphoneTrackURL?.lastPathComponent,
             systemTrackFilename: capture.systemTrackURL?.lastPathComponent)
 
@@ -168,7 +194,8 @@ final class RecorderViewModel {
         phase = .processing(stage: .preparingModels, fraction: 0)
 
         do {
-            let processor = MeetingProcessor(diarizesMicrophoneTrack: diarizesMicrophoneTrack)
+            let processor = MeetingProcessor(
+                engine: transcriptionEngine, diarizesMicrophoneTrack: diarizesMicrophoneTrack)
             let output = try await processor.process(
                 capture: capture, locale: locale
             ) { [weak self] progress in

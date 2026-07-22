@@ -4,17 +4,16 @@ import Foundation
 import OSLog
 import Speech
 
-/// Turns an audio track into timed words using Apple's on-device speech models.
+/// Transcribes with Apple's on-device speech models (`SpeechAnalyzer`, macOS 26).
 ///
-/// Uses `SpeechAnalyzer`/`SpeechTranscriber` (macOS 26) rather than a bundled Whisper- or
-/// Parakeet-class model for one decisive reason: Korean. The fast open ASR models shipped
-/// for Apple Silicon cover the European languages and Japanese but not Korean, whereas
-/// Apple's models do — and they run on-device, so meeting audio never leaves the Mac.
+/// The default engine: the models ship with the OS, start instantly, and support Korean.
+/// ``WhisperTranscriber`` is the alternative when a meeting mixes Korean and English heavily
+/// enough that Whisper's stronger code-switching is worth its download and slower processing.
 ///
 /// `.audioTimeRange` is requested so every run of the result carries the span it was spoken
 /// in. Those spans are what ``TranscriptMerger`` matches against diarizer output; without
 /// them, speaker attribution could only work at whole-utterance granularity.
-public actor TranscriptionService {
+public actor AppleTranscriber: Transcribing {
 
     public enum TranscriptionError: Error, LocalizedError {
         case localeNotSupported(Locale)
@@ -31,7 +30,7 @@ public actor TranscriptionService {
         }
     }
 
-    private let log = Logger(subsystem: "app.voicelog", category: "TranscriptionService")
+    private let log = Logger(subsystem: "app.voicelog", category: "AppleTranscriber")
 
     public init() {}
 
@@ -49,7 +48,7 @@ public actor TranscriptionService {
     ///
     /// Separated from ``transcribe(fileURL:locale:)`` so the UI can pay this cost up front
     /// with a progress bar instead of stalling when the user stops a recording.
-    public func prepareModel(for locale: Locale) async throws {
+    public func prepare(for locale: Locale) async throws {
         let transcriber = Self.makeTranscriber(locale: locale)
         try await Self.installAssetsIfNeeded(for: transcriber, locale: locale)
     }

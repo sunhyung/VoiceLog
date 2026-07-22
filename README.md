@@ -14,12 +14,27 @@
 
 | 영역 | 선택 | 이유 |
 |---|---|---|
-| 전사 | Apple `SpeechAnalyzer` / `SpeechTranscriber` (macOS 26) | **한국어 온디바이스 지원.** Parakeet 등 빠른 오픈 ASR은 유럽어·일본어만 지원하고 한국어가 없습니다 |
+| 전사 | Apple `SpeechAnalyzer` **또는** Whisper large-v3 — 설정에서 선택 | 아래 참조 |
 | 화자분리 | [FluidAudio](https://github.com/FluidInference/FluidAudio) 오프라인 파이프라인 | pyannote 세그멘테이션 + WeSpeaker 임베딩 + VBx 클러스터링, Neural Engine 실행 |
 | 시스템 오디오 | ScreenCaptureKit | `excludesCurrentProcessAudio`로 자기 소리 되먹임을 원천 차단 |
 | 마이크 | AVAudioEngine | 별도 트랙 확보 |
 
 전사와 화자분리는 **녹음이 끝난 뒤** 전체 파일에 대해 실행합니다. 실시간 슬라이딩 윈도우보다 화자 분리 품질이 뚜렷하게 좋습니다.
+
+### 전사 엔진 두 가지
+
+어느 쪽이 나은지는 회의마다 다르므로 선택은 사용자 몫입니다. 사이드바에서 바꿀 수 있고, 각 녹음은 어떤 엔진으로 전사됐는지 `meta.json`에 기록합니다.
+
+| | Apple `SpeechAnalyzer` (기본) | Whisper large-v3 |
+|---|---|---|
+| 구현 | macOS 26 내장 | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) Core ML |
+| 속도 | 빠름 | 느림 |
+| 추가 다운로드 | 적음 | 약 630MB |
+| 강점 | 즉시 시작, 가벼움 | **한국어·영어 혼용(코드스위칭)** |
+
+Whisper 쪽은 흔히 쓰이는 `mlx-whisper` 파이썬 구성과 **같은 모델 계열**이지만, 파이썬 런타임·`ffmpeg`·Hugging Face 토큰 없이 서명된 `.app` 안에서 돕니다. 화자분리도 pyannote를 Core ML로 변환한 것이므로, 결과적으로 파이썬 파이프라인과 동일한 모델을 네이티브로 쓰는 셈입니다.
+
+두 엔진 모두 **단어 단위 타임스탬프**를 사용합니다. Whisper는 기본이 구간 단위이지만 `wordTimestamps`를 켜서 화자 배정 정밀도를 유지합니다 — 한 구간이 화자 전환을 걸치는 일이 흔하기 때문입니다.
 
 ## 요구 사항
 
@@ -51,7 +66,7 @@ open .build/arm64-apple-macosx/release/VoiceLog.app
 
 ```bash
 swift build          # 라이브러리 + 앱 빌드
-swift test           # 34개 단위 테스트
+swift test           # 42개 단위 테스트
 ```
 
 ## 저장 구조
@@ -76,6 +91,7 @@ WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화�
   "createdAt": "2026-07-21T13:00:00Z",
   "duration": 1812.5,
   "localeIdentifier": "ko-KR",
+  "transcriptionEngine": "whisperLargeV3",
   "microphoneTrackFilename": "mic.wav",
   "systemTrackFilename": "system.wav",
   "speakers": [

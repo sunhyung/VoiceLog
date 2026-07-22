@@ -1,0 +1,61 @@
+import Foundation
+
+/// Turns one audio track into timed words.
+///
+/// The abstraction exists because the two engines have genuinely different strengths rather
+/// than one superseding the other: Apple's recognizer is instant and built into the OS, while
+/// Whisper large-v3 is markedly better at Korean/English code-switching but costs a ~630 MB
+/// download and noticeably longer processing. Which one wins depends on the meeting, so the
+/// choice belongs to the user.
+public protocol Transcribing: Sendable {
+    /// Loads or downloads whatever the engine needs before ``transcribe(fileURL:locale:)``.
+    ///
+    /// Kept separate so the UI can pay a first-run download up front, with a progress
+    /// indicator, instead of appearing to hang when the user stops a recording.
+    func prepare(for locale: Locale) async throws
+
+    /// - Returns: Words in chronological order. Anything the engine cannot time is dropped,
+    ///   since an untimed word cannot be attributed to a speaker.
+    func transcribe(fileURL: URL, locale: Locale) async throws -> [TimedWord]
+}
+
+/// The speech-recognition backends VoiceLog can use.
+public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Apple's on-device `SpeechAnalyzer` (macOS 26).
+    case apple
+    /// OpenAI Whisper large-v3 via WhisperKit's Core ML conversion.
+    case whisperLargeV3
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .apple: return "Apple 음성 인식"
+        case .whisperLargeV3: return "Whisper large-v3"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .apple:
+            return "빠르고 가볍습니다. 모델이 시스템에 포함되어 있어 추가 다운로드가 적습니다."
+        case .whisperLargeV3:
+            return "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다."
+        }
+    }
+
+    public func makeTranscriber() -> any Transcribing {
+        switch self {
+        case .apple: return AppleTranscriber()
+        case .whisperLargeV3: return WhisperTranscriber()
+        }
+    }
+
+    /// Languages this engine can transcribe.
+    public func supportedLocales() async -> [Locale] {
+        switch self {
+        case .apple: return await AppleTranscriber.supportedLocales()
+        case .whisperLargeV3: return WhisperTranscriber.supportedLocales
+        }
+    }
+}

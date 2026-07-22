@@ -162,6 +162,18 @@ private struct RecorderPanel: View {
                 }
             }
             .pickerStyle(.menu)
+
+            Picker("전사 엔진", selection: $model.transcriptionEngine) {
+                ForEach(TranscriptionEngine.allCases) { engine in
+                    Text(engine.displayName).tag(engine)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Text(model.transcriptionEngine.summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .font(.callout)
         .disabled(model.phase.isBusy)

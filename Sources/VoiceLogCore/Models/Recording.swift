@@ -13,6 +13,9 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     public var duration: TimeInterval
     /// BCP-47 identifier of the language the transcript was produced in, e.g. `"ko-KR"`.
     public var localeIdentifier: String
+    /// Which recognizer produced `segments`. Optional so recordings written before the engine
+    /// became selectable still decode; `nil` means "unknown, predates the setting".
+    public var transcriptionEngine: TranscriptionEngine?
     public var microphoneTrackFilename: String?
     public var systemTrackFilename: String?
     public var speakers: [Speaker]
@@ -24,6 +27,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         createdAt: Date = Date(),
         duration: TimeInterval = 0,
         localeIdentifier: String,
+        transcriptionEngine: TranscriptionEngine? = nil,
         microphoneTrackFilename: String? = nil,
         systemTrackFilename: String? = nil,
         speakers: [Speaker] = [],
@@ -34,6 +38,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.createdAt = createdAt
         self.duration = duration
         self.localeIdentifier = localeIdentifier
+        self.transcriptionEngine = transcriptionEngine
         self.microphoneTrackFilename = microphoneTrackFilename
         self.systemTrackFilename = systemTrackFilename
         self.speakers = speakers

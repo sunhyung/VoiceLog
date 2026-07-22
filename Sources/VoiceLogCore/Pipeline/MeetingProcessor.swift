@@ -30,11 +30,16 @@ public actor MeetingProcessor {
     /// diarized too instead of being attributed wholly to the local user.
     public var diarizesMicrophoneTrack: Bool
 
-    private let transcription = TranscriptionService()
+    /// Which speech recognizer produces this run's transcript.
+    public let engine: TranscriptionEngine
+
+    private let transcriber: any Transcribing
     private let diarization = DiarizationEngine()
     private let log = Logger(subsystem: "app.voicelog", category: "MeetingProcessor")
 
-    public init(diarizesMicrophoneTrack: Bool = false) {
+    public init(engine: TranscriptionEngine = .apple, diarizesMicrophoneTrack: Bool = false) {
+        self.engine = engine
+        self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
     }
 
@@ -43,7 +48,7 @@ public actor MeetingProcessor {
     /// Call this before recording starts; both downloads are hundreds of megabytes on first
     /// run and would otherwise land on the user right when they stop a meeting.
     public func prepareModels(locale: Locale) async throws {
-        try await transcription.prepareModel(for: locale)
+        try await transcriber.prepare(for: locale)
         try await diarization.prepareModels()
     }
 
@@ -60,7 +65,7 @@ public actor MeetingProcessor {
 
         if let micURL = capture.microphoneTrackURL {
             onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
-            let words = try await transcription.transcribe(fileURL: micURL, locale: locale)
+            let words = try await transcriber.transcribe(fileURL: micURL, locale: locale)
 
             let spans: [DiarizedSpan]
             if diarizesMicrophoneTrack {
@@ -78,7 +83,7 @@ public actor MeetingProcessor {
 
         if let systemURL = capture.systemTrackURL {
             onProgress?(Progress(stage: .transcribingSystemAudio, fraction: 0.4))
-            let words = try await transcription.transcribe(fileURL: systemURL, locale: locale)
+            let words = try await transcriber.transcribe(fileURL: systemURL, locale: locale)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
             let spans = try await diarization.diarize(
