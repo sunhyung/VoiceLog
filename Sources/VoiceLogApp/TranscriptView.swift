@@ -102,15 +102,21 @@ struct TranscriptView: View {
                 description: Text("녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
         } else {
             ScrollView {
+                let highlighted = model.matchingSegmentIDs(in: recording)
                 LazyVStack(alignment: .leading, spacing: 14) {
                     ForEach(recording.segments) { segment in
                         SegmentRow(
                             segment: segment,
                             speaker: recording.speaker(withID: segment.speakerID),
-                            fallbackName: recording.displayName(forSpeakerID: segment.speakerID)
-                        ) {
-                            Task { await play(segment) }
-                        }
+                            fallbackName: recording.displayName(forSpeakerID: segment.speakerID),
+                            isSearchHit: highlighted.contains(segment.id),
+                            onPlay: { Task { await play(segment) } },
+                            onEdit: { newText in
+                                Task {
+                                    await model.updateSegment(
+                                        withID: segment.id, in: recording, to: newText)
+                                }
+                            })
                     }
                 }
                 .padding(16)
@@ -205,7 +211,13 @@ private struct SegmentRow: View {
     let segment: TranscriptSegment
     let speaker: Speaker?
     let fallbackName: String
+    let isSearchHit: Bool
     let onPlay: () -> Void
+    let onEdit: (String) -> Void
+
+    @State private var isEditing = false
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -221,11 +233,56 @@ private struct SegmentRow: View {
                     .foregroundStyle(.secondary)
                     .help("이 지점부터 재생")
             }
-            Text(segment.text)
-                .font(.body)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+
+            if isEditing {
+                // A recogniser is never perfect, so the text is directly correctable. Multi-line
+                // because segments are sentences, not words.
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .focused($isFocused)
+                    .frame(minHeight: 60)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 6))
+                    .onAppear { isFocused = true }
+                    .onSubmit(commit)
+                HStack(spacing: 8) {
+                    Button("저장", action: commit)
+                        .keyboardShortcut(.return, modifiers: .command)
+                    Button("취소") { isEditing = false }
+                        .keyboardShortcut(.escape, modifiers: [])
+                }
+                .controlSize(.small)
+                .font(.caption)
+            } else {
+                Text(segment.text)
+                    .font(.body)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, isSearchHit ? 4 : 0)
+                    .background(
+                        isSearchHit ? Color.yellow.opacity(0.28) : .clear,
+                        in: .rect(cornerRadius: 4)
+                    )
+                    .contextMenu {
+                        Button("텍스트 수정") { beginEditing() }
+                    }
+                    .onTapGesture(count: 2) { beginEditing() }
+            }
         }
+    }
+
+    private func beginEditing() {
+        draft = segment.text
+        isEditing = true
+    }
+
+    private func commit() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        isEditing = false
+        // A blank edit is treated as a cancel: deleting a segment is a different decision.
+        guard !trimmed.isEmpty, trimmed != segment.text else { return }
+        onEdit(trimmed)
     }
 
     private var timecode: String {

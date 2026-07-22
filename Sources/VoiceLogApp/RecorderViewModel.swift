@@ -68,8 +68,21 @@ final class RecorderViewModel {
     var capturesSystemAudio: Bool { meetingMode.capturesSystemAudio }
     var diarizesMicrophoneTrack: Bool { meetingMode.diarizesMicrophoneTrack }
 
+    /// Live filter over the library. Not persisted — a search is about the moment, and
+    /// restoring yesterday's query would hide most of the library on launch.
+    var searchQuery: String = ""
+
+    var filteredRecordings: [Recording] {
+        RecordingSearch.filter(recordings, query: searchQuery)
+    }
+
     var selectedRecording: Recording? {
         recordings.first { $0.id == selectedRecordingID }
+    }
+
+    /// Segments in `recording` that match the current query, for highlighting.
+    func matchingSegmentIDs(in recording: Recording) -> Set<UUID> {
+        RecordingSearch.matchingSegmentIDs(in: recording, query: searchQuery)
     }
 
     // MARK: - Collaborators
@@ -273,6 +286,21 @@ final class RecorderViewModel {
     func renameSpeaker(withID speakerID: String, in recording: Recording, to newName: String) async
     {
         let updated = recording.renamingSpeaker(withID: speakerID, to: newName)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Corrects one segment's text and saves.
+    ///
+    /// No recognizer is perfect, and a transcript people act on has to be fixable without
+    /// leaving the app.
+    func updateSegment(withID segmentID: UUID, in recording: Recording, to newText: String) async {
+        let updated = recording.updatingSegment(withID: segmentID, text: newText)
         guard updated != recording else { return }
         do {
             try await store.save(updated)

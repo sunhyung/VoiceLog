@@ -87,6 +87,28 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// A copy with one segment's text replaced.
+    ///
+    /// No recognizer is perfect, and a transcript people rely on has to be correctable. Only
+    /// the text changes: the time range and speaker stay put, so playback still jumps to the
+    /// right moment and attribution survives the edit.
+    ///
+    /// A blank replacement is ignored. Deleting a segment is a different operation with
+    /// different consequences, and it should not be reachable by accidentally clearing a field.
+    public func updatingSegment(withID id: UUID, text newText: String) -> Recording {
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return self }
+
+        var copy = self
+        copy.segments = segments.map { segment in
+            guard segment.id == id else { return segment }
+            var edited = segment
+            edited.text = trimmed
+            return edited
+        }
+        return copy
+    }
+
     /// A default title built from when the meeting happened.
     public static func defaultTitle(for date: Date, locale: Locale = .current) -> String {
         let formatter = DateFormatter()

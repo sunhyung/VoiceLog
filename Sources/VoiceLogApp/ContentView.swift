@@ -64,13 +64,10 @@ private struct SidebarView: View {
     }
 
     private var recordingList: some View {
+        // Every row in a selectable List must be selectable. The empty-state message lives in
+        // an overlay instead of inside the List for that reason.
         List(selection: $model.selectedRecordingID) {
-            if model.recordings.isEmpty {
-                Text("저장된 녹음이 없습니다.")
-                    .foregroundStyle(.secondary)
-                    .font(.callout)
-            }
-            ForEach(model.recordings) { recording in
+            ForEach(model.filteredRecordings) { recording in
                 RecordingRow(recording: recording)
                     .tag(recording.id)
                     .contextMenu {
@@ -81,6 +78,23 @@ private struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .searchable(
+            text: $model.searchQuery, placement: .sidebar,
+            prompt: "제목·화자·전사 내용 검색")
+        .overlay {
+            if model.filteredRecordings.isEmpty {
+                Text(
+                    model.searchQuery.isEmpty
+                        ? "저장된 녹음이 없습니다."
+                        : "‘\(model.searchQuery)’에 해당하는 녹음이 없습니다."
+                )
+                .foregroundStyle(.secondary)
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .padding()
+                .allowsHitTesting(false)
+            }
+        }
     }
 }
 
