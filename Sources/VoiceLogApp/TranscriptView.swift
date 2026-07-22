@@ -19,10 +19,12 @@ struct TranscriptView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    exportMarkdown()
+                Menu {
+                    ForEach(TranscriptFormat.allCases) { format in
+                        Button(format.displayName) { export(as: format) }
+                    }
                 } label: {
-                    Label("Markdown으로 내보내기", systemImage: "square.and.arrow.up")
+                    Label("내보내기", systemImage: "square.and.arrow.up")
                 }
                 .disabled(recording.segments.isEmpty)
             }
@@ -133,15 +135,17 @@ struct TranscriptView: View {
 
     // MARK: - Export
 
-    private func exportMarkdown() {
+    private func export(as format: TranscriptFormat) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(recording.title).md"
-        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = TranscriptExporter.suggestedFilename(
+            for: recording, format: format)
+        panel.allowedContentTypes = [format.contentType]
         panel.canCreateDirectories = true
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try model.markdown(for: recording).write(to: url, atomically: true, encoding: .utf8)
+            try model.transcript(for: recording, as: format)
+                .write(to: url, atomically: true, encoding: .utf8)
         } catch {
             model.errorMessage = error.localizedDescription
         }

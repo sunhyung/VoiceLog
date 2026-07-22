@@ -16,6 +16,11 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// Which recognizer produced `segments`. Optional so recordings written before the engine
     /// became selectable still decode; `nil` means "unknown, predates the setting".
     public var transcriptionEngine: TranscriptionEngine?
+    /// Original name of the file this was imported from, or `nil` when it was recorded here.
+    ///
+    /// An imported podcast or interview lands in the same library as a recorded meeting, and
+    /// the list would be unreadable if there were no way to tell them apart.
+    public var importedFilename: String?
     public var microphoneTrackFilename: String?
     public var systemTrackFilename: String?
     public var speakers: [Speaker]
@@ -28,6 +33,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         duration: TimeInterval = 0,
         localeIdentifier: String,
         transcriptionEngine: TranscriptionEngine? = nil,
+        importedFilename: String? = nil,
         microphoneTrackFilename: String? = nil,
         systemTrackFilename: String? = nil,
         speakers: [Speaker] = [],
@@ -39,6 +45,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.duration = duration
         self.localeIdentifier = localeIdentifier
         self.transcriptionEngine = transcriptionEngine
+        self.importedFilename = importedFilename
         self.microphoneTrackFilename = microphoneTrackFilename
         self.systemTrackFilename = systemTrackFilename
         self.speakers = speakers

@@ -4,6 +4,8 @@ import VoiceLogCore
 struct ContentView: View {
     @Bindable var model: RecorderViewModel
 
+    @State private var isDropTargeted = false
+
     var body: some View {
         NavigationSplitView {
             SidebarView(model: model)
@@ -16,6 +18,23 @@ struct ContentView: View {
                     "녹음을 선택하세요",
                     systemImage: "waveform",
                     description: Text("왼쪽에서 녹음을 고르거나 새로 녹음을 시작하세요."))
+            }
+        }
+        // Dropping a file anywhere on the window imports it — the gesture people reach for
+        // first with a transcription app.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !model.phase.isBusy, !urls.isEmpty else { return false }
+            Task { await model.importFiles(at: urls) }
+            return true
+        } isTargeted: { targeted in
+            isDropTargeted = targeted
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Color.accentColor, lineWidth: 3)
+                    .padding(4)
+                    .allowsHitTesting(false)
             }
         }
         .alert(
@@ -113,14 +132,36 @@ private struct RecorderPanel: View {
                 Spacer(minLength: 0)
             }
 
-            if case .processing(_, let fraction) = model.phase {
+            if let fraction = progressFraction {
                 ProgressView(value: fraction)
                     .progressViewStyle(.linear)
             }
 
+            importButton
+
             settings
         }
         .padding(14)
+    }
+
+    /// Opening files is the other half of a transcription app: most audio worth transcribing
+    /// was recorded somewhere else.
+    private var importButton: some View {
+        Button {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            panel.canChooseDirectories = false
+            panel.allowedContentTypes = MediaImporter.supportedContentTypes
+            panel.prompt = "가져오기"
+            guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+            let urls = panel.urls
+            Task { await model.importFiles(at: urls) }
+        } label: {
+            Label("오디오·비디오 파일 가져오기", systemImage: "square.and.arrow.down")
+                .frame(maxWidth: .infinity)
+        }
+        .controlSize(.small)
+        .disabled(model.phase.isBusy)
     }
 
     private var recordButton: some View {
@@ -129,7 +170,7 @@ private struct RecorderPanel: View {
                 switch model.phase {
                 case .idle: await model.startRecording()
                 case .recording: await model.stopRecording()
-                case .processing: break
+                case .importing, .processing: break
                 }
             }
         } label: {
@@ -195,15 +236,19 @@ private struct RecorderPanel: View {
         .toggleStyle(.checkbox)
     }
 
+    /// True while the app is busy with something the record button must not interrupt.
     private var isProcessing: Bool {
-        if case .processing = model.phase { return true }
-        return false
+        switch model.phase {
+        case .processing, .importing: return true
+        case .idle, .recording: return false
+        }
     }
 
     private var statusTitle: String {
         switch model.phase {
         case .idle: return "대기 중"
         case .recording: return timecode(model.elapsed)
+        case .importing: return "파일 가져오는 중…"
         case .processing(let stage, _): return stage.localizedDescription
         }
     }
@@ -216,8 +261,18 @@ private struct RecorderPanel: View {
             var tracks = ["마이크"]
             if model.capturesSystemAudio { tracks.append("시스템 오디오") }
             return "녹음 중 · " + tracks.joined(separator: " + ")
+        case .importing(let filename, let fraction):
+            return "\(filename) · \(Int(fraction * 100))%"
         case .processing(_, let fraction):
             return "\(Int(fraction * 100))% 완료"
+        }
+    }
+
+    /// Progress for whichever long-running phase is active, or `nil` when idle or recording.
+    private var progressFraction: Double? {
+        switch model.phase {
+        case .importing(_, let fraction), .processing(_, let fraction): return fraction
+        case .idle, .recording: return nil
         }
     }
 

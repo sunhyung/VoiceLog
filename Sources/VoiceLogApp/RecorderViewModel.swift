@@ -11,6 +11,8 @@ final class RecorderViewModel {
     enum Phase: Equatable {
         case idle
         case recording
+        /// Decoding an imported file into the canonical track, before transcription starts.
+        case importing(filename: String, fraction: Double)
         case processing(stage: MeetingProcessor.Stage, fraction: Double)
 
         var isBusy: Bool { self != .idle }
@@ -286,6 +288,79 @@ final class RecorderViewModel {
 
     func markdown(for recording: Recording) -> String {
         MarkdownExporter.export(recording)
+    }
+
+    func transcript(for recording: Recording, as format: TranscriptFormat) -> String {
+        TranscriptExporter.export(recording, as: format)
+    }
+
+    // MARK: - Import
+
+    /// Decodes existing audio or video files and runs them through the same pipeline as a
+    /// recording, one after another.
+    ///
+    /// Sequential rather than concurrent on purpose: the transcription and diarization models
+    /// are the bottleneck and neither is safe to drive from two tasks at once, so running
+    /// files in parallel would be slower *and* incorrect.
+    func importFiles(at urls: [URL]) async {
+        guard phase == .idle, !urls.isEmpty else { return }
+
+        for url in urls {
+            let filename = url.lastPathComponent
+            let id = UUID()
+            phase = .importing(filename: filename, fraction: 0)
+
+            do {
+                let directory = try await store.makeRecordingDirectory(id: id)
+                let trackURL = directory.appendingPathComponent("source.wav")
+
+                let duration = try await MediaImporter.convertToCanonicalTrack(
+                    from: url, to: trackURL
+                ) { [weak self] fraction in
+                    Task { @MainActor in
+                        self?.phase = .importing(filename: filename, fraction: fraction)
+                    }
+                }
+
+                // Persist before transcribing, for the same reason recordings are: the decoded
+                // audio is the part that would be tedious to reproduce.
+                var recording = Recording(
+                    id: id,
+                    title: url.deletingPathExtension().lastPathComponent,
+                    duration: duration,
+                    localeIdentifier: localeIdentifier,
+                    transcriptionEngine: transcriptionEngine,
+                    importedFilename: filename,
+                    systemTrackFilename: trackURL.lastPathComponent)
+                try await store.save(recording)
+                await refreshRecordings()
+                selectedRecordingID = id
+
+                // An imported file has no "me" track — every voice in it is unknown, so the
+                // system-track path (diarize, label 참석자 N) is the right one.
+                let capture = CaptureResult(systemTrackURL: trackURL, duration: duration)
+                let processor = MeetingProcessor(engine: transcriptionEngine)
+                let output = try await processor.process(
+                    capture: capture, locale: Locale(identifier: localeIdentifier)
+                ) { [weak self] progress in
+                    Task { @MainActor in
+                        self?.phase = .processing(
+                            stage: progress.stage, fraction: progress.fraction)
+                    }
+                }
+
+                recording.segments = output.segments
+                recording.speakers = output.speakers
+                try await store.save(recording)
+            } catch {
+                errorMessage = "\(filename): \(error.localizedDescription)"
+                log.error("Import failed for \(filename): \(error.localizedDescription)")
+                try? await store.delete(id: id)
+            }
+        }
+
+        phase = .idle
+        await refreshRecordings()
     }
 
     private func refreshRecordings() async {
