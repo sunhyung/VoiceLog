@@ -122,6 +122,23 @@ struct RecordingStoreTests {
         #expect(try await store.list().map(\.title) == ["정상"])
     }
 
+    @Test("a renamed speaker survives a save and reload")
+    func renamedSpeakerPersists() async throws {
+        let root = try TemporaryRoot()
+        let store = RecordingStore(rootDirectory: root.url)
+        let original = sampleRecording()
+        try await store.save(original)
+
+        // What the user does after an in-person meeting: label one voice as themselves.
+        try await store.save(original.renamingSpeaker(withID: "system-1", to: "나"))
+        let reloaded = try await store.load(id: original.id)
+
+        #expect(reloaded.speaker(withID: "system-1")?.displayName == "나")
+        // Renaming must touch neither the other speakers nor the transcript.
+        #expect(reloaded.speaker(withID: "me")?.displayName == "나")
+        #expect(reloaded.segments == original.segments)
+    }
+
     @Test("track URLs resolve inside the recording's own folder")
     func trackURLsAreLocal() async throws {
         let root = try TemporaryRoot()

@@ -11,7 +11,15 @@ import VoiceLogCore
 setvbuf(stdout, nil, _IONBF, 0)
 
 func usage() -> Never {
-    print("usage: voicelog-eval <audio.wav> [locale] [--no-diarization]")
+    print(
+        """
+        usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
+
+          (default)     compare every transcription engine on the same audio
+          --in-person   run the file through MeetingProcessor as a shared-room
+                        microphone track, exactly as the app does for a
+                        face-to-face meeting
+        """)
     exit(2)
 }
 
@@ -21,6 +29,7 @@ guard let path = positional.first else { usage() }
 
 let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
 let skipsDiarization = arguments.contains("--no-diarization")
+let inPersonMode = arguments.contains("--in-person")
 
 let fileURL = URL(fileURLWithPath: path)
 guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -40,6 +49,49 @@ func elapsed(since start: Date) -> String {
 
 print("입력: \(fileURL.lastPathComponent)   언어: \(localeIdentifier)")
 print(String(repeating: "=", count: 72))
+
+// MARK: - In-person path
+
+// Drives the real MeetingProcessor rather than calling the engines directly, so what is
+// exercised here is exactly what the app runs for a face-to-face meeting: one microphone
+// track, no system track, diarization applied to the microphone.
+if inPersonMode {
+    let mode = MeetingMode.inPerson
+    print("\n▸ 회의 유형: \(mode.displayName)")
+    print("  마이크 \(mode.capturesMicrophone) · 시스템오디오 \(mode.capturesSystemAudio)")
+    print("  마이크 화자분리 \(mode.diarizesMicrophoneTrack) · \"나\" 자동식별 \(mode.identifiesLocalUserAutomatically)")
+
+    let capture = CaptureResult(
+        microphoneTrackURL: fileURL, systemTrackURL: nil, duration: 0)
+    let processor = MeetingProcessor(
+        engine: .whisperLargeV3, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack)
+
+    let start = Date()
+    do {
+        let output = try await processor.process(capture: capture, locale: locale) { progress in
+            print("  \(progress.stage.rawValue) \(Int(progress.fraction * 100))%")
+        }
+
+        print("\n  화자 \(output.speakers.count)명 · 발화 \(output.segments.count)개 · \(elapsed(since: start))")
+        print("")
+        for segment in output.segments {
+            let name =
+                output.speakers.first { $0.id == segment.speakerID }?.displayName
+                ?? segment.speakerID
+            print("  [\(timecode(segment.range.start))] \(name): \(segment.text)")
+        }
+
+        print("\n  화자 목록 (전사 후 이름 변경 대상):")
+        for speaker in output.speakers {
+            print("    id=\(speaker.id)  이름=\(speaker.displayName)  트랙=\(speaker.track.rawValue)")
+        }
+    } catch {
+        print("  ✗ 실패: \(error.localizedDescription)")
+    }
+
+    print("\n" + String(repeating: "=", count: 72))
+    exit(0)
+}
 
 // MARK: - Diarization, run once and shared by both engines
 

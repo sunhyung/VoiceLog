@@ -8,6 +8,16 @@ public struct CaptureResult: Sendable {
     public var systemTrackURL: URL?
     /// Length of the longer track, in seconds.
     public var duration: TimeInterval
+
+    /// Public so callers outside the library — evaluation tools, tests — can run
+    /// ``MeetingProcessor`` over existing files without going through a live capture.
+    public init(
+        microphoneTrackURL: URL? = nil, systemTrackURL: URL? = nil, duration: TimeInterval = 0
+    ) {
+        self.microphoneTrackURL = microphoneTrackURL
+        self.systemTrackURL = systemTrackURL
+        self.duration = duration
+    }
 }
 
 /// Records a meeting as two independent tracks: the local microphone and the system mix.
