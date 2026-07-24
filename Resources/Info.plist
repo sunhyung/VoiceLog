@@ -40,6 +40,11 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>녹음된 회의 음성을 텍스트로 변환하기 위해 온디바이스 음성 인식을 사용합니다. 음성이 외부로 전송되지 않습니다.</string>
 
+	<!-- System-wide dictation only. Without this the hotkey never fires and the transcribed
+	     text cannot be placed into the focused app; recording and transcription are unaffected. -->
+	<key>NSAccessibilityUsageDescription</key>
+	<string>어디서나 받아쓰기 단축키를 감지하고, 변환한 텍스트를 사용 중인 앱에 입력하기 위해 사용합니다. 이 기능을 켜지 않으면 요청하지 않습니다.</string>
+
 	<!-- Needed only when the AI endpoint is a machine on the LAN rather than this one.
 	     Loopback (localhost Ollama or LM Studio) is exempt, but without this key macOS 15+
 	     silently drops connections to a NAS or desktop running the model. -->

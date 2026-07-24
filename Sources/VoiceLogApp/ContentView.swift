@@ -4,12 +4,13 @@ import VoiceLogCore
 struct ContentView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
+    @Bindable var dictation: DictationController
 
     @State private var isDropTargeted = false
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(model: model)
+            SidebarView(model: model, dictation: dictation)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300)
         } detail: {
             if let recording = model.selectedRecording {
@@ -55,10 +56,11 @@ struct ContentView: View {
 
 private struct SidebarView: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var dictation: DictationController
 
     var body: some View {
         VStack(spacing: 0) {
-            RecorderPanel(model: model)
+            RecorderPanel(model: model, dictation: dictation)
             Divider()
             recordingList
         }
@@ -130,6 +132,7 @@ private struct RecordingRow: View {
 
 private struct RecorderPanel: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var dictation: DictationController
 
     @State private var isShowingURLPrompt = false
     @State private var urlDraft = ""
@@ -186,6 +189,49 @@ private struct RecorderPanel: View {
         }
         .controlSize(.small)
         .disabled(model.phase.isBusy)
+    }
+
+    /// Turns system-wide dictation on, and says what it needs.
+    ///
+    /// The permission state is spelled out rather than left to fail at the moment of use: with
+    /// Accessibility withheld the hotkey never fires, which from the user's side is
+    /// indistinguishable from the feature being broken.
+    @ViewBuilder
+    private var dictationControl: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("어디서나 받아쓰기 (F5)", isOn: $dictation.isEnabled)
+
+            if dictation.isEnabled && !dictation.hasAccessibilityPermission {
+                HStack(spacing: 6) {
+                    Label("손쉬운 사용 권한 필요", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Button("허용하기") { dictation.requestAccessibilityPermission() }
+                        .controlSize(.small)
+                        .buttonStyle(.link)
+                }
+            } else if dictation.isEnabled {
+                Text("F5를 눌러 말하고, 다시 눌러 끝내면 커서 위치에 입력됩니다.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if dictation.session.isRunning {
+                Label(dictationStatus, systemImage: "waveform.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+            }
+        }
+    }
+
+    private var dictationStatus: String {
+        switch dictation.session.state {
+        case .idle: return ""
+        case .recording: return "받아쓰는 중… (F5로 종료)"
+        case .transcribing: return "변환 중…"
+        case .inserting: return "입력 중…"
+        }
     }
 
     /// What the recogniser is hearing, while recording.
@@ -391,6 +437,8 @@ private struct RecorderPanel: View {
                 }
                 .pickerStyle(.menu)
             }
+
+            dictationControl
 
             Toggle("녹음 중 실시간 캡션", isOn: $model.showsLiveCaptions)
             Text("Apple 음성 인식으로 실시간 표시합니다. 저장되는 전사문은 아래 엔진이 만듭니다.")

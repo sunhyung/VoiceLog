@@ -7,10 +7,22 @@ struct VoiceLogApp: App {
     /// Held at app level rather than per-window so the provider, key and prompt library are
     /// configured once, not once per recording that happens to be open.
     @State private var intelligence = IntelligenceViewModel()
+    /// Built from the recorder so dictation uses whatever engine and language the app is set
+    /// to, rather than keeping a second copy of those settings that can drift out of step.
+    @State private var dictation: DictationController
+
+    init() {
+        let model = RecorderViewModel()
+        _model = State(initialValue: model)
+        _dictation = State(
+            initialValue: DictationController {
+                (model.transcriptionEngine, model.localeIdentifier)
+            })
+    }
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model, intelligence: intelligence)
+            ContentView(model: model, intelligence: intelligence, dictation: dictation)
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
                     await model.load()
