@@ -116,6 +116,18 @@ struct YouTubeArgumentTests {
         #expect(args("https://youtu.be/abc").contains("--no-playlist"))
     }
 
+    @Test("colour is disabled with the option yt-dlp actually has")
+    func usesRealColourOption() throws {
+        let arguments = args("https://youtu.be/abc")
+
+        // `--no-color` does not exist in yt-dlp; passing it makes the tool exit before it
+        // downloads anything, so every link import fails. The documented form takes a policy
+        // argument. A stub cannot catch this — it ignores options it does not know.
+        #expect(!arguments.contains("--no-color"))
+        let index = try #require(arguments.firstIndex(of: "--color"))
+        #expect(arguments[index + 1] == "never")
+    }
+
     @Test("the output is named after the video, which becomes the recording's title")
     func outputTemplateUsesTitle() throws {
         let arguments = args("https://youtu.be/abc")

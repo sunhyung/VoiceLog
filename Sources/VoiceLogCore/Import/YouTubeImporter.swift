@@ -97,7 +97,11 @@ public enum YouTubeImporter {
             "--no-playlist",  // a link from a playlist page should fetch one video, not fifty
             "--no-continue",  // the directory is fresh; a stale partial could only confuse
             "--newline",  // one progress line per update, instead of carriage returns
-            "--no-color",
+            // `--color never`, not `--no-color`: the latter is not an option yt-dlp has, and an
+            // unrecognised option makes it exit immediately — every link import would have
+            // failed. Colour matters because progress lines are matched by their `[download]`
+            // prefix, which an ANSI escape sequence would sit in front of.
+            "--color", "never",
             // Some titles are essay-length; a filename that long is rejected by the file system.
             "--trim-filenames", "120",
             "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio/best",
