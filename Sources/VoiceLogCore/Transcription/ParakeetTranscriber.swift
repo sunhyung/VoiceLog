@@ -1,0 +1,98 @@
+import AVFoundation
+import FluidAudio
+import Foundation
+import OSLog
+
+/// NVIDIA Parakeet TDT, run on the Neural Engine through FluidAudio.
+///
+/// Added because it is dramatically faster than Whisper for the same job — a long meeting that
+/// Whisper chews through in minutes comes back in a fraction of that — and because the
+/// dependency was already here: FluidAudio ships this alongside the diarizer this app has used
+/// all along, so it costs no new package, only a model download.
+///
+/// Not a replacement for Whisper. Parakeet covers a shorter list of languages, and Whisper
+/// remains the better choice for Korean/English code-switching. Which one wins depends on the
+/// recording, which is why both are offered.
+public struct ParakeetTranscriber: Transcribing {
+
+    private static let log = Logger(subsystem: "app.voicelog", category: "ParakeetTranscriber")
+
+    public init() {}
+
+    // MARK: - Languages
+
+    /// Languages the v3 multilingual model handles.
+    ///
+    /// Listed explicitly rather than derived from a loaded model: the engine picker has to show
+    /// a real list *before* anything is downloaded. A list that only appeared after a large
+    /// fetch would leave the picker empty on first run — the same condition that once let a
+    /// SwiftUI Picker persist a language nobody chose.
+    public static let supportedLocales: [Locale] = [
+        "en-US", "ko-KR", "ja-JP", "zh-CN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT",
+        "ru-RU", "nl-NL", "pl-PL", "tr-TR", "uk-UA", "cs-CZ", "sv-SE", "da-DK", "fi-FI",
+        "nb-NO", "el-GR", "hu-HU", "ro-RO", "bg-BG", "hr-HR", "sk-SK", "sl-SI", "et-EE",
+        "lv-LV", "lt-LT", "mt-MT",
+    ].map(Locale.init(identifier:))
+
+    // MARK: - Transcribing
+
+    public func prepare(for locale: Locale) async throws {
+        _ = try await Self.models()
+    }
+
+    public func transcribe(fileURL: URL, locale: Locale) async throws -> [TimedWord] {
+        let models = try await Self.models()
+        let manager = AsrManager(config: .default)
+        try await manager.loadModels(models)
+        defer { Task { await manager.cleanup() } }
+
+        // The decoder carries state across chunks of one file, so it belongs to this
+        // transcription and must not be shared between files.
+        var decoderState = try TdtDecoderState()
+        let result = try await manager.transcribe(fileURL, decoderState: &decoderState)
+
+        guard let tokenTimings = result.tokenTimings, !tokenTimings.isEmpty else {
+            // Text without timings cannot be attributed to a speaker, and attributed text is
+            // this app's entire output — so an untimed result is no result.
+            Self.log.error("Parakeet returned no token timings; dropping transcript")
+            return []
+        }
+
+        return Self.timedWords(from: buildWordTimings(from: tokenTimings))
+    }
+
+    /// Converts FluidAudio's word timings into this app's own type.
+    ///
+    /// Empty and zero-length words are dropped: the merger assigns each word to the speaker
+    /// span it overlaps most, and a word with no duration overlaps nothing.
+    static func timedWords(from timings: [WordTiming]) -> [TimedWord] {
+        timings.compactMap { timing in
+            let text = timing.word.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, timing.endTime > timing.startTime else { return nil }
+            return TimedWord(
+                text: text,
+                range: TimeRange(start: timing.startTime, end: timing.endTime))
+        }
+    }
+
+    // MARK: - Models
+
+    /// Downloaded once, then reused. Shared across transcriptions because the models are large
+    /// and loading them per file would eat the runtime this engine exists to save.
+    private static let modelStore = ModelStore()
+
+    private static func models() async throws -> AsrModels {
+        try await modelStore.models()
+    }
+
+    private actor ModelStore {
+        private var loaded: AsrModels?
+
+        func models() async throws -> AsrModels {
+            if let loaded { return loaded }
+            let models = try await AsrModels.downloadAndLoad(version: .v3)
+            loaded = models
+            return models
+        }
+    }
+}

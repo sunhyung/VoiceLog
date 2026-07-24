@@ -25,6 +25,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
     case apple
     /// OpenAI Whisper large-v3 via WhisperKit's Core ML conversion.
     case whisperLargeV3
+    /// NVIDIA Parakeet TDT v3 on the Neural Engine, via FluidAudio.
+    case parakeetV3
 
     public var id: String { rawValue }
 
@@ -32,6 +34,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         switch self {
         case .apple: return "Apple 음성 인식"
         case .whisperLargeV3: return "Whisper large-v3"
+        case .parakeetV3: return "Parakeet v3 (빠름)"
         }
     }
 
@@ -41,6 +44,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
             return "빠르고 가볍습니다. 모델이 시스템에 포함되어 있어 추가 다운로드가 적습니다."
         case .whisperLargeV3:
             return "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다."
+        case .parakeetV3:
+            return "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만, 지원 언어는 Whisper보다 좁습니다."
         }
     }
 
@@ -48,6 +53,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         switch self {
         case .apple: return AppleTranscriber()
         case .whisperLargeV3: return WhisperTranscriber()
+        case .parakeetV3: return ParakeetTranscriber()
         }
     }
 
@@ -56,6 +62,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         switch self {
         case .apple: return await AppleTranscriber.supportedLocales()
         case .whisperLargeV3: return WhisperTranscriber.supportedLocales
+        case .parakeetV3: return ParakeetTranscriber.supportedLocales
         }
     }
 }

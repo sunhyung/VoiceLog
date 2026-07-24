@@ -8,7 +8,7 @@ struct TranscriptionEngineTests {
 
     @Test("every engine is selectable and describes itself")
     func enginesAreDescribed() {
-        #expect(TranscriptionEngine.allCases.count == 2)
+        #expect(TranscriptionEngine.allCases.count == 3)
         for engine in TranscriptionEngine.allCases {
             #expect(!engine.displayName.isEmpty)
             #expect(!engine.summary.isEmpty)
@@ -19,8 +19,74 @@ struct TranscriptionEngineTests {
     func rawValuesAreStable() {
         #expect(TranscriptionEngine.apple.rawValue == "apple")
         #expect(TranscriptionEngine.whisperLargeV3.rawValue == "whisperLargeV3")
+        #expect(TranscriptionEngine.parakeetV3.rawValue == "parakeetV3")
         #expect(TranscriptionEngine(rawValue: "apple") == .apple)
         #expect(TranscriptionEngine(rawValue: "nonsense") == nil)
+    }
+
+    @Test("adding an engine does not disturb the ones already saved in recordings")
+    func existingRawValuesUnchanged() throws {
+        // A recording written before Parakeet existed still names its engine this way.
+        struct Probe: Decodable { let transcriptionEngine: TranscriptionEngine }
+        let json = #"{"transcriptionEngine":"whisperLargeV3"}"#
+
+        let probe = try JSONDecoder().decode(Probe.self, from: Data(json.utf8))
+        #expect(probe.transcriptionEngine == .whisperLargeV3)
+    }
+}
+
+@Suite("ParakeetTranscriber")
+struct ParakeetTranscriberTests {
+
+    @Test("the language list is available before any model is downloaded")
+    func languagesKnownUpFront() {
+        // The engine picker renders from this. Were it derived from a loaded model, the list
+        // would be empty on first run — and a SwiftUI Picker whose selection is not among its
+        // options rewrites the binding, which is how a language nobody chose gets saved.
+        #expect(!ParakeetTranscriber.supportedLocales.isEmpty)
+        #expect(ParakeetTranscriber.supportedLocales.contains { $0.identifier == "ko-KR" })
+        #expect(ParakeetTranscriber.supportedLocales.contains { $0.identifier == "en-US" })
+    }
+
+    @Test("the engine reports its own language list, not another engine's")
+    func engineReportsOwnLanguages() async {
+        let locales = await TranscriptionEngine.parakeetV3.supportedLocales()
+
+        #expect(locales.count == ParakeetTranscriber.supportedLocales.count)
+    }
+
+    @Test("word timings become timed words, in order")
+    func convertsWordTimings() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "안녕하세요", startTime: 0.5, endTime: 1.2),
+            .init(word: "반갑습니다", startTime: 1.3, endTime: 2.0),
+        ])
+
+        #expect(words.map(\.text) == ["안녕하세요", "반갑습니다"])
+        #expect(words[0].range.start == 0.5)
+        #expect(words[1].range.end == 2.0)
+    }
+
+    @Test("a word with no duration is dropped, since it overlaps no speaker span")
+    func dropsZeroLengthWords() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "유효", startTime: 0.0, endTime: 0.4),
+            .init(word: "없음", startTime: 1.0, endTime: 1.0),
+            .init(word: "거꾸로", startTime: 2.0, endTime: 1.5),
+        ])
+
+        #expect(words.map(\.text) == ["유효"])
+    }
+
+    @Test("blank tokens are dropped and surrounding space is trimmed")
+    func trimsAndDropsBlanks() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "  안녕  ", startTime: 0.0, endTime: 0.5),
+            .init(word: "   ", startTime: 0.6, endTime: 1.0),
+            .init(word: "", startTime: 1.1, endTime: 1.5),
+        ])
+
+        #expect(words.map(\.text) == ["안녕"])
     }
 }
 
