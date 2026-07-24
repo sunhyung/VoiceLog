@@ -76,6 +76,10 @@ final class RecorderViewModel {
     /// silently on an unmounted volume.
     private(set) var watchFolderURL: URL?
     var isWatchingFolder: Bool { watchFolderURL != nil }
+
+    /// Obsidian vault to file transcripts into, or `nil` when the integration is off.
+    private(set) var obsidianVaultURL: URL?
+    var hasObsidianVault: Bool { obsidianVaultURL != nil }
     /// Set while the watcher is importing, so the UI can say why the app is busy on its own.
     private(set) var isImportingFromWatchFolder = false
 
@@ -109,6 +113,7 @@ final class RecorderViewModel {
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
     private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
+    private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
 
     /// How often the watch folder is listed. Long enough to cost nothing, short enough that
@@ -137,6 +142,11 @@ final class RecorderViewModel {
             !path.isEmpty
         {
             watchFolderURL = URL(fileURLWithPath: path)
+        }
+        if let path = UserDefaults.standard.string(forKey: Self.obsidianVaultDefaultsKey),
+            !path.isEmpty
+        {
+            obsidianVaultURL = URL(fileURLWithPath: path)
         }
         if let data = UserDefaults.standard.data(forKey: Self.ledgerDefaultsKey),
             let saved = try? JSONDecoder().decode(ImportLedger.self, from: data)
@@ -385,6 +395,32 @@ final class RecorderViewModel {
             await refreshRecordings()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Obsidian
+
+    func setObsidianVault(_ url: URL?) {
+        obsidianVaultURL = url
+        UserDefaults.standard.set(url?.path, forKey: Self.obsidianVaultDefaultsKey)
+    }
+
+    /// Files the transcript into the vault and reports where it landed.
+    ///
+    /// Returns the note's URL so the caller can reveal it — an integration that writes a file
+    /// somewhere and says nothing leaves the user to go looking for it.
+    @discardableResult
+    func sendToObsidian(_ recording: Recording) async -> URL? {
+        guard let vault = obsidianVaultURL else {
+            errorMessage = "Obsidian 볼트가 지정되지 않았습니다."
+            return nil
+        }
+        do {
+            return try ObsidianExporter.write(recording, toVault: vault)
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Obsidian export failed: \(error.localizedDescription)")
+            return nil
         }
     }
 

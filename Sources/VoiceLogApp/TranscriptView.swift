@@ -48,6 +48,12 @@ struct TranscriptView: View {
                     Divider()
                     Button("PDF") { exportDocument(.pdf, translation: nil) }
                     Button("Word (.docx)") { exportDocument(.docx, translation: nil) }
+                    Divider()
+                    Button(
+                        model.hasObsidianVault ? "Obsidian 볼트로 보내기" : "Obsidian 볼트 지정…"
+                    ) {
+                        sendToObsidian()
+                    }
                     if let translations = recording.translations, !translations.isEmpty {
                         Divider()
                         ForEach(translations) { translation in
@@ -182,6 +188,28 @@ struct TranscriptView: View {
     }
 
     // MARK: - Export
+
+    /// Files the transcript into the Obsidian vault, asking for one the first time.
+    ///
+    /// The note is revealed in the Finder afterwards. An integration that writes a file
+    /// somewhere and says nothing leaves the user to go hunting for it.
+    private func sendToObsidian() {
+        if model.obsidianVaultURL == nil {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.prompt = "볼트 선택"
+            panel.message = "전사문을 노트로 저장할 Obsidian 볼트 폴더를 고르세요."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            model.setObsidianVault(url)
+        }
+        Task {
+            if let note = await model.sendToObsidian(recording) {
+                NSWorkspace.shared.activateFileViewerSelecting([note])
+            }
+        }
+    }
 
     private func exportDocument(_ format: DocumentFormat, translation: TranslatedTranscript?) {
         let subject = translation.map { recording.applyingTranslation($0) } ?? recording
