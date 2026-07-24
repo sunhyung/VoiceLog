@@ -80,6 +80,10 @@ final class RecorderViewModel {
     /// Obsidian vault to file transcripts into, or `nil` when the integration is off.
     private(set) var obsidianVaultURL: URL?
     var hasObsidianVault: Bool { obsidianVaultURL != nil }
+
+    /// Webhook that finished transcripts are POSTed to — one URL covers Zapier, Make and n8n.
+    private(set) var webhookURL: String = ""
+    var hasWebhook: Bool { WebhookSender.isValidURL(webhookURL) }
     /// Set while the watcher is importing, so the UI can say why the app is busy on its own.
     private(set) var isImportingFromWatchFolder = false
 
@@ -114,6 +118,7 @@ final class RecorderViewModel {
     private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
+    private static let webhookDefaultsKey = "VoiceLog.webhookURL"
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
 
     /// How often the watch folder is listed. Long enough to cost nothing, short enough that
@@ -148,6 +153,7 @@ final class RecorderViewModel {
         {
             obsidianVaultURL = URL(fileURLWithPath: path)
         }
+        webhookURL = UserDefaults.standard.string(forKey: Self.webhookDefaultsKey) ?? ""
         if let data = UserDefaults.standard.data(forKey: Self.ledgerDefaultsKey),
             let saved = try? JSONDecoder().decode(ImportLedger.self, from: data)
         {
@@ -421,6 +427,30 @@ final class RecorderViewModel {
             errorMessage = error.localizedDescription
             log.error("Obsidian export failed: \(error.localizedDescription)")
             return nil
+        }
+    }
+
+    // MARK: - Webhook
+
+    func setWebhookURL(_ url: String) {
+        webhookURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(webhookURL, forKey: Self.webhookDefaultsKey)
+    }
+
+    /// POSTs the transcript to the configured hook.
+    @discardableResult
+    func sendToWebhook(_ recording: Recording) async -> Bool {
+        guard hasWebhook else {
+            errorMessage = "웹훅 주소가 설정되지 않았습니다."
+            return false
+        }
+        do {
+            _ = try await WebhookSender.send(recording, to: webhookURL)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Webhook send failed: \(error.localizedDescription)")
+            return false
         }
     }
 

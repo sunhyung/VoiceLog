@@ -14,6 +14,9 @@ struct TranscriptView: View {
     /// Remembered across launches: whether the AI pane is wanted is a working preference, not
     /// a property of any one recording.
     @AppStorage("VoiceLog.showAIPanel") private var showsAIPanel = true
+    @State private var isEditingWebhook = false
+    @State private var webhookDraft = ""
+    @State private var webhookConfirmation: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -54,6 +57,9 @@ struct TranscriptView: View {
                     ) {
                         sendToObsidian()
                     }
+                    Button(model.hasWebhook ? "웹훅으로 보내기" : "웹훅 주소 설정…") {
+                        sendToWebhook()
+                    }
                     if let translations = recording.translations, !translations.isEmpty {
                         Divider()
                         ForEach(translations) { translation in
@@ -76,6 +82,26 @@ struct TranscriptView: View {
                 }
                 .disabled(recording.segments.isEmpty)
             }
+        }
+        .sheet(isPresented: $isEditingWebhook) {
+            WebhookSettingsSheet(current: model.webhookURL) { url in
+                model.setWebhookURL(url)
+                Task {
+                    if await model.sendToWebhook(recording) {
+                        webhookConfirmation = "웹훅으로 보냈습니다."
+                    }
+                }
+            }
+        }
+        .alert(
+            "완료",
+            isPresented: Binding(
+                get: { webhookConfirmation != nil },
+                set: { if !$0 { webhookConfirmation = nil } })
+        ) {
+            Button("확인", role: .cancel) { webhookConfirmation = nil }
+        } message: {
+            Text(webhookConfirmation ?? "")
         }
         .onAppear { draftTitle = recording.title }
         .onChange(of: recording.id) {
@@ -211,6 +237,19 @@ struct TranscriptView: View {
         }
     }
 
+    /// POSTs the transcript to the configured hook, asking for a URL the first time.
+    private func sendToWebhook() {
+        guard model.hasWebhook else {
+            isEditingWebhook = true
+            return
+        }
+        Task {
+            if await model.sendToWebhook(recording) {
+                webhookConfirmation = "웹훅으로 보냈습니다."
+            }
+        }
+    }
+
     private func exportDocument(_ format: DocumentFormat, translation: TranslatedTranscript?) {
         let subject = translation.map { recording.applyingTranslation($0) } ?? recording
 
@@ -261,6 +300,62 @@ struct TranscriptView: View {
         } catch {
             model.errorMessage = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Webhook settings
+
+/// Collects the hook URL, owning the text being typed.
+///
+/// Its own view rather than a closure reading `TranscriptView`'s state — a sheet inside a
+/// `NavigationSplitView` whose body reads the presenting view's publishable properties is the
+/// shape behind this app's sidebar-toggle crash.
+private struct WebhookSettingsSheet: View {
+    let current: String
+    let onSave: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var url = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("웹훅 주소")
+                .font(.headline)
+            TextField("https://hooks.zapier.com/…", text: $url)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 420)
+                .onSubmit(save)
+            Text("전사문이 JSON으로 POST됩니다. Zapier·Make·n8n 모두 같은 방식입니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if WebhookSender.isInsecure(url) {
+                // Worth saying out loud: the transcript is the contents of a private meeting.
+                Label(
+                    "https가 아닙니다. 전사문이 암호화되지 않은 채 전송됩니다.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button("취소") { dismiss() }
+                Button("저장하고 보내기", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!WebhookSender.isValidURL(url))
+            }
+        }
+        .padding(18)
+        .onAppear { url = current }
+    }
+
+    private func save() {
+        guard WebhookSender.isValidURL(url) else { return }
+        onSave(url)
+        dismiss()
     }
 }
 
