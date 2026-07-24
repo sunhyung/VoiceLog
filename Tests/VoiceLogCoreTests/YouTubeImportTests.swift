@@ -20,6 +20,35 @@ private final class TempDirectory {
         return file
     }
 
+    /// Writes a real, tiny WAV so the download path has something AVFoundation can actually
+    /// open. Bytes that merely *look* like a media file are rejected by the decodability check,
+    /// which is the point of that check.
+    @discardableResult
+    func writeWAV(_ name: String, seconds: Double = 0.1) throws -> URL {
+        let rate = 16_000
+        let frames = Int(Double(rate) * seconds)
+        let dataBytes = frames * 2  // mono, 16-bit
+
+        var wav = Data()
+        func append(_ string: String) { wav.append(contentsOf: string.utf8) }
+        func append32(_ value: UInt32) {
+            wav.append(contentsOf: (0..<4).map { UInt8((value >> ($0 * 8)) & 0xFF) })
+        }
+        func append16(_ value: UInt16) {
+            wav.append(contentsOf: (0..<2).map { UInt8((value >> ($0 * 8)) & 0xFF) })
+        }
+
+        append("RIFF"); append32(UInt32(36 + dataBytes)); append("WAVE")
+        append("fmt "); append32(16); append16(1); append16(1)
+        append32(UInt32(rate)); append32(UInt32(rate * 2)); append16(2); append16(16)
+        append("data"); append32(UInt32(dataBytes))
+        wav.append(Data(repeating: 0, count: dataBytes))
+
+        let file = url.appendingPathComponent(name)
+        try wav.write(to: file)
+        return file
+    }
+
     /// Writes an executable shell script, standing in for a tool that is not installed here.
     @discardableResult
     func writeExecutable(_ name: String, script: String) throws -> URL {
@@ -294,9 +323,11 @@ struct YouTubeToolLocationTests {
 @Suite("YouTubeImporter.download")
 struct YouTubeDownloadTests {
 
-    /// A stub that mimics yt-dlp: prints progress, writes a file at the `-o` template.
+    /// A stub that mimics yt-dlp: prints progress, writes a real audio file at the `-o`
+    /// template, and records the URL it was given alongside it.
     private func successfulStub(in directory: TempDirectory) throws -> URL {
-        try directory.writeExecutable(
+        let source = try directory.writeWAV("source.wav")
+        return try directory.writeExecutable(
             "yt-dlp",
             script: """
                 #!/bin/sh
@@ -308,12 +339,13 @@ struct YouTubeDownloadTests {
                     *) shift ;;
                   esac
                 done
-                out=$(printf '%s' "$template" | sed 's/%(title)s/Stub Talk/; s/%(ext)s/m4a/')
+                out=$(printf '%s' "$template" | sed 's/%(title)s/Stub Talk/; s/%(ext)s/wav/')
                 echo "[youtube] stub: Downloading webpage"
                 echo "[download]   0.0% of 1.00MiB"
                 echo "[download]  45.0% of 1.00MiB at 1.00MiB/s ETA 00:01"
                 echo "[download] 100.0% of 1.00MiB"
-                printf 'audio-bytes-for %s' "$url" > "$out"
+                cp "\(source.path)" "$out"
+                printf '%s' "$url" > "$(dirname "$out")/url.txt"
                 exit 0
                 """)
     }
@@ -326,7 +358,7 @@ struct YouTubeDownloadTests {
         let file = try await YouTubeImporter.download("https://youtu.be/abc", tool: stub)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
 
-        #expect(file.lastPathComponent == "Stub Talk.m4a")
+        #expect(file.lastPathComponent == "Stub Talk.wav")
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
@@ -349,8 +381,8 @@ struct YouTubeDownloadTests {
         let file = try await YouTubeImporter.download("https://youtu.be/xyz123", tool: stub)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
 
-        let written = try String(contentsOf: file, encoding: .utf8)
-        #expect(written == "audio-bytes-for https://youtu.be/xyz123")
+        let record = file.deletingLastPathComponent().appendingPathComponent("url.txt")
+        #expect(try String(contentsOf: record, encoding: .utf8) == "https://youtu.be/xyz123")
     }
 
     @Test("progress is reported as it arrives, ending at completion")
@@ -386,6 +418,37 @@ struct YouTubeDownloadTests {
             Issue.record("a non-zero exit should not produce a file")
         } catch let error as YouTubeImporter.DownloadError {
             #expect(error.errorDescription?.contains("Video unavailable") == true)
+        }
+    }
+
+    @Test("audio macOS cannot decode is named as such, not reported as a generic failure")
+    func undecodableAudioIsNamed() async throws {
+        let directory = try TempDirectory()
+        // Bytes that are not audio, in the container yt-dlp falls back to when the m4a stream
+        // is missing. It downloads fine and then cannot be decoded — the exact silent failure
+        // this error exists to explain.
+        let stub = try directory.writeExecutable(
+            "yt-dlp",
+            script: """
+                #!/bin/sh
+                while [ $# -gt 0 ]; do
+                  case "$1" in -o) template="$2"; shift 2 ;; *) shift ;; esac
+                done
+                out=$(printf '%s' "$template" | sed 's/%(title)s/Opus Talk/; s/%(ext)s/webm/')
+                echo "[download] 100.0% of 1.00MiB"
+                printf 'not actually audio' > "$out"
+                exit 0
+                """)
+
+        do {
+            _ = try await YouTubeImporter.download("https://youtu.be/abc", tool: stub)
+            Issue.record("undecodable audio should not be returned as a usable file")
+        } catch let error as YouTubeImporter.DownloadError {
+            #expect(error == .undecodableAudio(format: "webm"))
+            let message = error.errorDescription ?? ""
+            #expect(message.contains("webm"))
+            // The one action that fixes it has to be in the message; nobody would guess it.
+            #expect(message.contains("deno"))
         }
     }
 

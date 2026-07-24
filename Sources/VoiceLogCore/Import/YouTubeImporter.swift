@@ -13,6 +13,8 @@ public enum YouTubeImporter {
         case unsupportedURL(String)
         case failed(exitCode: Int32, message: String)
         case noAudioProduced
+        /// Audio arrived, but in a container this Mac cannot decode.
+        case undecodableAudio(format: String)
 
         public var errorDescription: String? {
             switch self {
@@ -30,6 +32,14 @@ public enum YouTubeImporter {
                     : "다운로드에 실패했습니다: \(detail.suffix(300))"
             case .noAudioProduced:
                 return "다운로드는 끝났지만 오디오 파일을 찾지 못했습니다."
+            case .undecodableAudio(let format):
+                // Naming the cause matters: without it this is just "import failed", and the
+                // one thing that fixes it is not something anyone would guess.
+                return """
+                    받은 오디오 형식(.\(format))을 macOS가 디코딩하지 못합니다. \
+                    yt-dlp이 m4a를 받지 못하면 이런 형식으로 떨어지는데, JavaScript 런타임이 \
+                    없을 때 자주 발생합니다. `brew install deno` 후 다시 시도해 보세요.
+                    """
             }
         }
     }
@@ -218,6 +228,19 @@ public enum YouTubeImporter {
         guard let file = downloadedFile(in: directory) else {
             try? FileManager.default.removeItem(at: directory)
             throw DownloadError.noAudioProduced
+        }
+
+        // Checked here rather than left to the importer. The format request asks for m4a first
+        // precisely because AVFoundation can read it, but yt-dlp falls back to whatever the
+        // site offers — and on YouTube without a JavaScript runtime installed, the m4a stream
+        // is among the formats that go missing. The fallback is usually Opus in WebM, which
+        // downloads perfectly and then cannot be decoded. Catching it here is the difference
+        // between a message naming the cause and a bare "import failed".
+        guard await MediaImporter.canImport(file) else {
+            let format = file.pathExtension.lowercased()
+            try? FileManager.default.removeItem(at: directory)
+            log.error("Downloaded audio is not decodable: .\(format)")
+            throw DownloadError.undecodableAudio(format: format)
         }
         return file
     }
