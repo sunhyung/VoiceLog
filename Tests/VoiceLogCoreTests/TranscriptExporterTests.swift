@@ -23,6 +23,88 @@ private func exportFixture() -> Recording {
         ])
 }
 
+@Suite("CSV export")
+struct CSVExportTests {
+
+    private func rows(_ recording: Recording) -> [String] {
+        TranscriptExporter.export(recording, as: .csv)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+            .filter { !$0.isEmpty }
+    }
+
+    @Test("a header names the columns, then one row per segment")
+    func shape() {
+        let lines = rows(exportFixture())
+
+        #expect(lines.first == "start,end,speaker,text")
+        #expect(lines.count == 3)  // header + two segments
+    }
+
+    @Test("times are decimal seconds, so a spreadsheet can compute with them")
+    func timesAreNumeric() {
+        let lines = rows(exportFixture())
+
+        #expect(lines[1].hasPrefix("12.50,15.20,"))
+        #expect(lines[2].hasPrefix("3661.25,3663.00,"))
+    }
+
+    @Test("speaker and text land in their own columns")
+    func columnsCarryContent() {
+        let lines = rows(exportFixture())
+
+        #expect(lines[1] == "12.50,15.20,나,안녕하세요")
+        #expect(lines[2] == "3661.25,3663.00,참석자 1,반갑습니다")
+    }
+
+    @Test("a comma in the transcript is quoted rather than shifting every later column")
+    func quotesCommas() {
+        var recording = exportFixture()
+        recording.segments[0].text = "네, 알겠습니다"
+
+        #expect(rows(recording)[1].hasSuffix("\"네, 알겠습니다\""))
+    }
+
+    @Test("an embedded quote is doubled, as RFC 4180 requires")
+    func doublesQuotes() {
+        var recording = exportFixture()
+        recording.segments[0].text = "그가 \"좋다\"고 했습니다"
+
+        #expect(rows(recording)[1].hasSuffix("\"그가 \"\"좋다\"\"고 했습니다\""))
+    }
+
+    @Test("a newline inside a segment cannot split the row")
+    func quotesNewlines() {
+        var recording = exportFixture()
+        recording.segments[0].text = "첫 줄\n둘째 줄"
+        let csv = TranscriptExporter.export(recording, as: .csv)
+
+        // The field is quoted, so the embedded newline stays inside one record.
+        #expect(csv.contains("\"첫 줄\n둘째 줄\""))
+    }
+
+    @Test("a speaker name containing a comma is quoted too")
+    func quotesSpeakerNames() {
+        var recording = exportFixture()
+        recording.speakers[0].displayName = "김철수, 팀장"
+
+        #expect(rows(recording)[1].contains("\"김철수, 팀장\""))
+    }
+
+    @Test("plain fields are left unquoted")
+    func leavesPlainFieldsAlone() {
+        #expect(TranscriptExporter.csvField("안녕하세요") == "안녕하세요")
+        #expect(TranscriptExporter.csvField("") == "")
+    }
+
+    @Test("a transcript with no segments still produces a usable header row")
+    func emptyTranscript() {
+        let empty = Recording(title: "빈 녹음", localeIdentifier: "ko-KR")
+
+        #expect(rows(empty) == ["start,end,speaker,text"])
+    }
+}
+
 @Suite("TranscriptExporter formats")
 struct TranscriptExporterTests {
 

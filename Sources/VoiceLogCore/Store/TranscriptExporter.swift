@@ -9,6 +9,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
     case vtt
     case html
     case json
+    case csv
 
     public var id: String { rawValue }
 
@@ -20,6 +21,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
         case .vtt: return "WebVTT 자막 (.vtt)"
         case .html: return "HTML"
         case .json: return "JSON"
+        case .csv: return "CSV (스프레드시트)"
         }
     }
 
@@ -31,6 +33,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
         case .vtt: return "vtt"
         case .html: return "html"
         case .json: return "json"
+        case .csv: return "csv"
         }
     }
 
@@ -38,6 +41,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
         switch self {
         case .html: return .html
         case .json: return .json
+        case .csv: return .commaSeparatedText
         // No system UTType for SubRip or WebVTT; they are plain text on disk.
         case .markdown, .plainText, .srt, .vtt: return .plainText
         }
@@ -111,6 +115,8 @@ public enum TranscriptExporter {
             return html(recording, locale: locale, timeZone: timeZone)
         case .json:
             return json(recording)
+        case .csv:
+            return csv(recording)
         }
     }
 
@@ -249,6 +255,37 @@ public enum TranscriptExporter {
     // MARK: - Helpers
 
     /// `mm:ss`, widening to `h:mm:ss` past an hour. Matches the app's on-screen timecodes.
+    /// One row per segment, for a spreadsheet.
+    ///
+    /// Times are seconds as decimals rather than `mm:ss`, because a spreadsheet can compute
+    /// with a number — segment durations, speaking-time totals per person — and cannot with a
+    /// timecode string. The readable form is what every other export already offers.
+    private static func csv(_ recording: Recording) -> String {
+        var rows = ["start,end,speaker,text"]
+        for segment in recording.segments {
+            let fields = [
+                String(format: "%.2f", segment.range.start),
+                String(format: "%.2f", segment.range.end),
+                recording.displayName(forSpeakerID: segment.speakerID),
+                segment.text,
+            ]
+            rows.append(fields.map(csvField).joined(separator: ","))
+        }
+        return rows.joined(separator: "\n") + "\n"
+    }
+
+    /// Quotes a field per RFC 4180.
+    ///
+    /// A transcript is the worst case for naive CSV: it routinely contains commas, and a quoted
+    /// aside puts double quotes inside a field. Both would shift every later column silently —
+    /// the reader sees a well-formed file with the text in the wrong places. Quoting whenever a
+    /// separator, quote or newline appears, and doubling embedded quotes, is what prevents that.
+    static func csvField(_ value: String) -> String {
+        guard value.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" })
+        else { return value }
+        return "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\""
+    }
+
     static func clockTimecode(_ seconds: TimeInterval) -> String {
         MarkdownExporter.timecode(seconds)
     }
