@@ -116,6 +116,28 @@ struct YouTubeArgumentTests {
         #expect(args("https://youtu.be/abc").contains("--no-playlist"))
     }
 
+    @Test("every option passed is one yt-dlp documents")
+    func onlyDocumentedOptionsArePassed() {
+        // Checked against yt-dlp's README option list. A stub cannot catch an invented flag —
+        // it ignores what it does not recognise — but the real tool exits before downloading
+        // anything, so one wrong flag breaks the whole feature silently in tests and loudly in
+        // production. That is exactly how `--no-color`, which does not exist, shipped. Adding a
+        // flag here forces a trip back to the documentation.
+        let documented: Set<String> = [
+            "--no-playlist", "--no-continue", "--newline", "--color",
+            "--trim-filenames", "-f", "-o", "--",
+        ]
+        let arguments = YouTubeImporter.arguments(
+            for: "https://youtu.be/abc", outputDirectory: URL(fileURLWithPath: "/tmp/out"))
+
+        // Everything before `--` that looks like an option must be on the list; values follow.
+        let separator = arguments.firstIndex(of: "--") ?? arguments.endIndex
+        let undocumented = arguments[..<separator]
+            .filter { $0.hasPrefix("-") && !documented.contains($0) }
+
+        #expect(undocumented.isEmpty, "undocumented yt-dlp options: \(undocumented)")
+    }
+
     @Test("colour is disabled with the option yt-dlp actually has")
     func usesRealColourOption() throws {
         let arguments = args("https://youtu.be/abc")
