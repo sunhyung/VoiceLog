@@ -62,10 +62,20 @@ public actor CaptureSession {
     private var systemWriter: TrackWriter?
     private var startHostSeconds: TimeInterval?
 
-    public init(directory: URL, capturesMicrophone: Bool = true, capturesSystemAudio: Bool = true) {
+    /// Sees every microphone buffer as it is captured. Used for live captions; `nil` when the
+    /// caller does not want them, which costs the capture path nothing.
+    private let onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)?
+
+    public init(
+        directory: URL,
+        capturesMicrophone: Bool = true,
+        capturesSystemAudio: Bool = true,
+        onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)? = nil
+    ) {
         self.directory = directory
         self.capturesMicrophone = capturesMicrophone
         self.capturesSystemAudio = capturesSystemAudio
+        self.onMicrophoneBuffer = onMicrophoneBuffer
     }
 
     public var isRunning: Bool { startHostSeconds != nil }
@@ -94,7 +104,7 @@ public actor CaptureSession {
                 }
                 let writer = TrackWriter(
                     url: directory.appendingPathComponent("mic.wav"), label: "mic")
-                let capture = MicrophoneCapture(writer: writer)
+                let capture = MicrophoneCapture(writer: writer, observer: onMicrophoneBuffer)
                 try capture.start(sessionStartHostSeconds: start)
                 microphoneWriter = writer
                 microphone = capture
@@ -161,6 +171,43 @@ public actor CaptureSession {
     }
 }
 
+/// An audio buffer that has been copied out of the capture callback, and is therefore safe to
+/// hand to another task.
+///
+/// The buffer an `installTap` callback receives belongs to the audio engine and is refilled as
+/// soon as the callback returns. Passing that buffer to an actor would mean reading whatever
+/// audio arrived next — the compiler flags it, and it is a real read of recycled memory, not a
+/// pedantic warning. Copying first is what makes the hand-off sound, and this wrapper is where
+/// that guarantee is stated.
+public struct CapturedAudio: @unchecked Sendable {
+    public let buffer: AVAudioPCMBuffer
+
+    /// Deep-copies `source`. Returns `nil` when allocation fails, which the caller treats as a
+    /// dropped caption frame rather than a recording failure.
+    init?(copying source: AVAudioPCMBuffer) {
+        guard
+            let copy = AVAudioPCMBuffer(
+                pcmFormat: source.format, frameCapacity: source.frameLength)
+        else { return nil }
+        copy.frameLength = source.frameLength
+
+        let channels = Int(source.format.channelCount)
+        let frames = Int(source.frameLength)
+        if let from = source.floatChannelData, let to = copy.floatChannelData {
+            for channel in 0..<channels {
+                to[channel].update(from: from[channel], count: frames)
+            }
+        } else if let from = source.int16ChannelData, let to = copy.int16ChannelData {
+            for channel in 0..<channels {
+                to[channel].update(from: from[channel], count: frames)
+            }
+        } else {
+            return nil
+        }
+        self.buffer = copy
+    }
+}
+
 /// Taps the default input device and appends it to a track file.
 final class MicrophoneCapture: @unchecked Sendable {
 
@@ -169,8 +216,12 @@ final class MicrophoneCapture: @unchecked Sendable {
     private let log = Logger(subsystem: "app.voicelog", category: "MicrophoneCapture")
     private var isTapped = false
 
-    init(writer: TrackWriter) {
+    /// Sees each buffer after it has been written, for live captions.
+    private let observer: (@Sendable (CapturedAudio) -> Void)?
+
+    init(writer: TrackWriter, observer: (@Sendable (CapturedAudio) -> Void)? = nil) {
         self.writer = writer
+        self.observer = observer
     }
 
     func start(sessionStartHostSeconds: TimeInterval) throws {
@@ -178,12 +229,17 @@ final class MicrophoneCapture: @unchecked Sendable {
         // The tap format must match the hardware; resampling to 16 kHz happens in TrackWriter.
         let format = input.outputFormat(forBus: 0)
 
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [writer] buffer, time in
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) {
+            [writer, observer] buffer, time in
             let sessionTime =
                 time.isHostTimeValid
                 ? AVAudioTime.seconds(forHostTime: time.hostTime) - sessionStartHostSeconds
                 : 0
+            // Writing the file comes first. The observer drives live captions, which are a
+            // convenience — the recording is the part that cannot be recreated, so nothing the
+            // observer does may come before persisting the audio.
             writer.append(buffer, atSessionTime: max(0, sessionTime))
+            if let observer, let copy = CapturedAudio(copying: buffer) { observer(copy) }
         }
         isTapped = true
 

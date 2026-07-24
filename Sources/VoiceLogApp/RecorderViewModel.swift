@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import OSLog
@@ -87,6 +88,25 @@ final class RecorderViewModel {
     /// Set while the watcher is importing, so the UI can say why the app is busy on its own.
     private(set) var isImportingFromWatchFolder = false
 
+    /// What the recognizer is hearing right now, or empty when not captioning.
+    ///
+    /// Not persisted and not the saved transcript: this is a live readout so the user can see
+    /// the microphone is working and the language is right. The transcript that gets stored is
+    /// produced from the recorded file afterwards, by the engine they chose.
+    private(set) var liveCaption: String = ""
+
+    /// Whether to caption while recording.
+    var showsLiveCaptions: Bool = true {
+        didSet {
+            guard showsLiveCaptions != oldValue else { return }
+            UserDefaults.standard.set(showsLiveCaptions, forKey: Self.liveCaptionDefaultsKey)
+            if !showsLiveCaptions {
+                liveCaption = ""
+                Task { await captioner.stop() }
+            }
+        }
+    }
+
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
@@ -119,6 +139,9 @@ final class RecorderViewModel {
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
+    private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
+
+    private let captioner = LiveCaptioner()
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
 
     /// How often the watch folder is listed. Long enough to cost nothing, short enough that
@@ -154,6 +177,9 @@ final class RecorderViewModel {
             obsidianVaultURL = URL(fileURLWithPath: path)
         }
         webhookURL = UserDefaults.standard.string(forKey: Self.webhookDefaultsKey) ?? ""
+        if UserDefaults.standard.object(forKey: Self.liveCaptionDefaultsKey) != nil {
+            showsLiveCaptions = UserDefaults.standard.bool(forKey: Self.liveCaptionDefaultsKey)
+        }
         if let data = UserDefaults.standard.data(forKey: Self.ledgerDefaultsKey),
             let saved = try? JSONDecoder().decode(ImportLedger.self, from: data)
         {
@@ -215,15 +241,31 @@ final class RecorderViewModel {
         let id = UUID()
         do {
             let directory = try await store.makeRecordingDirectory(id: id)
+            let captioner = self.captioner
+            var observer: (@Sendable (CapturedAudio) -> Void)?
+            if showsLiveCaptions {
+                observer = { audio in Task { await captioner.append(audio) } }
+            }
             let session = CaptureSession(
                 directory: directory,
                 capturesMicrophone: capturesMicrophone,
-                capturesSystemAudio: capturesSystemAudio)
+                capturesSystemAudio: capturesSystemAudio,
+                onMicrophoneBuffer: observer)
             try await session.start()
+
+            if showsLiveCaptions {
+                // Started after capture, so a captioner that cannot run for this language never
+                // delays or fails the recording itself.
+                await captioner.start(locale: Locale(identifier: localeIdentifier)) {
+                    [weak self] buffer in
+                    Task { @MainActor in self?.liveCaption = buffer.tail(limit: 220) }
+                }
+            }
 
             self.session = session
             self.activeRecordingID = id
             self.elapsed = 0
+            self.liveCaption = ""
             self.phase = .recording
             startTicking(session)
         } catch {
@@ -237,6 +279,8 @@ final class RecorderViewModel {
         guard phase == .recording, let session, let id = activeRecordingID else { return }
 
         stopTicking()
+        await captioner.stop()
+        self.liveCaption = ""
         self.session = nil
         self.activeRecordingID = nil
 

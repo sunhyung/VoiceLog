@@ -155,6 +155,8 @@ private struct RecorderPanel: View {
                     .progressViewStyle(.linear)
             }
 
+            liveCaptionView
+
             importButton
 
             urlImportButton
@@ -184,6 +186,33 @@ private struct RecorderPanel: View {
         }
         .controlSize(.small)
         .disabled(model.phase.isBusy)
+    }
+
+    /// What the recogniser is hearing, while recording.
+    ///
+    /// Shown even before any words arrive, with a placeholder. The point of captions is to tell
+    /// the user *now* that the microphone is live and the language is right — appearing only
+    /// once the first word lands would leave the anxious first seconds looking identical to a
+    /// muted microphone.
+    @ViewBuilder
+    private var liveCaptionView: some View {
+        if model.phase == .recording && model.showsLiveCaptions {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("실시간 캡션", systemImage: "captions.bubble")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Text(model.liveCaption.isEmpty ? "듣고 있습니다…" : model.liveCaption)
+                    .font(.callout)
+                    .foregroundStyle(model.liveCaption.isEmpty ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .animation(.easeOut(duration: 0.15), value: model.liveCaption)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 8))
+        }
     }
 
     /// Fetches the audio behind a video link.
@@ -362,6 +391,12 @@ private struct RecorderPanel: View {
                 }
                 .pickerStyle(.menu)
             }
+
+            Toggle("녹음 중 실시간 캡션", isOn: $model.showsLiveCaptions)
+            Text("Apple 음성 인식으로 실시간 표시합니다. 저장되는 전사문은 아래 엔진이 만듭니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             Picker("전사 엔진", selection: $model.transcriptionEngine) {
                 ForEach(TranscriptionEngine.allCases) { engine in
