@@ -37,6 +37,17 @@ public enum AudioProbe {
         return peak
     }
 
+    /// Length of the track in seconds, or `nil` when the file cannot be read.
+    ///
+    /// Reads the header only — no samples — so it is cheap enough to ask before deciding
+    /// whether handing a file to a recogniser is worth doing at all.
+    public static func duration(of fileURL: URL) -> TimeInterval? {
+        guard let file = try? AVAudioFile(forReading: fileURL) else { return nil }
+        let rate = file.processingFormat.sampleRate
+        guard rate > 0 else { return nil }
+        return Double(file.length) / rate
+    }
+
     /// Below this, a track holds nothing a speech model could use.
     ///
     /// Roughly -46 dBFS. Well under the level of even a distant voice on a laptop microphone,

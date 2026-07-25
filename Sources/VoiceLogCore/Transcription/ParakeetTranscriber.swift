@@ -27,6 +27,7 @@ public struct ParakeetTranscriber: Transcribing {
     /// a real list *before* anything is downloaded. A list that only appeared after a large
     /// fetch would leave the picker empty on first run — the same condition that once let a
     /// SwiftUI Picker persist a language nobody chose.
+    ///
     public static let supportedLocales: [Locale] = [
         "en-US", "ko-KR", "ja-JP", "zh-CN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT",
         "ru-RU", "nl-NL", "pl-PL", "tr-TR", "uk-UA", "cs-CZ", "sv-SE", "da-DK", "fi-FI",
@@ -40,7 +41,22 @@ public struct ParakeetTranscriber: Transcribing {
         _ = try await Self.models()
     }
 
+    /// Shortest clip FluidAudio will accept, by its own contract: below this it fails with
+    /// "Invalid audio data provided. Must be at least 300ms of 16kHz audio."
+    public static let minimumAudioDuration: TimeInterval = 0.3
+
     public func transcribe(fileURL: URL, locale: Locale) async throws -> [TimedWord] {
+        // Checked here so a clip too short to transcribe means the same thing on every engine.
+        // Apple's recogniser and Whisper both return nothing for one; letting this one throw
+        // instead made a recording fail outright on Parakeet that was merely empty on the other
+        // two. Either way the transcript view is what explains the length to the user.
+        if let duration = AudioProbe.duration(of: fileURL), duration < Self.minimumAudioDuration {
+            Self.log.info(
+                "Skipping \(fileURL.lastPathComponent, privacy: .public): shorter than Parakeet's floor"
+            )
+            return []
+        }
+
         let models = try await Self.models()
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
