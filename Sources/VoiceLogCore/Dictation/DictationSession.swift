@@ -2,6 +2,8 @@ import Foundation
 
 /// How dictated text gets into the app the user is typing in.
 public enum TextInsertionMethod: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Leave the text on the clipboard for the user to paste.
+    case clipboard
     /// Put the text on the pasteboard and synthesise ⌘V.
     case paste
     /// Synthesise the characters as keystrokes.
@@ -9,19 +11,34 @@ public enum TextInsertionMethod: String, Codable, Sendable, CaseIterable, Identi
 
     public var id: String { rawValue }
 
+    /// Whether macOS makes this method conditional on Accessibility permission.
+    ///
+    /// Only the two that fabricate keyboard events do. That permission is not a narrow one —
+    /// granting it lets an app watch and drive everything on the machine — so being able to
+    /// dictate without it, at the cost of pressing ⌘V yourself, is worth keeping.
+    public var requiresAccessibility: Bool {
+        switch self {
+        case .clipboard: return false
+        case .paste, .keystrokes: return true
+        }
+    }
+
     public var displayName: String {
         switch self {
-        case .paste: return "붙여넣기 (권장)"
+        case .clipboard: return "클립보드에 복사 (권한 불필요)"
+        case .paste: return "커서 위치에 바로 입력"
         case .keystrokes: return "키 입력 시뮬레이션"
         }
     }
 
     public var summary: String {
         switch self {
+        case .clipboard:
+            return "변환한 텍스트를 클립보드에 올려 둡니다. ⌘V로 직접 붙여넣으세요. 손쉬운 사용 권한이 필요 없습니다."
         case .paste:
-            return "한국어에 안정적입니다. 클립보드를 잠깐 사용하고 원래 내용을 되돌립니다."
+            return "커서 위치에 곧바로 넣어 줍니다. 클립보드를 잠깐 빌리고 원래 내용을 되돌립니다. 손쉬운 사용 권한이 필요합니다."
         case .keystrokes:
-            return "클립보드를 건드리지 않지만, 한글 조합이 깨지거나 일부 앱에서 글자가 누락될 수 있습니다."
+            return "클립보드를 건드리지 않지만, 한글 조합이 깨지거나 일부 앱에서 글자가 누락될 수 있습니다. 손쉬운 사용 권한이 필요합니다."
         }
     }
 }
@@ -41,7 +58,7 @@ public struct DictationSettings: Codable, Sendable, Equatable {
     public init(
         keyCode: UInt16 = 96,  // F5
         modifiers: UInt = 0,
-        insertionMethod: TextInsertionMethod = .paste,
+        insertionMethod: TextInsertionMethod = .clipboard,
         restoresPasteboard: Bool = true,
         localeIdentifier: String = ""
     ) {
@@ -58,9 +75,12 @@ public struct DictationSettings: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         keyCode = try container.decodeIfPresent(UInt16.self, forKey: .keyCode) ?? 96
         modifiers = try container.decodeIfPresent(UInt.self, forKey: .modifiers) ?? 0
+        // Only the absent key falls back. Someone who already chose to have text typed for them
+        // keeps that choice — the default is about what a new user is asked to grant, not about
+        // overriding a decision already made.
         insertionMethod =
             try container.decodeIfPresent(TextInsertionMethod.self, forKey: .insertionMethod)
-            ?? .paste
+            ?? .clipboard
         restoresPasteboard =
             try container.decodeIfPresent(Bool.self, forKey: .restoresPasteboard) ?? true
         localeIdentifier =

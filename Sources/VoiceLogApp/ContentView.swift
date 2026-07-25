@@ -89,9 +89,19 @@ private struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RecorderPanel(model: model, dictation: dictation)
+            // The controls scroll, and take their height before the list does. Stacked plainly,
+            // a panel this tall gets squeezed by the list in a short window until the record
+            // button is off-screen — which leaves the app looking as though it cannot record.
+            ScrollView(.vertical) {
+                RecorderPanel(model: model, dictation: dictation)
+            }
+            .layoutPriority(1)
+
             Divider()
+
+            // A floor, so the list cannot be squeezed out of existence either.
             recordingList
+                .frame(minHeight: 120)
         }
     }
 
@@ -230,26 +240,50 @@ private struct RecorderPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("어디서나 받아쓰기 (F5)", isOn: $dictation.isEnabled)
 
-            if dictation.isEnabled && !dictation.hasAccessibilityPermission {
-                HStack(spacing: 6) {
-                    Label("손쉬운 사용 권한 필요", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    Button("허용하기") { dictation.requestAccessibilityPermission() }
-                        .controlSize(.small)
-                        .buttonStyle(.link)
+            if dictation.isEnabled {
+                Picker("입력 방식", selection: $dictation.settings.insertionMethod) {
+                    ForEach(TextInsertionMethod.allCases) { method in
+                        Text(method.displayName).tag(method)
+                    }
                 }
-            } else if dictation.isEnabled {
-                Text("F5를 눌러 말하고, 다시 눌러 끝내면 커서 위치에 입력됩니다.")
+                .pickerStyle(.menu)
+
+                Text(dictation.settings.insertionMethod.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                // Shown only for the methods that actually depend on it. Asking for control of
+                // the whole machine up front, when the selected mode never uses it, is how a
+                // permission prompt stops meaning anything.
+                if dictation.needsAccessibility {
+                    HStack(spacing: 6) {
+                        Label("손쉬운 사용 권한 필요", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(Color.orange)
+                        Button("허용하기") { dictation.requestAccessibilityPermission() }
+                            .controlSize(.small)
+                            .buttonStyle(.link)
+                    }
+                } else {
+                    Text("F5를 눌러 말하고, 다시 눌러 끝내면 변환됩니다.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if dictation.session.isRunning {
                 Label(dictationStatus, systemImage: "waveform.circle.fill")
                     .font(.caption)
                     .foregroundStyle(Color.accentColor)
+            }
+
+            if let notice = dictation.clipboardNotice {
+                Label(notice, systemImage: "doc.on.clipboard")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

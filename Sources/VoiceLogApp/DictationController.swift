@@ -40,10 +40,23 @@ final class DictationController {
         }
     }
 
-    /// Whether macOS will let this app watch for the hotkey and send the paste.
+    /// Whether macOS will let this app fabricate the keystrokes that place the text.
+    ///
+    /// The hotkey itself does not depend on this — it is registered with the system rather than
+    /// watched for — so dictation still runs without it as long as the text is only copied.
     var hasAccessibilityPermission: Bool { AXIsProcessTrusted() }
 
-    private var monitor: Any?
+    /// True when the chosen insertion method cannot work with the permissions currently held.
+    var needsAccessibility: Bool {
+        settings.insertionMethod.requiresAccessibility && !hasAccessibilityPermission
+    }
+
+    /// Set after a clipboard-mode dictation, so the user is told where the text went. Nothing
+    /// visibly happens in that mode, and silence would read as the dictation having failed.
+    var clipboardNotice: String?
+
+    private var hotKeyRef: EventHotKeyRef?
+    private var handlerRef: EventHandlerRef?
     private var captureSession: CaptureSession?
     private var captureDirectory: URL?
     private let engineProvider: @MainActor () -> (TranscriptionEngine, String)
@@ -79,27 +92,72 @@ final class DictationController {
 
     // MARK: - Hotkey
 
+    /// Claims the hotkey through the Carbon Event Manager.
+    ///
+    /// The obvious alternative, `NSEvent.addGlobalMonitorForEvents`, is a keylogger as far as
+    /// macOS is concerned: it sees every key in every app, and so requires Accessibility — far
+    /// more than dictation needs. A registered hotkey is the opposite. The system tells this app
+    /// about one combination and nothing else, it needs no permission at all, and it consumes
+    /// the press, so the focused app no longer receives the key as well.
     private func registerHotkey() {
         unregisterHotkey()
-        let wanted = NSEvent.ModifierFlags(rawValue: settings.modifiers)
-        let code = settings.keyCode
 
-        // A global monitor sees keys while other apps are frontmost — which is the entire
-        // point — and needs Accessibility. It cannot swallow the event, so a hotkey the focused
-        // app also uses will reach both; that is why the default is F5.
-        monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.keyCode == code,
-                event.modifierFlags.intersection(.deviceIndependentFlagsMask) == wanted
-            else { return }
-            Task { @MainActor in self?.hotkeyPressed() }
+        var spec = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(
+            GetEventDispatcherTarget(),
+            { _, _, context in
+                guard let context else { return noErr }
+                // Carbon dispatches hotkeys on the main thread, which is where this object lives.
+                MainActor.assumeIsolated {
+                    Unmanaged<DictationController>.fromOpaque(context)
+                        .takeUnretainedValue()
+                        .hotkeyPressed()
+                }
+                return noErr
+            }, 1, &spec, context, &handlerRef)
+
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(
+            UInt32(settings.keyCode),
+            Self.carbonModifiers(from: settings.modifiers),
+            EventHotKeyID(signature: Self.hotkeySignature, id: 1),
+            GetEventDispatcherTarget(),
+            0,
+            &ref)
+
+        guard status == noErr, ref != nil else {
+            // Almost always because another app already holds the combination. Saying so is the
+            // only way the user can act on it; a hotkey that silently does nothing is worse.
+            lastError = "단축키를 등록하지 못했습니다. 다른 앱이 이미 같은 조합을 쓰고 있을 수 있습니다."
+            log.error("RegisterEventHotKey failed with status \(status)")
+            return
         }
-        log.info("Dictation hotkey registered (code \(code))")
+        hotKeyRef = ref
+        log.info("Dictation hotkey registered (code \(self.settings.keyCode))")
     }
 
     private func unregisterHotkey() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        hotKeyRef = nil
+        if let handlerRef { RemoveEventHandler(handlerRef) }
+        handlerRef = nil
     }
+
+    /// `NSEvent.ModifierFlags` in the encoding Carbon expects.
+    private static func carbonModifiers(from raw: UInt) -> UInt32 {
+        let flags = NSEvent.ModifierFlags(rawValue: raw)
+        var carbon: UInt32 = 0
+        if flags.contains(.command) { carbon |= UInt32(cmdKey) }
+        if flags.contains(.shift) { carbon |= UInt32(shiftKey) }
+        if flags.contains(.option) { carbon |= UInt32(optionKey) }
+        if flags.contains(.control) { carbon |= UInt32(controlKey) }
+        return carbon
+    }
+
+    /// Four-character code identifying this app's hotkeys: 'VLDG'.
+    private static let hotkeySignature: OSType = 0x564C_4447
 
     private func hotkeyPressed() {
         switch session.handleHotkey() {
@@ -116,11 +174,14 @@ final class DictationController {
     // MARK: - Recording
 
     private func startRecording() async {
-        guard hasAccessibilityPermission else {
+        // Checked before recording rather than after, so a missing permission is reported while
+        // the user is still at the keyboard expecting something to happen — not after they have
+        // spoken a paragraph that then has nowhere to go.
+        guard !needsAccessibility else {
             session.cancel()
             lastError = """
-                손쉬운 사용 권한이 필요합니다. 권한이 없으면 단축키가 동작하지 않고 \
-                텍스트를 다른 앱에 넣을 수 없습니다.
+                ‘\(settings.insertionMethod.displayName)’ 방식은 손쉬운 사용 권한이 필요합니다. \
+                권한 없이 쓰려면 입력 방식을 ‘\(TextInsertionMethod.clipboard.displayName)’로 바꾸세요.
                 """
             requestAccessibilityPermission()
             return
@@ -191,8 +252,31 @@ final class DictationController {
 
     private func insert(_ text: String) {
         switch settings.insertionMethod {
+        case .clipboard: copyToClipboard(text)
         case .paste: paste(text)
         case .keystrokes: typeOut(text)
+        }
+    }
+
+    /// Leaves the text on the clipboard and says so.
+    ///
+    /// The whole point of this mode is that the app never fabricates a keystroke, so the last
+    /// step is the user's: ⌘V, wherever they actually want it. Nothing here needs Accessibility.
+    /// The previous clipboard contents are not restored — they have been replaced on purpose,
+    /// and putting them back would take away the thing the user is about to paste.
+    private func copyToClipboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+
+        clipboardNotice = "클립보드에 복사했습니다 — ⌘V로 붙여넣으세요."
+        // A sound because the user is usually looking at another app, where this window's
+        // status text is not visible.
+        NSSound(named: "Tink")?.play()
+
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            self?.clipboardNotice = nil
         }
     }
 

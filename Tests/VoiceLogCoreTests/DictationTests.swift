@@ -147,14 +147,31 @@ struct DictationSettingsTests {
         let settings = DictationSettings()
 
         #expect(settings.keyCode == 96)  // F5
-        #expect(settings.insertionMethod == .paste)
         #expect(settings.restoresPasteboard)
     }
 
-    @Test("paste is the default because keystroke synthesis breaks Hangul composition")
-    func pasteIsDefault() {
-        #expect(DictationSettings().insertionMethod == .paste)
-        #expect(TextInsertionMethod.paste.summary.contains("클립보드"))
+    /// Accessibility permission lets an app watch every keystroke and drive the whole machine.
+    /// Nobody should have to grant that before dictating a sentence, so the method that needs
+    /// none of it is what a new user gets until they ask for something more.
+    @Test("the default insertion method is the one that needs no permission")
+    func defaultNeedsNoPermission() {
+        #expect(DictationSettings().insertionMethod == .clipboard)
+        #expect(!DictationSettings().insertionMethod.requiresAccessibility)
+    }
+
+    /// The split is the point of the setting: exactly the methods that fabricate keyboard events
+    /// are the ones macOS gates, and the UI decides what to ask for from this.
+    @Test("only the methods that synthesise keystrokes require Accessibility")
+    func permissionSplit() {
+        #expect(!TextInsertionMethod.clipboard.requiresAccessibility)
+        #expect(TextInsertionMethod.paste.requiresAccessibility)
+        #expect(TextInsertionMethod.keystrokes.requiresAccessibility)
+    }
+
+    @Test("each method says what it costs the user")
+    func summariesExplainTheTradeoff() {
+        #expect(TextInsertionMethod.clipboard.summary.contains("권한이 필요 없습니다"))
+        #expect(TextInsertionMethod.paste.summary.contains("권한이 필요합니다"))
         #expect(TextInsertionMethod.keystrokes.summary.contains("한글"))
     }
 
@@ -177,7 +194,17 @@ struct DictationSettingsTests {
         #expect(settings.keyCode == 49)
         #expect(settings.modifiers == 1_572_864)
         // Resetting the hotkey to the default here would be worse than any missing field.
-        #expect(settings.insertionMethod == .paste)
+        #expect(settings.insertionMethod == .clipboard)
         #expect(settings.restoresPasteboard)
+    }
+
+    /// A user who already asked to have text typed for them keeps that, permission and all.
+    /// Quietly downgrading a stored choice would look like the feature had broken.
+    @Test("a stored insertion method is not overridden by the new default")
+    func storedChoiceSurvives() throws {
+        let json = #"{"keyCode":96,"modifiers":0,"insertionMethod":"paste"}"#
+        let settings = try JSONDecoder().decode(DictationSettings.self, from: Data(json.utf8))
+
+        #expect(settings.insertionMethod == .paste)
     }
 }
