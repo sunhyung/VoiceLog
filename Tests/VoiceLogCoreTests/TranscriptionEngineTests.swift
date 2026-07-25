@@ -79,13 +79,56 @@ struct ParakeetTranscriberTests {
     @Test("word timings become timed words, in order")
     func convertsWordTimings() {
         let words = ParakeetTranscriber.timedWords(from: [
-            .init(word: "안녕하세요", startTime: 0.5, endTime: 1.2),
-            .init(word: "반갑습니다", startTime: 1.3, endTime: 2.0),
+            .init(word: "hello", startTime: 0.5, endTime: 1.2),
+            .init(word: "everyone", startTime: 1.3, endTime: 2.0),
         ])
 
-        #expect(words.map(\.text) == ["안녕하세요", "반갑습니다"])
         #expect(words[0].range.start == 0.5)
         #expect(words[1].range.end == 2.0)
+    }
+
+    /// The merger builds a segment by concatenating word texts with no separator, so each word
+    /// has to carry its own spacing. FluidAudio hands back bare tokens — it trims them and
+    /// strips the `▁` boundary marker itself — and passing those straight through produced
+    /// "Helloeveryone.Letusbegin" from a perfectly good English recording.
+    @Test("concatenating the words reproduces the sentence")
+    func concatenationRestoresSpacing() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "Hello", startTime: 0.0, endTime: 0.4),
+            .init(word: "everyone.", startTime: 0.5, endTime: 0.9),
+            .init(word: "Let", startTime: 1.0, endTime: 1.2),
+            .init(word: "us", startTime: 1.3, endTime: 1.5),
+            .init(word: "begin.", startTime: 1.6, endTime: 2.0),
+        ])
+
+        #expect(words.map(\.text).joined() == "Hello everyone. Let us begin.")
+    }
+
+    /// The leading word carries no space, so a transcript never opens with one. Segments that
+    /// begin further in are trimmed by the merger, which is why only this end needs the care.
+    @Test("the first word is not padded")
+    func firstWordHasNoLeadingSpace() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "Hello", startTime: 0.0, endTime: 0.4),
+            .init(word: "there", startTime: 0.5, endTime: 0.9),
+        ])
+
+        #expect(words[0].text == "Hello")
+        #expect(words[1].text == " there")
+    }
+
+    /// Dropped words must not leave the spacing to them behind. A blank between two words that
+    /// still contributed its separator would put a double space into the transcript.
+    @Test("a dropped word takes its spacing with it")
+    func droppedWordsLeaveNoGap() {
+        let words = ParakeetTranscriber.timedWords(from: [
+            .init(word: "  ", startTime: 0.0, endTime: 0.4),
+            .init(word: "Hello", startTime: 0.5, endTime: 0.9),
+            .init(word: "", startTime: 1.0, endTime: 1.4),
+            .init(word: "there", startTime: 1.5, endTime: 1.9),
+        ])
+
+        #expect(words.map(\.text).joined() == "Hello there")
     }
 
     @Test("a word with no duration is dropped, since it overlaps no speaker span")

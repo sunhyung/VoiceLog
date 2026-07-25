@@ -90,15 +90,29 @@ public struct ParakeetTranscriber: Transcribing {
 
     /// Converts FluidAudio's word timings into this app's own type.
     ///
+    /// Each word carries the space that precedes it, because `TranscriptMerger` builds a
+    /// segment by concatenating word texts with no separator of its own — the same convention
+    /// Whisper's words already satisfy, since Whisper hands back its original substrings.
+    /// FluidAudio does not: `buildWordTimings` trims every word and strips the `▁` boundary
+    /// marker, so the words arrive bare. Passing them straight through turned a perfectly good
+    /// English recording into "Helloeveryone.Letusbegin".
+    ///
+    /// The separator is added after the unusable words are discarded, so a dropped blank takes
+    /// its spacing with it instead of leaving a double space behind.
+    ///
     /// Empty and zero-length words are dropped: the merger assigns each word to the speaker
     /// span it overlaps most, and a word with no duration overlaps nothing.
     static func timedWords(from timings: [WordTiming]) -> [TimedWord] {
-        timings.compactMap { timing in
+        let usable: [(text: String, range: TimeRange)] = timings.compactMap { timing in
             let text = timing.word.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, timing.endTime > timing.startTime else { return nil }
-            return TimedWord(
-                text: text,
-                range: TimeRange(start: timing.startTime, end: timing.endTime))
+            return (text, TimeRange(start: timing.startTime, end: timing.endTime))
+        }
+
+        return usable.enumerated().map { index, word in
+            // The first word is left bare so a transcript never opens with a space. Segments
+            // that begin further in do pick one up, and the merger trims those.
+            TimedWord(text: index == 0 ? word.text : " " + word.text, range: word.range)
         }
     }
 
