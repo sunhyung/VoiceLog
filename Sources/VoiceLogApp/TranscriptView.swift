@@ -266,10 +266,15 @@ struct TranscriptView: View {
     @ViewBuilder
     private var transcript: some View {
         if recording.segments.isEmpty {
+            // The reason is worked out at transcription time and stored. Without it this said
+            // only that there was nothing, which reads as a broken app when the actual cause —
+            // a clip below the engine's floor, a muted microphone — is specific and fixable.
             ContentUnavailableView(
                 "전사된 내용이 없습니다",
                 systemImage: "text.badge.xmark",
-                description: Text("녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
+                description: Text(
+                    recording.emptyTranscriptReason?.message
+                        ?? "녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
         } else {
             ScrollViewReader { proxy in
                 ScrollView {

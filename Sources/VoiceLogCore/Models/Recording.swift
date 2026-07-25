@@ -36,6 +36,13 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// was said, and a translation is an interpretation of it. Losing the source to a
     /// translation would make a mistranslation permanent and uncheckable.
     public var translations: [TranslatedTranscript]?
+    /// Why `segments` is empty, when it is.
+    ///
+    /// Stored rather than worked out on demand, because the answer depends on the audio and the
+    /// engine as they were at the time: the track files can be gone, and the engine setting can
+    /// have been changed since. Recomputing later would give a confident explanation of a run
+    /// that never happened.
+    public var emptyTranscriptReason: EmptyTranscriptReason?
 
     public init(
         id: UUID = UUID(),
@@ -50,7 +57,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         speakers: [Speaker] = [],
         segments: [TranscriptSegment] = [],
         notes: [IntelligenceNote]? = nil,
-        translations: [TranslatedTranscript]? = nil
+        translations: [TranslatedTranscript]? = nil,
+        emptyTranscriptReason: EmptyTranscriptReason? = nil
     ) {
         self.id = id
         self.title = title
@@ -65,6 +73,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.segments = segments
         self.notes = notes
         self.translations = translations
+        self.emptyTranscriptReason = emptyTranscriptReason
     }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }

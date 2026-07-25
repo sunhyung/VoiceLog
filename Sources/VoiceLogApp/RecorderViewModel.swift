@@ -333,6 +333,8 @@ final class RecorderViewModel {
 
             recording.segments = output.segments
             recording.speakers = output.speakers
+            recording.emptyTranscriptReason = diagnoseEmptyTranscript(
+                output.segments, capture: capture)
             try await store.save(recording)
         } catch {
             errorMessage = """
@@ -345,6 +347,23 @@ final class RecorderViewModel {
         phase = .idle
         await refreshRecordings()
         selectedRecordingID = recording.id
+    }
+
+    /// Works out why a recording produced nothing, so the transcript view can say so.
+    ///
+    /// The audible-sound check is redone here rather than plumbed out of `MeetingProcessor`:
+    /// reading a track's peak takes well under a second, and it keeps the processor's job to
+    /// producing a transcript rather than also reporting on its own failures.
+    private func diagnoseEmptyTranscript(
+        _ segments: [TranscriptSegment], capture: CaptureResult
+    ) -> EmptyTranscriptReason? {
+        let tracks = [capture.microphoneTrackURL, capture.systemTrackURL].compactMap { $0 }
+        let hadSound = tracks.contains { AudioProbe.containsAudibleSound($0) }
+        return TranscriptDiagnosis.reasonForEmptyTranscript(
+            segments: segments,
+            duration: capture.duration,
+            hadAudibleSound: hadSound,
+            engine: transcriptionEngine)
     }
 
     // MARK: - Library
@@ -567,6 +586,8 @@ final class RecorderViewModel {
 
                 recording.segments = output.segments
                 recording.speakers = output.speakers
+                recording.emptyTranscriptReason = diagnoseEmptyTranscript(
+                    output.segments, capture: capture)
                 try await store.save(recording)
             } catch {
                 errorMessage = "\(filename): \(error.localizedDescription)"
