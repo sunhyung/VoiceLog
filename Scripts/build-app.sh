@@ -37,11 +37,29 @@ for bundle in "$BIN_PATH"/*.bundle; do
 done
 shopt -u nullglob
 
-# Ad-hoc signature. This is enough for TCC to prompt, but the identity changes whenever the
-# binary changes, so macOS re-asks for permission after a rebuild. Sign with a real Developer
-# ID to make the grants stick.
-echo "==> Signing (ad-hoc)"
-codesign --force --sign - --timestamp=none "$APP"
+# macOS remembers Microphone and Screen Recording grants against the app's signing identity.
+# An ad-hoc signature has no identity beyond the hash of the binary, so every rebuild looks like
+# a different app: the grant stops applying, and because a TCC record already exists the system
+# denies the capture rather than asking again. The symptom is a permission the user is certain
+# they granted, refused anyway.
+#
+# A fixed self-signed certificate keeps the identity constant across rebuilds, so the grant is
+# given once. Scripts/create-signing-identity.sh makes it; without it this falls back to ad-hoc,
+# which still builds and runs but brings the re-prompting back.
+SIGN_IDENTITY="VoiceLog Local Signing"
+SIGN_KEYCHAIN="$HOME/Library/Keychains/voicelog-signing.keychain-db"
+
+if [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -p codesigning | grep -q "$SIGN_IDENTITY"
+then
+    # Unlocked here because the keychain relocks on reboot, and a locked one makes codesign put
+    # up a password dialog — exactly what this arrangement exists to avoid.
+    security unlock-keychain -p "" "$SIGN_KEYCHAIN" 2>/dev/null || true
+    echo "==> Signing ($SIGN_IDENTITY)"
+    codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+else
+    echo "==> Signing (ad-hoc — run Scripts/create-signing-identity.sh to stop re-prompting)"
+    codesign --force --sign - --timestamp=none "$APP"
+fi
 
 echo "==> Done: $APP"
 echo "    open \"$APP\""
