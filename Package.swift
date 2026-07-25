@@ -36,7 +36,13 @@ let package = Package(
         ),
         .testTarget(
             name: "VoiceLogCoreTests",
-            dependencies: ["VoiceLogCore"]
+            dependencies: [
+                "VoiceLogCore",
+                // Named here so the Parakeet language list can be checked against FluidAudio's
+                // own `Language` enum. That equality is the point of deriving the list instead
+                // of typing it out, and it cannot be asserted without naming the vendor type.
+                .product(name: "FluidAudio", package: "FluidAudio"),
+            ]
         ),
     ]
 )

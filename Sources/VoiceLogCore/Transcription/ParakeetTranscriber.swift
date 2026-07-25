@@ -23,28 +23,37 @@ public struct ParakeetTranscriber: Transcribing {
 
     /// Languages the v3 multilingual model handles.
     ///
-    /// Listed explicitly rather than derived from a loaded model: the engine picker has to show
-    /// a real list *before* anything is downloaded. A list that only appeared after a large
-    /// fetch would leave the picker empty on first run — the same condition that once let a
-    /// SwiftUI Picker persist a language nobody chose.
+    /// Taken from FluidAudio's own `Language`, which is the set its decoder accepts as a hint —
+    /// so the picker cannot offer something the engine then refuses. It is an enum rather than
+    /// anything loaded from disk, so the list is still there before a single byte is
+    /// downloaded: a list that only appeared after a large fetch would leave the picker empty
+    /// on first run, which is how a SwiftUI Picker once persisted a language nobody chose.
     ///
+    /// The hand-written list this replaces had drifted in both directions at once, offering
+    /// four languages the model cannot produce and omitting three it can.
     ///
-    /// Korean, Japanese and Chinese were listed here and are not supported. The model has no
-    /// tokens for those scripts, so it transliterates instead of transcribing, and the result
-    /// is not merely inaccurate but unreadable — measured, one sentence each:
+    /// Korean, Japanese and Chinese were offered and are not supported: the model has no tokens
+    /// for those scripts, so it transliterates instead of transcribing — not merely inaccurate
+    /// but unreadable. Measured, one sentence each:
     ///
     ///     ko  안녕하세요 반갑습니다      → "AnjongaSayoPangapsNida"
     ///     ja  こんにちは。会議を始めます   → "Konnichiwa,kyoba,kaigiohajimemas"
     ///     zh  你好，今天我们开始开会      → "NiHao,XinTianwomanKaiShuKaiHui"
     ///
-    /// Offering them cost more than leaving them out: the picker presented a choice that could
-    /// only produce gibberish, and nothing said so until the transcript came back.
-    public static let supportedLocales: [Locale] = [
-        "en-US", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT",
-        "ru-RU", "nl-NL", "pl-PL", "tr-TR", "uk-UA", "cs-CZ", "sv-SE", "da-DK", "fi-FI",
-        "nb-NO", "el-GR", "hu-HU", "ro-RO", "bg-BG", "hr-HR", "sk-SK", "sl-SI", "et-EE",
-        "lv-LV", "lt-LT", "mt-MT",
-    ].map(Locale.init(identifier:))
+    /// Turkish was offered too. Being Latin-script it fails less visibly — "Merhaba" came back
+    /// as "Malhaba", with ı ğ ş simply absent — which is why the enum, and not the output, is
+    /// what settles it. Bosnian, Belarusian and Serbian were missing and are now included.
+    public static let supportedLocales: [Locale] = Language.allCases
+        .map { Locale(identifier: $0.rawValue) }
+
+    /// The language hint for `locale`, or `nil` when this engine does not handle it.
+    ///
+    /// Region is discarded: the model distinguishes languages, not locales, so `de-DE`, `de-AT`
+    /// and `de` are all the same to it.
+    static func language(for locale: Locale) -> Language? {
+        guard let code = locale.language.languageCode?.identifier.lowercased() else { return nil }
+        return Language(rawValue: code)
+    }
 
     // MARK: - Transcribing
 
@@ -76,7 +85,11 @@ public struct ParakeetTranscriber: Transcribing {
         // The decoder carries state across chunks of one file, so it belongs to this
         // transcription and must not be shared between files.
         var decoderState = try TdtDecoderState()
-        let result = try await manager.transcribe(fileURL, decoderState: &decoderState)
+        // The hint lets the decoder reject tokens from the wrong alphabet — without it a Polish
+        // transcript can come back sprinkled with Cyrillic. This was accepting a locale and
+        // dropping it on the floor, leaving that guard switched off for every transcription.
+        let result = try await manager.transcribe(
+            fileURL, decoderState: &decoderState, language: Self.language(for: locale))
 
         guard let tokenTimings = result.tokenTimings, !tokenTimings.isEmpty else {
             // Text without timings cannot be attributed to a speaker, and attributed text is

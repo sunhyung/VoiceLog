@@ -1,3 +1,4 @@
+import FluidAudio
 import Foundation
 import Testing
 
@@ -44,7 +45,8 @@ struct ParakeetTranscriberTests {
         // would be empty on first run — and a SwiftUI Picker whose selection is not among its
         // options rewrites the binding, which is how a language nobody chose gets saved.
         #expect(!ParakeetTranscriber.supportedLocales.isEmpty)
-        #expect(ParakeetTranscriber.supportedLocales.contains { $0.identifier == "en-US" })
+        #expect(
+            ParakeetTranscriber.supportedLocales.contains { $0.identifier(.bcp47) == "en" })
     }
 
     /// The model has no tokens for these scripts, so it transliterates instead of transcribing —
@@ -53,11 +55,48 @@ struct ParakeetTranscriberTests {
     /// arrived, so the guard belongs here rather than in a comment.
     @Test("languages the model cannot write are not offered")
     func excludesUnwritableScripts() {
-        let offered = Set(ParakeetTranscriber.supportedLocales.map(\.identifier))
+        let offered = Set(ParakeetTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
 
-        #expect(!offered.contains("ko-KR"))
-        #expect(!offered.contains("ja-JP"))
-        #expect(!offered.contains("zh-CN"))
+        #expect(!offered.contains("ko"))
+        #expect(!offered.contains("ja"))
+        #expect(!offered.contains("zh"))
+        // Turkish is Latin-script, so its absence does not show up as a wrong alphabet — the
+        // output is merely wrong ("Merhaba" → "Malhaba", with ı ğ ş lost). FluidAudio's own
+        // Language enum settles it: Turkish is not among the languages it will accept.
+        #expect(!offered.contains("tr"))
+    }
+
+    /// The list is derived from the library's own enum rather than typed out here. The
+    /// hand-written version had drifted in both directions at once — it offered Korean,
+    /// Japanese, Chinese and Turkish, which the model cannot produce, while leaving out
+    /// Bosnian, Belarusian and Serbian, which it can.
+    @Test("the offered languages are exactly the ones the library accepts")
+    func listMatchesLibrary() {
+        let offered = Set(ParakeetTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
+        let accepted = Set(Language.allCases.map(\.rawValue))
+
+        #expect(offered == accepted)
+        #expect(offered.contains("bs"))
+        #expect(offered.contains("be"))
+        #expect(offered.contains("sr"))
+    }
+
+    /// The decoder takes a language so it can reject tokens from the wrong alphabet — without
+    /// one, a Polish transcript can come back sprinkled with Cyrillic. The hint was never being
+    /// passed: `transcribe` accepted a locale and dropped it on the floor.
+    @Test("a locale becomes the language hint the decoder expects")
+    func mapsLocaleToLanguageHint() {
+        #expect(ParakeetTranscriber.language(for: Locale(identifier: "en-US")) == .english)
+        #expect(ParakeetTranscriber.language(for: Locale(identifier: "de-DE")) == .german)
+        #expect(ParakeetTranscriber.language(for: Locale(identifier: "sr")) == .serbian)
+    }
+
+    /// An unsupported language must produce no hint rather than a wrong one: guessing a
+    /// neighbour would filter the decoder's tokens to the wrong alphabet entirely.
+    @Test("an unsupported language yields no hint at all")
+    func unsupportedLocaleHasNoHint() {
+        #expect(ParakeetTranscriber.language(for: Locale(identifier: "ko-KR")) == nil)
+        #expect(ParakeetTranscriber.language(for: Locale(identifier: "tr-TR")) == nil)
     }
 
     /// Korean has to stay transcribable somewhere: it is this app's primary language, and
