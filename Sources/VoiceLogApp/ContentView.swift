@@ -7,11 +7,20 @@ struct ContentView: View {
     @Bindable var dictation: DictationController
 
     @State private var isDropTargeted = false
+    /// Owned here rather than left to SwiftUI, so that showing and hiding the sidebar is a plain
+    /// assignment. See `sidebarToggle` for why that distinction is load-bearing.
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView(model: model, dictation: dictation)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300)
+                // SwiftUI's own sidebar button crashed the app every time the sidebar was
+                // reopened. Pressing it re-vends the toolbar from inside the window's layout
+                // pass, and the constraint invalidation that follows is one AppKit refuses
+                // mid-layout. Assigning `columnVisibility` reaches the same end without going
+                // through the toolbar, so the built-in control is replaced by one that does that.
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             if let recording = model.selectedRecording {
                 TranscriptView(model: model, intelligence: intelligence, recording: recording)
@@ -48,6 +57,26 @@ struct ContentView: View {
             Button("확인", role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
+        }
+        .toolbar { sidebarToggle }
+    }
+
+    /// Stands in for the sidebar button SwiftUI would have supplied.
+    ///
+    /// It looks the same and sits in the same place, but it moves the sidebar by assigning
+    /// `columnVisibility` instead of going through `NavigationSplitView`'s own toggle — the path
+    /// that raised inside AppKit's layout pass and took the whole app down.
+    private var sidebarToggle: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button {
+                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+            } label: {
+                Label("사이드바", systemImage: "sidebar.leading")
+            }
+            .help(columnVisibility == .detailOnly ? "사이드바 보기" : "사이드바 숨기기")
+            // Removing the built-in control also removes the shortcut macOS users expect from
+            // every split-view app, so it is restored here rather than silently lost.
+            .keyboardShortcut("s", modifiers: [.control, .command])
         }
     }
 }
