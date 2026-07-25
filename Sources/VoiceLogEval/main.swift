@@ -14,11 +14,16 @@ func usage() -> Never {
     print(
         """
         usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
+                             [--engine apple|whisperLargeV3|parakeetV3]
 
           (default)     compare every transcription engine on the same audio
           --in-person   run the file through MeetingProcessor as a shared-room
                         microphone track, exactly as the app does for a
                         face-to-face meeting
+          --engine      use only this engine. Without it the comparison runs
+                        them all, and --in-person uses the app's default.
+                        Worth narrowing when the question is about one engine:
+                        the others cost minutes and a model download each.
         """)
     exit(2)
 }
@@ -30,6 +35,19 @@ guard let path = positional.first else { usage() }
 let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
 let skipsDiarization = arguments.contains("--no-diarization")
 let inPersonMode = arguments.contains("--in-person")
+
+/// The engine named by `--engine`, or `nil` to use every one of them.
+let selectedEngine: TranscriptionEngine? = {
+    guard let index = arguments.firstIndex(of: "--engine") else { return nil }
+    guard index + 1 < arguments.count,
+        let engine = TranscriptionEngine(rawValue: arguments[index + 1])
+    else {
+        let names = TranscriptionEngine.allCases.map(\.rawValue).joined(separator: ", ")
+        print("✗ --engine 뒤에는 다음 중 하나가 와야 합니다: \(names)")
+        exit(2)
+    }
+    return engine
+}()
 
 let inputURL = URL(fileURLWithPath: path)
 guard FileManager.default.fileExists(atPath: inputURL.path) else {
@@ -87,8 +105,12 @@ if inPersonMode {
 
     let capture = CaptureResult(
         microphoneTrackURL: fileURL, systemTrackURL: nil, duration: 0)
+    // Defaults to what a fresh install of the app uses, so "exactly as the app does" holds
+    // without an --engine flag, while still allowing a single engine to be examined.
+    let engine = selectedEngine ?? .whisperLargeV3
+    print("  전사 엔진: \(engine.displayName)")
     let processor = MeetingProcessor(
-        engine: .whisperLargeV3, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack)
+        engine: engine, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack)
 
     let start = Date()
     do {
@@ -137,7 +159,7 @@ if !skipsDiarization {
 
 // MARK: - Each engine over the same audio
 
-for engine in TranscriptionEngine.allCases {
+for engine in selectedEngine.map({ [$0] }) ?? TranscriptionEngine.allCases {
     print("\n" + String(repeating: "-", count: 72))
     print("▸ \(engine.displayName)")
 
