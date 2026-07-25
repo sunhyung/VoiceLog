@@ -45,7 +45,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .whisperLargeV3:
             return "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다."
         case .parakeetV3:
-            return "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만, 지원 언어는 Whisper보다 좁습니다."
+            return "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만 유럽 언어 전용이라 한국어·일본어·중국어는 지원하지 않습니다."
         }
     }
 

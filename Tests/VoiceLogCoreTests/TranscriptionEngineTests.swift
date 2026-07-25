@@ -44,8 +44,29 @@ struct ParakeetTranscriberTests {
         // would be empty on first run — and a SwiftUI Picker whose selection is not among its
         // options rewrites the binding, which is how a language nobody chose gets saved.
         #expect(!ParakeetTranscriber.supportedLocales.isEmpty)
-        #expect(ParakeetTranscriber.supportedLocales.contains { $0.identifier == "ko-KR" })
         #expect(ParakeetTranscriber.supportedLocales.contains { $0.identifier == "en-US" })
+    }
+
+    /// The model has no tokens for these scripts, so it transliterates instead of transcribing —
+    /// "안녕하세요 반갑습니다" comes back as "AnjongaSayoPangapsNida". Listing them offered a
+    /// choice that could only produce gibberish, with nothing saying so until the transcript
+    /// arrived, so the guard belongs here rather than in a comment.
+    @Test("languages the model cannot write are not offered")
+    func excludesUnwritableScripts() {
+        let offered = Set(ParakeetTranscriber.supportedLocales.map(\.identifier))
+
+        #expect(!offered.contains("ko-KR"))
+        #expect(!offered.contains("ja-JP"))
+        #expect(!offered.contains("zh-CN"))
+    }
+
+    /// Korean has to stay transcribable somewhere: it is this app's primary language, and
+    /// dropping it from one engine must never leave the user with no engine that can do it.
+    @Test("Korean is still available on the engines that handle it")
+    func koreanRemainsAvailable() async {
+        let whisper = await TranscriptionEngine.whisperLargeV3.supportedLocales()
+
+        #expect(whisper.contains { $0.identifier(.bcp47).hasPrefix("ko") })
     }
 
     @Test("the engine reports its own language list, not another engine's")

@@ -10,9 +10,9 @@ import OSLog
 /// dependency was already here: FluidAudio ships this alongside the diarizer this app has used
 /// all along, so it costs no new package, only a model download.
 ///
-/// Not a replacement for Whisper. Parakeet covers a shorter list of languages, and Whisper
-/// remains the better choice for Korean/English code-switching. Which one wins depends on the
-/// recording, which is why both are offered.
+/// Not a replacement for Whisper, and not usable for Korean at all — see `supportedLocales`.
+/// It covers European languages; for Korean, Japanese or Chinese the choice is between Whisper
+/// and Apple's recogniser.
 public struct ParakeetTranscriber: Transcribing {
 
     private static let log = Logger(subsystem: "app.voicelog", category: "ParakeetTranscriber")
@@ -28,8 +28,19 @@ public struct ParakeetTranscriber: Transcribing {
     /// fetch would leave the picker empty on first run — the same condition that once let a
     /// SwiftUI Picker persist a language nobody chose.
     ///
+    ///
+    /// Korean, Japanese and Chinese were listed here and are not supported. The model has no
+    /// tokens for those scripts, so it transliterates instead of transcribing, and the result
+    /// is not merely inaccurate but unreadable — measured, one sentence each:
+    ///
+    ///     ko  안녕하세요 반갑습니다      → "AnjongaSayoPangapsNida"
+    ///     ja  こんにちは。会議を始めます   → "Konnichiwa,kyoba,kaigiohajimemas"
+    ///     zh  你好，今天我们开始开会      → "NiHao,XinTianwomanKaiShuKaiHui"
+    ///
+    /// Offering them cost more than leaving them out: the picker presented a choice that could
+    /// only produce gibberish, and nothing said so until the transcript came back.
     public static let supportedLocales: [Locale] = [
-        "en-US", "ko-KR", "ja-JP", "zh-CN", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT",
+        "en-US", "es-ES", "fr-FR", "de-DE", "it-IT", "pt-PT",
         "ru-RU", "nl-NL", "pl-PL", "tr-TR", "uk-UA", "cs-CZ", "sv-SE", "da-DK", "fi-FI",
         "nb-NO", "el-GR", "hu-HU", "ro-RO", "bg-BG", "hr-HR", "sk-SK", "sl-SI", "et-EE",
         "lv-LV", "lt-LT", "mt-MT",
