@@ -14,6 +14,13 @@ struct TranscriptView: View {
     /// Remembered across launches: whether the AI pane is wanted is a working preference, not
     /// a property of any one recording.
     @AppStorage("VoiceLog.showAIPanel") private var showsAIPanel = true
+    /// Which segment, if any, is open for editing, and whether the title field has focus.
+    ///
+    /// Both are tracked only so the space bar can stop being a play/pause shortcut while text is
+    /// being typed — a modifier-free key equivalent is matched by the window before the field
+    /// editor sees it, so leaving it attached would swallow every space the user typed.
+    @State private var editingSegmentID: UUID?
+    @FocusState private var isTitleFocused: Bool
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
     @State private var webhookConfirmation: String?
@@ -118,6 +125,7 @@ struct TranscriptView: View {
             TextField("제목", text: $draftTitle)
                 .textFieldStyle(.plain)
                 .font(.title2.weight(.semibold))
+                .focused($isTitleFocused)
                 .onSubmit {
                     let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty, trimmed != recording.title else { return }
@@ -128,11 +136,6 @@ struct TranscriptView: View {
                 Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
                 Text("·")
                 Text(durationText)
-                if player.isPlaying {
-                    Text("·")
-                    Button("정지") { player.stop() }
-                        .buttonStyle(.link)
-                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -140,8 +143,101 @@ struct TranscriptView: View {
             if !recording.speakers.isEmpty {
                 speakerLegend
             }
+
+            transport
         }
         .padding(16)
+    }
+
+    /// Play/pause, skip, and a scrubber for the loaded track.
+    ///
+    /// Only appears once something has been played: with two separate track files there is no
+    /// single thing "play" could mean until the user has picked a line to start from, and a
+    /// disabled transport sitting there permanently would be worse than none.
+    @ViewBuilder
+    private var transport: some View {
+        if player.track != nil, player.duration > 0 {
+            HStack(spacing: 10) {
+                Button {
+                    skip(forward: false)
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                }
+                .help("이전 발언")
+
+                Button {
+                    player.toggle()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .frame(width: 14)
+                }
+                .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
+                .help(player.isPlaying ? "일시정지 (스페이스)" : "재생 (스페이스)")
+
+                Button {
+                    skip(forward: true)
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                }
+                .help("다음 발언")
+
+                Text(timecode(player.currentTime))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Slider(
+                    value: Binding(
+                        get: { player.currentTime },
+                        set: { player.seek(to: $0) }),
+                    in: 0...max(player.duration, 0.1)
+                )
+                .controlSize(.small)
+
+                Text(timecode(player.duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Text(player.track == .microphone ? "내 마이크" : "상대 오디오")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private var isTypingText: Bool {
+        isTitleFocused || editingSegmentID != nil
+    }
+
+    /// Moves the playhead to the neighbouring segment on the track being heard.
+    private func skip(forward: Bool) {
+        guard let track = player.track else { return }
+        let target =
+            forward
+            ? PlaybackCursor.segment(
+                after: player.currentTime, in: recording.segments, track: track)
+            : PlaybackCursor.segment(
+                before: player.currentTime, in: recording.segments, track: track)
+        guard let target else { return }
+        player.seek(to: target.range.start)
+    }
+
+    /// The segment currently being heard, if any — `nil` while paused, so a stopped transcript
+    /// does not sit with one line lit as though it were still playing.
+    private var activeSegmentID: UUID? {
+        guard player.isPlaying, let track = player.track else { return nil }
+        return PlaybackCursor.activeSegment(
+            in: recording.segments, track: track, at: player.currentTime)?.id
+    }
+
+    private func timecode(_ time: TimeInterval) -> String {
+        let total = Int(max(0, time))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%02d:%02d", minutes, secs)
     }
 
     /// Speaker names are editable in place. For an in-person recording this is the only way
@@ -175,32 +271,49 @@ struct TranscriptView: View {
                 systemImage: "text.badge.xmark",
                 description: Text("녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
         } else {
-            ScrollView {
-                let highlighted = model.matchingSegmentIDs(in: recording)
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(recording.segments) { segment in
-                        SegmentRow(
-                            segment: segment,
-                            speaker: recording.speaker(withID: segment.speakerID),
-                            fallbackName: recording.displayName(forSpeakerID: segment.speakerID),
-                            isSearchHit: highlighted.contains(segment.id),
-                            onPlay: { Task { await play(segment) } },
-                            onEdit: { newText in
-                                Task {
-                                    await model.updateSegment(
-                                        withID: segment.id, in: recording, to: newText)
-                                }
-                            })
+            ScrollViewReader { proxy in
+                ScrollView {
+                    let highlighted = model.matchingSegmentIDs(in: recording)
+                    let active = activeSegmentID
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(recording.segments) { segment in
+                            SegmentRow(
+                                segment: segment,
+                                speaker: recording.speaker(withID: segment.speakerID),
+                                fallbackName: recording.displayName(
+                                    forSpeakerID: segment.speakerID),
+                                isSearchHit: highlighted.contains(segment.id),
+                                isPlaying: active == segment.id,
+                                onEditingChanged: { editing in
+                                    editingSegmentID = editing ? segment.id : nil
+                                },
+                                onPlay: { Task { await play(segment) } },
+                                onEdit: { newText in
+                                    Task {
+                                        await model.updateSegment(
+                                            withID: segment.id, in: recording, to: newText)
+                                    }
+                                })
+                                .id(segment.id)
+                        }
+                    }
+                    .padding(16)
+                }
+                // Follows the audio, but only when the highlight actually moves to a new line —
+                // scrolling on every tick would fight the user the moment they scrolled away.
+                .onChange(of: activeSegmentID) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(id, anchor: .center)
                     }
                 }
-                .padding(16)
             }
         }
     }
 
     private func play(_ segment: TranscriptSegment) async {
         guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
-        player.play(url: url, from: segment.range.start)
+        player.play(url: url, track: segment.track, from: segment.range.start)
     }
 
     private var durationText: String {
@@ -413,6 +526,10 @@ private struct SegmentRow: View {
     let speaker: Speaker?
     let fallbackName: String
     let isSearchHit: Bool
+    /// True while the audio for this segment is the audio being heard.
+    let isPlaying: Bool
+    /// Reported so the view above can stand down keyboard shortcuts while text is being typed.
+    let onEditingChanged: (Bool) -> Void
     let onPlay: () -> Void
     let onEdit: (String) -> Void
 
@@ -450,7 +567,7 @@ private struct SegmentRow: View {
                 HStack(spacing: 8) {
                     Button("저장", action: commit)
                         .keyboardShortcut(.return, modifiers: .command)
-                    Button("취소") { isEditing = false }
+                    Button("취소") { endEditing() }
                         .keyboardShortcut(.escape, modifiers: [])
                 }
                 .controlSize(.small)
@@ -471,16 +588,37 @@ private struct SegmentRow: View {
                     .onTapGesture(count: 2) { beginEditing() }
             }
         }
+        // The band marks the line being heard. It is drawn behind the whole row rather than
+        // behind the text so it stays readable next to a search hit, which tints the text itself.
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            isPlaying ? Color.accentColor.opacity(0.14) : .clear,
+            in: .rect(cornerRadius: 8)
+        )
+        .overlay(alignment: .leading) {
+            if isPlaying {
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: 3)
+            }
+        }
     }
 
     private func beginEditing() {
         draft = segment.text
         isEditing = true
+        onEditingChanged(true)
+    }
+
+    private func endEditing() {
+        isEditing = false
+        onEditingChanged(false)
     }
 
     private func commit() {
         let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        isEditing = false
+        endEditing()
         // A blank edit is treated as a cancel: deleting a segment is a different decision.
         guard !trimmed.isEmpty, trimmed != segment.text else { return }
         onEdit(trimmed)
@@ -499,33 +637,114 @@ private struct SegmentRow: View {
 
 // MARK: - Playback
 
-/// Plays one track at a time, seeking to a segment's start.
+/// Plays one track at a time and reports where the playhead is.
 ///
 /// Only a single track plays at once: the microphone and system files are separate streams,
 /// and playing the one a segment actually came from is both simpler and less confusing than
-/// mixing them live.
+/// mixing them live. `currentTime` is republished on a timer rather than read on demand, so the
+/// transcript can follow the audio without every view polling an `AVAudioPlayer`.
 @MainActor
 @Observable
 final class TrackPlayer {
     private(set) var isPlaying = false
+    /// Seconds from the start of the loaded track. Kept current while playing, and after a seek.
+    private(set) var currentTime: TimeInterval = 0
+    private(set) var duration: TimeInterval = 0
+    /// Which of the recording's two files is loaded, so the transcript knows whose lines to
+    /// follow. `nil` until something has been played.
+    private(set) var track: AudioTrack?
+
     private var player: AVAudioPlayer?
     private var currentURL: URL?
+    private var ticker: Timer?
 
-    func play(url: URL, from offset: TimeInterval) {
-        if currentURL != url || player == nil {
-            player = try? AVAudioPlayer(contentsOf: url)
-            player?.prepareToPlay()
-            currentURL = url
-        }
+    /// Fine enough that the highlight lands on the right line as it is spoken, coarse enough
+    /// that a long meeting is not re-laying-out the transcript sixty times a second.
+    private static let tickInterval: TimeInterval = 0.1
+
+    func play(url: URL, track: AudioTrack, from offset: TimeInterval) {
+        load(url: url, track: track)
         guard let player else { return }
-        player.currentTime = min(max(0, offset), max(0, player.duration - 0.05))
+        player.currentTime = clamp(offset)
+        currentTime = player.currentTime
         player.play()
         isPlaying = true
+        startTicking()
+    }
+
+    /// Resumes where playback left off.
+    func resume() {
+        guard let player else { return }
+        player.play()
+        isPlaying = true
+        startTicking()
+    }
+
+    func pause() {
+        player?.pause()
+        isPlaying = false
+        stopTicking()
+    }
+
+    func toggle() {
+        isPlaying ? pause() : resume()
+    }
+
+    /// Moves the playhead without changing whether audio is running, so scrubbing during
+    /// playback keeps playing and scrubbing while paused stays paused.
+    func seek(to time: TimeInterval) {
+        guard let player else { return }
+        player.currentTime = clamp(time)
+        currentTime = player.currentTime
     }
 
     func stop() {
         player?.stop()
+        player = nil
+        currentURL = nil
+        track = nil
         isPlaying = false
+        currentTime = 0
+        duration = 0
+        stopTicking()
+    }
+
+    // MARK: - Private
+
+    private func load(url: URL, track: AudioTrack) {
+        guard currentURL != url || player == nil else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
+        player?.prepareToPlay()
+        currentURL = url
+        self.track = track
+        duration = player?.duration ?? 0
+        currentTime = 0
+    }
+
+    private func clamp(_ time: TimeInterval) -> TimeInterval {
+        min(max(0, time), max(0, duration - 0.05))
+    }
+
+    private func startTicking() {
+        stopTicking()
+        ticker = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) {
+            [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let player = self.player else { return }
+                self.currentTime = player.currentTime
+                // AVAudioPlayer parks `currentTime` at the end once it finishes; without this
+                // the transport would still read as playing after the audio had stopped.
+                if !player.isPlaying {
+                    self.isPlaying = false
+                    self.stopTicking()
+                }
+            }
+        }
+    }
+
+    private func stopTicking() {
+        ticker?.invalidate()
+        ticker = nil
     }
 }
 
