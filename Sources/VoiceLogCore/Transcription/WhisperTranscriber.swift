@@ -96,6 +96,12 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
         log.info("Loading Whisper model \(Self.modelVariant)…")
         let pipeline = try await WhisperKit(
             WhisperKitConfig(model: Self.modelVariant, verbose: false, logLevel: .error))
+        // Constructing WhisperKit does not load the models; the first `transcribe` call does.
+        // That defeats `prepare(for:)`, which exists so the wait happens while the user is
+        // still setting up rather than at the moment they stop a meeting — and it leaves
+        // everything WhisperKit populates during loading, `tokenizer` included, missing until
+        // the first transcription is already under way.
+        try await pipeline.loadModels()
         self.pipeline = pipeline
         return pipeline
     }
