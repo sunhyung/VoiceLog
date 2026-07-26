@@ -40,9 +40,22 @@ public struct ParakeetTranscriber: Transcribing {
     ///     ja  こんにちは。会議を始めます   → "Konnichiwa,kyoba,kaigiohajimemas"
     ///     zh  你好，今天我们开始开会      → "NiHao,XinTianwomanKaiShuKaiHui"
     ///
-    /// Turkish was offered too. Being Latin-script it fails less visibly — "Merhaba" came back
-    /// as "Malhaba", with ı ğ ş simply absent — which is why the enum, and not the output, is
-    /// what settles it. Bosnian, Belarusian and Serbian were missing and are now included.
+    /// Turkish and Norwegian were offered too. Being Latin-script they fail less visibly, so
+    /// the enum rather than the output is what settles them — but the output agrees. Turkish
+    /// returned "Malhaba" for "Merhaba", with ı ğ ş simply absent. Norwegian came back as
+    /// Swedish:
+    ///
+    ///     nb  …begynner møtet nå og deler … fra forrige uke.
+    ///      →  …begynner möten och delar … från förje yke.
+    ///
+    /// ø became ö, og became och, fra became från. A language the model was not trained on is
+    /// absorbed by its nearest neighbour, which is worse than gibberish for being quiet about
+    /// it — the transcript looks fine until someone reads it.
+    ///
+    /// The enum predicts this well: its members transcribe exactly. Croatian returned "Dobar
+    /// dan, počinjemo današnji sastanak tima." unchanged, and Ukrainian likewise in Cyrillic.
+    /// Bosnian, Belarusian and Serbian were missing from the old list and are included now on
+    /// the strength of that, though no voice was available here to measure them directly.
     public static let supportedLocales: [Locale] = Language.allCases
         .map { Locale(identifier: $0.rawValue) }
 

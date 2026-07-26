@@ -60,10 +60,14 @@ struct ParakeetTranscriberTests {
         #expect(!offered.contains("ko"))
         #expect(!offered.contains("ja"))
         #expect(!offered.contains("zh"))
-        // Turkish is Latin-script, so its absence does not show up as a wrong alphabet — the
-        // output is merely wrong ("Merhaba" → "Malhaba", with ı ğ ş lost). FluidAudio's own
-        // Language enum settles it: Turkish is not among the languages it will accept.
+        // Turkish and Norwegian are Latin-script, so their absence does not show up as a wrong
+        // alphabet — the output is merely wrong. Turkish returns "Malhaba" for "Merhaba"; a
+        // Norwegian sentence comes back written as Swedish (ø → ö, og → och, fra → från).
+        // Being quietly wrong is exactly why neither may be offered: nothing in the transcript
+        // signals that the engine was guessing at the language.
         #expect(!offered.contains("tr"))
+        #expect(!offered.contains("nb"))
+        #expect(!offered.contains("no"))
     }
 
     /// The list is derived from the library's own enum rather than typed out here. The
