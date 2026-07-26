@@ -1,0 +1,103 @@
+import Foundation
+import Testing
+
+@testable import VoiceLogCore
+
+private func words(_ pairs: [(String, Double, Double)]) -> [TimedWord] {
+    pairs.map { TimedWord(text: $0.0, range: TimeRange(start: $0.1, end: $0.2)) }
+}
+
+@Suite("VocabularyCorrection")
+struct VocabularyCorrectionTests {
+
+    /// The failure this exists for. Whisper heard an uncommon surname as an ordinary word; the
+    /// jamo differ by a single letter, which is exactly the near-miss a glossary can settle and
+    /// nobody wants to fix by hand in every recording.
+    @Test("a misheard name is corrected to the vocabulary spelling")
+    func correctsMisheardName() {
+        let input = words([("진행", 0.0, 0.4), ("상황은", 0.5, 0.9), ("나무진", 1.0, 1.4)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["남우진"]))
+
+        #expect(result.map(\.text) == ["진행", "상황은", "남우진"])
+    }
+
+    /// The other half of the same failure: the recogniser split a coined name into two ordinary
+    /// words. Matching one word at a time would never see it, so runs of words are considered.
+    @Test("a term split across two words is rejoined")
+    func rejoinsSplitTerm() {
+        let input = words([("하늘", 0.0, 0.4), ("봄", 0.5, 0.8), ("프로젝트", 0.9, 1.5)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["하늘봄"]))
+
+        #expect(result.map(\.text) == ["하늘봄", "프로젝트"])
+    }
+
+    /// Timings are the reason this runs after transcription rather than before it, so a
+    /// rejoined term has to span the words it replaced — start of the first, end of the last.
+    @Test("a rejoined term covers the span of the words it replaced")
+    func rejoinedTermKeepsTiming() {
+        let input = words([("하늘", 0.0, 0.4), ("봄", 0.5, 0.8)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["하늘봄"]))
+
+        #expect(result.count == 1)
+        #expect(result[0].range.start == 0.0)
+        #expect(result[0].range.end == 0.8)
+    }
+
+    /// A correction that fired on anything vaguely similar would rewrite the meeting. An
+    /// unrelated word has to survive untouched even with a vocabulary loaded.
+    @Test("an unrelated word is left alone")
+    func leavesUnrelatedWordsAlone() {
+        let input = words([("회의를", 0.0, 0.5), ("시작하겠습니다", 0.6, 1.4)])
+
+        let result = VocabularyCorrection.apply(
+            input, vocabulary: Vocabulary(terms: ["남우진", "하늘봄", "온보딩"]))
+
+        #expect(result.map(\.text) == ["회의를", "시작하겠습니다"])
+    }
+
+    /// Short words are where fuzzy matching does the most damage: at two or three letters, half
+    /// the language is one edit away from the other half.
+    @Test("a short word is not rewritten on a loose resemblance")
+    func doesNotRewriteShortWords() {
+        let input = words([("네", 0.0, 0.2), ("말", 0.3, 0.5)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["넷", "맘"]))
+
+        #expect(result.map(\.text) == ["네", "말"])
+    }
+
+    /// An exact match is already right, and rewriting it would be a no-op that risks changing
+    /// spacing or timings for nothing.
+    @Test("a word that already matches is untouched")
+    func exactMatchIsUntouched() {
+        let input = words([("남우진", 0.0, 0.5)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["남우진"]))
+
+        #expect(result.map(\.text) == ["남우진"])
+        #expect(result[0].range.end == 0.5)
+    }
+
+    /// Leading spaces are how a transcript's words carry their own spacing, and a correction
+    /// that dropped them would run the sentence together.
+    @Test("the spacing a word carried is preserved")
+    func preservesLeadingSpace() {
+        let input = words([("진행", 0.0, 0.4), (" 나무진", 0.5, 0.9)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["남우진"]))
+
+        #expect(result.map(\.text) == ["진행", " 남우진"])
+    }
+
+    @Test("an empty vocabulary changes nothing")
+    func emptyVocabularyIsANoOp() {
+        let input = words([("하늘", 0.0, 0.4), ("봄", 0.5, 0.8)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary())
+
+        #expect(result == input)
+    }
+}

@@ -49,6 +49,10 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         }
     }
 
+    /// Deliberately takes no vocabulary. Each engine offers some way to be told about terms in
+    /// advance and none of them worked — `VocabularyCorrection` records what was measured. The
+    /// glossary is applied to the transcript these produce instead, which has the side benefit
+    /// of behaving identically on all three.
     public func makeTranscriber() -> any Transcribing {
         switch self {
         case .apple: return AppleTranscriber()

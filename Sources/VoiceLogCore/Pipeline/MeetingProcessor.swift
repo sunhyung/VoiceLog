@@ -34,15 +34,20 @@ public actor MeetingProcessor {
     public let engine: TranscriptionEngine
 
     private let transcriber: any Transcribing
+    /// Names and jargon to restore in whatever the recogniser produces.
+    private let vocabulary: Vocabulary
     private let diarization = DiarizationEngine()
     private let log = Logger(subsystem: "app.voicelog", category: "MeetingProcessor")
 
     public init(
-        engine: TranscriptionEngine = .whisperLargeV3, diarizesMicrophoneTrack: Bool = false
+        engine: TranscriptionEngine = .whisperLargeV3,
+        diarizesMicrophoneTrack: Bool = false,
+        vocabulary: Vocabulary = Vocabulary()
     ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
+        self.vocabulary = vocabulary
     }
 
     /// Diarizes a track, or returns no spans if the diarizer cannot.
@@ -96,7 +101,12 @@ public actor MeetingProcessor {
         // through silence to return nothing.
         if let micURL = capture.microphoneTrackURL, AudioProbe.containsAudibleSound(micURL) {
             onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
-            let words = try await transcriber.transcribe(fileURL: micURL, locale: locale)
+            // Applied here rather than inside each engine: every recogniser's way of taking
+            // terms up front was measured and none of them worked, and doing it once at the
+            // seam keeps the behaviour identical whichever engine the user picked.
+            let words = VocabularyCorrection.apply(
+                try await transcriber.transcribe(fileURL: micURL, locale: locale),
+                vocabulary: vocabulary)
 
             var spans: [DiarizedSpan] = []
             if diarizesMicrophoneTrack {
@@ -112,7 +122,9 @@ public actor MeetingProcessor {
 
         if let systemURL = capture.systemTrackURL, AudioProbe.containsAudibleSound(systemURL) {
             onProgress?(Progress(stage: .transcribingSystemAudio, fraction: 0.4))
-            let words = try await transcriber.transcribe(fileURL: systemURL, locale: locale)
+            let words = VocabularyCorrection.apply(
+                try await transcriber.transcribe(fileURL: systemURL, locale: locale),
+                vocabulary: vocabulary)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
             let spans = await diarizeOrGiveUp(systemURL, speakerIDPrefix: "system") { fraction in

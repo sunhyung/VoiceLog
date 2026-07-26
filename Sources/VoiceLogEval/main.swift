@@ -24,6 +24,9 @@ func usage() -> Never {
                         them all, and --in-person uses the app's default.
                         Worth narrowing when the question is about one engine:
                         the others cost minutes and a model download each.
+          --vocabulary  comma-separated names and jargon to bias recognition
+                        toward, e.g. --vocabulary "온보딩,서준혁". Run the same
+                        audio with and without it to see what it changes.
         """)
     exit(2)
 }
@@ -35,6 +38,17 @@ guard let path = positional.first else { usage() }
 let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
 let skipsDiarization = arguments.contains("--no-diarization")
 let inPersonMode = arguments.contains("--in-person")
+
+/// Terms from `--vocabulary`, comma-separated. Empty when the flag is absent.
+///
+/// Present so the effect of a glossary can be measured rather than asserted: run the same audio
+/// with it and without it, and compare the two transcripts.
+let vocabulary: Vocabulary = {
+    guard let index = arguments.firstIndex(of: "--vocabulary"), index + 1 < arguments.count else {
+        return Vocabulary()
+    }
+    return Vocabulary(terms: arguments[index + 1].components(separatedBy: ","))
+}()
 
 /// The engine named by `--engine`, or `nil` to use every one of them.
 let selectedEngine: TranscriptionEngine? = {
@@ -109,8 +123,12 @@ if inPersonMode {
     // without an --engine flag, while still allowing a single engine to be examined.
     let engine = selectedEngine ?? .whisperLargeV3
     print("  전사 엔진: \(engine.displayName)")
+    if !vocabulary.isEmpty {
+        print("  사용자 사전: \(vocabulary.phrases.joined(separator: ", "))")
+    }
     let processor = MeetingProcessor(
-        engine: engine, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack)
+        engine: engine, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack,
+        vocabulary: vocabulary)
 
     let start = Date()
     do {
@@ -171,7 +189,9 @@ for engine in selectedEngine.map({ [$0] }) ?? TranscriptionEngine.allCases {
         let prepared = elapsed(since: start)
 
         let transcribeStart = Date()
-        let words = try await transcriber.transcribe(fileURL: fileURL, locale: locale)
+        let words = VocabularyCorrection.apply(
+            try await transcriber.transcribe(fileURL: fileURL, locale: locale),
+            vocabulary: vocabulary)
         let took = elapsed(since: transcribeStart)
 
         print("  모델 준비 \(prepared) · 전사 \(took) · 단어 \(words.count)개")

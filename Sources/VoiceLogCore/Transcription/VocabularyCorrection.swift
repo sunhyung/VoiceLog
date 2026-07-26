@@ -1,0 +1,152 @@
+import Foundation
+
+/// Rewrites near-misses of vocabulary terms in a finished transcript.
+///
+/// The obvious way to apply a glossary is to hand it to the recogniser before it listens, and
+/// both engines accept something of the sort. Neither worked. Whisper's decoder prompt took a
+/// 3.7-second Korean clip from 8 timed words to none at all — and word timings are what this
+/// app attributes speakers with, so that is not a trade worth making. Apple's contextual
+/// strings changed the transcript by not one character.
+///
+/// So the terms are applied afterwards, to text that already exists. Timings survive except
+/// where a term is rejoined from several words; it behaves the same on every engine, including
+/// the one whose vocabulary API lives on a code path this app does not use; and — the part that
+/// matters most — it can be verified without a model, a microphone, or a download.
+///
+/// The bar for rewriting is deliberately high. A glossary that changes a word the speaker
+/// actually said is worse than one that misses a correction: the reader has no way to tell it
+/// happened, whereas an uncorrected name is at least visibly wrong.
+public enum VocabularyCorrection {
+
+    /// How alike a run of words and a term must be, in jamo, before one replaces the other.
+    ///
+    /// Comparison happens on decomposed characters rather than whole syllables. "나무진" and
+    /// "남우진" differ in two of three syllables — 0.33 alike, indistinguishable from noise —
+    /// but in one of eight jamo, which is 0.88 and unmistakable. Syllable-level comparison
+    /// cannot separate a near-miss from an unrelated word in Korean at all.
+    public static let similarityThreshold = 0.75
+
+    /// Shortest term worth correcting, in jamo.
+    ///
+    /// Below this, fuzzy matching does more harm than good: at two or three letters most of the
+    /// language sits one edit away from the rest, and a glossary would start rewriting ordinary
+    /// speech into names nobody said.
+    public static let minimumJamoLength = 4
+
+    /// How many consecutive words may be joined to match one term.
+    ///
+    /// A recogniser that has not met a coined name splits it — "하늘봄" came back as "하늘 봄" —
+    /// so single words are not enough. Kept small because every extra word multiplies the
+    /// chance of gluing together a phrase the speaker meant as separate words.
+    public static let maximumWordSpan = 3
+
+    /// The transcript with vocabulary terms restored.
+    public static func apply(_ words: [TimedWord], vocabulary: Vocabulary) -> [TimedWord] {
+        let terms = vocabulary.phrases.map { (text: $0, jamo: jamo($0)) }
+            .filter { $0.jamo.count >= minimumJamoLength }
+        guard !terms.isEmpty, !words.isEmpty else { return words }
+
+        var result: [TimedWord] = []
+        var index = 0
+        while index < words.count {
+            if let match = bestMatch(in: words, from: index, terms: terms) {
+                // The leading space belongs to the position rather than the word: dropping it
+                // here would run this term into the one before it.
+                let prefix = words[index].text.hasPrefix(" ") ? " " : ""
+                let last = words[index + match.span - 1]
+                result.append(
+                    TimedWord(
+                        text: prefix + match.text,
+                        range: TimeRange(start: words[index].range.start, end: last.range.end)))
+                index += match.span
+            } else {
+                result.append(words[index])
+                index += 1
+            }
+        }
+        return result
+    }
+
+    // MARK: - Matching
+
+    private static func bestMatch(
+        in words: [TimedWord],
+        from index: Int,
+        terms: [(text: String, jamo: [Unicode.Scalar])]
+    ) -> (text: String, span: Int)? {
+        var best: (text: String, span: Int, score: Double)?
+
+        for span in 1...min(maximumWordSpan, words.count - index) {
+            let candidate = words[index..<(index + span)]
+                .map { $0.text.trimmingCharacters(in: .whitespaces) }
+                .joined()
+            let candidateJamo = jamo(candidate)
+            guard candidateJamo.count >= minimumJamoLength else { continue }
+
+            for term in terms {
+                // One word that is already the term: replacing it would be a no-op that only
+                // risks the timing. Only at span 1 — across several words an exact match is the
+                // split-term case, which is precisely what needs rejoining.
+                if span == 1 && candidate == term.text { return nil }
+
+                let score = similarity(candidateJamo, term.jamo)
+                guard score >= similarityThreshold else { continue }
+                // A longer span winning on an equal score is what rejoins a split term instead
+                // of rewriting only its first half.
+                if best == nil || score > best!.score
+                    || (score == best!.score && span > best!.span)
+                {
+                    best = (term.text, span, score)
+                }
+            }
+        }
+
+        guard let best else { return nil }
+        return (best.text, best.span)
+    }
+
+    /// Canonical decomposition, lowercased, with whitespace removed.
+    ///
+    /// NFD splits a Hangul syllable into its jamo, which is what makes a one-letter difference
+    /// measurable. Latin text passes through with its accents separated, for the same reason.
+    ///
+    /// Unicode scalars, not `Character`. A `Character` is a grapheme cluster, and decomposed
+    /// jamo cluster straight back into whole syllables — "남우진" stays three Characters however
+    /// it is normalised, and comparing those recovers none of the resolution this depends on.
+    /// As scalars it is the eight jamo the comparison actually needs.
+    private static func jamo(_ text: String) -> [Unicode.Scalar] {
+        text.lowercased()
+            .decomposedStringWithCanonicalMapping
+            .unicodeScalars
+            .filter { !CharacterSet.whitespacesAndNewlines.contains($0) }
+    }
+
+    /// 1 for identical, 0 for entirely different: edit distance over the longer of the two.
+    private static func similarity(_ lhs: [Unicode.Scalar], _ rhs: [Unicode.Scalar]) -> Double {
+        let longest = max(lhs.count, rhs.count)
+        guard longest > 0 else { return 1 }
+        return 1 - Double(editDistance(lhs, rhs)) / Double(longest)
+    }
+
+    /// Levenshtein distance, two rows at a time.
+    ///
+    /// Terms and spoken words are both short, so the full matrix would be a needless allocation
+    /// — and there is one of these per word, per term, per span length.
+    private static func editDistance(_ lhs: [Unicode.Scalar], _ rhs: [Unicode.Scalar]) -> Int {
+        if lhs.isEmpty { return rhs.count }
+        if rhs.isEmpty { return lhs.count }
+
+        var previous = Array(0...rhs.count)
+        var current = [Int](repeating: 0, count: rhs.count + 1)
+
+        for i in 1...lhs.count {
+            current[0] = i
+            for j in 1...rhs.count {
+                let substitution = previous[j - 1] + (lhs[i - 1] == rhs[j - 1] ? 0 : 1)
+                current[j] = min(substitution, previous[j] + 1, current[j - 1] + 1)
+            }
+            swap(&previous, &current)
+        }
+        return previous[rhs.count]
+    }
+}

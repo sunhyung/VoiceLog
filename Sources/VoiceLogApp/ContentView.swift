@@ -167,6 +167,99 @@ private struct RecordingRow: View {
     }
 }
 
+// MARK: - Vocabulary
+
+/// Edits the glossary of names and jargon the recognisers are biased toward.
+///
+/// Edits apply as they are made rather than on a Save button. The list is the setting — there is
+/// no half-finished state worth protecting, and a sheet that discards a name because it was
+/// dismissed the wrong way is a worse outcome than one that keeps it.
+private struct VocabularySheet: View {
+    @Binding var vocabulary: Vocabulary
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var draft = ""
+    @FocusState private var isDraftFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("사용자 사전")
+                .font(.headline)
+            Text(
+                "회의에 나오는 사람 이름, 제품명, 사내 용어를 등록하세요. 전사할 때 이 낱말들을 우선해서 알아듣습니다."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 6) {
+                TextField("낱말 또는 문구", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isDraftFocused)
+                    .onSubmit(add)
+                Button("추가", action: add)
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if vocabulary.entries.isEmpty {
+                Text("아직 등록된 낱말이 없습니다.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                List {
+                    ForEach($vocabulary.entries) { $entry in
+                        HStack {
+                            TextField("낱말", text: $entry.text)
+                                .textFieldStyle(.plain)
+                            Button {
+                                vocabulary.entries.removeAll { $0.id == entry.id }
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("삭제")
+                        }
+                    }
+                }
+                .frame(minHeight: 160)
+            }
+
+            // The engines are told a bounded amount of context, so a glossary can outgrow what
+            // fits. Saying which terms actually reach the recogniser beats silently ignoring
+            // the tail of the list.
+            if let prompt = VocabularyPrompt.text(for: vocabulary.phrases),
+                prompt.count < vocabulary.phrases.joined(separator: ", ").count
+            {
+                Label(
+                    "낱말이 많아 앞에서부터 일부만 전달됩니다. 중요한 낱말을 위로 올려 두세요.",
+                    systemImage: "info.circle"
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button("완료") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .onAppear { isDraftFocused = true }
+    }
+
+    private func add() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        vocabulary.entries.append(VocabularyEntry(text: text))
+        draft = ""
+        isDraftFocused = true
+    }
+}
+
 // MARK: - Recorder controls
 
 private struct RecorderPanel: View {
@@ -175,6 +268,7 @@ private struct RecorderPanel: View {
 
     @State private var isShowingURLPrompt = false
     @State private var urlDraft = ""
+    @State private var isEditingVocabulary = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -208,6 +302,9 @@ private struct RecorderPanel: View {
             settings
         }
         .padding(14)
+        .sheet(isPresented: $isEditingVocabulary) {
+            VocabularySheet(vocabulary: $model.vocabulary)
+        }
     }
 
     /// Opening files is the other half of a transcription app: most audio worth transcribing
@@ -520,10 +617,39 @@ private struct RecorderPanel: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            vocabularyControl
         }
         .font(.callout)
         .disabled(model.phase.isBusy)
         .toggleStyle(.checkbox)
+    }
+
+    /// Opens the glossary.
+    ///
+    /// No per-engine caveat here, and that is rather the point of correcting the finished
+    /// transcript instead of briefing each recogniser: the terms apply the same way whichever
+    /// engine is selected, so there is nothing to warn about.
+    @ViewBuilder
+    private var vocabularyControl: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                isEditingVocabulary = true
+            } label: {
+                Label(
+                    model.vocabulary.isEmpty
+                        ? "사용자 사전…" : "사용자 사전 (\(model.vocabulary.phrases.count)개)",
+                    systemImage: "character.book.closed"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .controlSize(.small)
+
+            Text("이름·제품명·전문 용어를 등록하면 전사 후 비슷하게 들린 낱말을 바로잡습니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// True while the app is busy with something the record button must not interrupt.

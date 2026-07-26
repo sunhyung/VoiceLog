@@ -59,14 +59,15 @@ final class DictationController {
     private var handlerRef: EventHandlerRef?
     private var captureSession: CaptureSession?
     private var captureDirectory: URL?
-    private let engineProvider: @MainActor () -> (TranscriptionEngine, String)
+    private let engineProvider: @MainActor () -> (TranscriptionEngine, String, Vocabulary)
 
     private static let settingsKey = "VoiceLog.dictation"
     private static let enabledKey = "VoiceLog.dictationEnabled"
 
-    /// - Parameter engineProvider: Supplies the engine and language to dictate with, so
-    ///   dictation follows the app's settings rather than keeping a second copy that can drift.
-    init(engineProvider: @escaping @MainActor () -> (TranscriptionEngine, String)) {
+    /// - Parameter engineProvider: Supplies the engine, language and vocabulary to dictate with,
+    ///   so dictation follows the app's settings rather than keeping a second copy that can
+    ///   drift. The vocabulary matters most here: dictation is where names get typed.
+    init(engineProvider: @escaping @MainActor () -> (TranscriptionEngine, String, Vocabulary)) {
         self.engineProvider = engineProvider
 
         if let data = UserDefaults.standard.data(forKey: Self.settingsKey),
@@ -225,11 +226,13 @@ final class DictationController {
                 return
             }
 
-            let (engine, appLocale) = engineProvider()
+            let (engine, appLocale, vocabulary) = engineProvider()
             let identifier =
                 settings.localeIdentifier.isEmpty ? appLocale : settings.localeIdentifier
-            let words = try await engine.makeTranscriber().transcribe(
-                fileURL: track, locale: Locale(identifier: identifier))
+            let words = VocabularyCorrection.apply(
+                try await engine.makeTranscriber().transcribe(
+                    fileURL: track, locale: Locale(identifier: identifier)),
+                vocabulary: vocabulary)
 
             guard let text = DictationText.prepared(words.map(\.text).joined()) else {
                 // Nothing was said. Inserting an empty string would still replace whatever the

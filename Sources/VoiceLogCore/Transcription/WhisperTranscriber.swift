@@ -79,6 +79,11 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
             // whole Whisper segment would go to one speaker, and a segment often spans a
             // speaker change.
             wordTimestamps: true,
+            // No `promptTokens` here, though WhisperKit accepts them and Whisper is documented
+            // to bias toward a prompt. Measured on a 3.7 s Korean clip, a two-term prompt took
+            // the transcript from 8 timed words to 0 — the words this app attributes speakers
+            // with, gone. The vocabulary is applied to the finished transcript instead; see
+            // `VocabularyCorrection`.
             chunkingStrategy: chunkingStrategy)
 
         let results = try await pipeline.transcribe(

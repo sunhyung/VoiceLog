@@ -16,7 +16,7 @@ struct VoiceLogApp: App {
         _model = State(initialValue: model)
         _dictation = State(
             initialValue: DictationController {
-                (model.transcriptionEngine, model.localeIdentifier)
+                (model.transcriptionEngine, model.localeIdentifier, model.vocabulary)
             })
     }
 

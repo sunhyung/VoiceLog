@@ -55,6 +55,18 @@ final class RecorderViewModel {
             }
         }
     }
+    /// Names and jargon to bias every transcription toward.
+    ///
+    /// Kept with the app's settings rather than on a recording: a glossary of colleagues and
+    /// product names belongs to the person, not to any one meeting, and re-entering it per
+    /// recording would defeat the point of having it.
+    var vocabulary = Vocabulary() {
+        didSet {
+            guard vocabulary != oldValue else { return }
+            guard let data = try? JSONEncoder().encode(vocabulary) else { return }
+            UserDefaults.standard.set(data, forKey: Self.vocabularyDefaultsKey)
+        }
+    }
     /// How this meeting is being held. Drives what gets captured and how speakers are found.
     var meetingMode: MeetingMode = .remote {
         didSet {
@@ -136,6 +148,7 @@ final class RecorderViewModel {
     private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
     private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
+    private static let vocabularyDefaultsKey = "VoiceLog.vocabulary"
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
@@ -165,6 +178,11 @@ final class RecorderViewModel {
             let mode = MeetingMode(rawValue: saved)
         {
             meetingMode = mode
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.vocabularyDefaultsKey),
+            let saved = try? JSONDecoder().decode(Vocabulary.self, from: data)
+        {
+            vocabulary = saved
         }
         if let path = UserDefaults.standard.string(forKey: Self.watchFolderDefaultsKey),
             !path.isEmpty
@@ -322,7 +340,9 @@ final class RecorderViewModel {
 
         do {
             let processor = MeetingProcessor(
-                engine: transcriptionEngine, diarizesMicrophoneTrack: diarizesMicrophoneTrack)
+                engine: transcriptionEngine,
+                diarizesMicrophoneTrack: diarizesMicrophoneTrack,
+                vocabulary: vocabulary)
             let output = try await processor.process(
                 capture: capture, locale: locale
             ) { [weak self] progress in
@@ -574,7 +594,8 @@ final class RecorderViewModel {
                 // An imported file has no "me" track — every voice in it is unknown, so the
                 // system-track path (diarize, label 참석자 N) is the right one.
                 let capture = CaptureResult(systemTrackURL: trackURL, duration: duration)
-                let processor = MeetingProcessor(engine: transcriptionEngine)
+                let processor = MeetingProcessor(
+                    engine: transcriptionEngine, vocabulary: vocabulary)
                 let output = try await processor.process(
                     capture: capture, locale: Locale(identifier: localeIdentifier)
                 ) { [weak self] progress in

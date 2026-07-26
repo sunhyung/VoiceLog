@@ -68,6 +68,11 @@ public actor AppleTranscriber: Transcribing {
         let audioFile = try AVAudioFile(forReading: fileURL)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
 
+        // No `AnalysisContext.contextualStrings` here, though the API takes one. Measured on a
+        // Korean clip containing a coined project name and an uncommon surname, supplying both
+        // as contextual strings changed the transcript by not one character. The vocabulary is
+        // applied to the finished transcript instead; see `VocabularyCorrection`.
+
         // Results arrive on their own stream, so collection has to be in flight before the
         // analyzer is told to consume the file.
         let collector = Task {
