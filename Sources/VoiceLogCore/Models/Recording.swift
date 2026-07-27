@@ -43,6 +43,11 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// have been changed since. Recomputing later would give a confident explanation of a run
     /// that never happened.
     public var emptyTranscriptReason: EmptyTranscriptReason?
+    /// Why the speaker labels may be wrong, when they may be.
+    ///
+    /// Stored for the same reason as `emptyTranscriptReason`: the answer depends on what
+    /// happened during that run, and the run cannot be reconstructed from what is kept on disk.
+    public var speakerSeparationNote: SpeakerSeparationNote?
 
     public init(
         id: UUID = UUID(),
@@ -58,7 +63,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         segments: [TranscriptSegment] = [],
         notes: [IntelligenceNote]? = nil,
         translations: [TranslatedTranscript]? = nil,
-        emptyTranscriptReason: EmptyTranscriptReason? = nil
+        emptyTranscriptReason: EmptyTranscriptReason? = nil,
+        speakerSeparationNote: SpeakerSeparationNote? = nil
     ) {
         self.id = id
         self.title = title
@@ -74,6 +80,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.translations = translations
         self.emptyTranscriptReason = emptyTranscriptReason
+        self.speakerSeparationNote = speakerSeparationNote
     }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }

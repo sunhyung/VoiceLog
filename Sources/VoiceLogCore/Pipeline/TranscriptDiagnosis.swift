@@ -27,6 +27,28 @@ public enum EmptyTranscriptReason: Sendable, Hashable, Codable {
     }
 }
 
+/// Why the speakers in a transcript may not be the speakers in the room.
+///
+/// Diarization is allowed to fail without taking the transcript down with it — losing speaker
+/// labels is a far smaller loss than losing the words. Failing *quietly* is a different matter:
+/// everything comes back attributed to one person, which is also exactly what a genuine
+/// one-person recording looks like. Nothing told the two apart, so a meeting whose speaker
+/// separation had collapsed was indistinguishable from one that simply had one speaker.
+public enum SpeakerSeparationNote: Sendable, Hashable, Codable {
+    /// The diarizer errored. Every word fell back to a single speaker.
+    case failed(String)
+
+    public var message: String {
+        switch self {
+        case .failed(let reason):
+            return """
+                화자 분리에 실패해 모든 발언이 한 사람으로 표시됩니다. 전사문 자체는 그대로입니다. \
+                (\(reason))
+                """
+        }
+    }
+}
+
 /// Explains an empty transcript.
 ///
 /// A recording that comes back with no words is saved and listed like any other, and said

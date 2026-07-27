@@ -80,6 +80,46 @@ struct TranscriptDiagnosisTests {
         #expect(tooShort.contains(TranscriptionEngine.whisperLargeV3.displayName))
     }
 
+    /// Losing speaker labels is survivable; losing them silently is not. The result looks
+    /// exactly like a genuine one-person recording, so the reader has no way to tell that
+    /// separation collapsed rather than that one person spoke.
+    @Test("a diarization failure produces a message that says the transcript is still good")
+    func speakerFailureIsExplained() {
+        let note = SpeakerSeparationNote.failed("No speech detected in audio")
+
+        #expect(note.message.contains("화자 분리에 실패"))
+        // The distinction that matters: the words are fine, only the labels are not.
+        #expect(note.message.contains("전사문"))
+        // The underlying reason is carried through rather than flattened to "failed".
+        #expect(note.message.contains("No speech detected in audio"))
+    }
+
+    /// Stored on the recording, so it has to survive the round trip the recording makes.
+    @Test("the note survives storage")
+    func speakerNoteRoundTrips() throws {
+        let recording = Recording(
+            title: "회의", localeIdentifier: "ko",
+            speakerSeparationNote: .failed("No speech detected in audio"))
+
+        let data = try JSONEncoder().encode(recording)
+        let decoded = try JSONDecoder().decode(Recording.self, from: data)
+
+        #expect(decoded.speakerSeparationNote == .failed("No speech detected in audio"))
+    }
+
+    /// Recordings written before this existed must still load, and must not claim a failure
+    /// that was never recorded.
+    @Test("a recording saved before the note existed decodes without one")
+    func olderRecordingsDecode() throws {
+        let json = #"{"id":"1F0A2B3C-0000-0000-0000-000000000001","title":"회의","#
+            + #""createdAt":774835200,"duration":12.0,"localeIdentifier":"ko","#
+            + #""speakers":[],"segments":[]}"#
+
+        let decoded = try JSONDecoder().decode(Recording.self, from: Data(json.utf8))
+
+        #expect(decoded.speakerSeparationNote == nil)
+    }
+
     /// The figures exist to explain a failure, never to refuse audio, so they must stay at or
     /// below the shortest clip each engine was actually seen to handle. Measured with Korean
     /// speech: Apple produced text at 0.79s, Whisper at 1.44s, Parakeet rejects under 0.30s.

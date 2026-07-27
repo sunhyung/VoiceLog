@@ -355,6 +355,7 @@ final class RecorderViewModel {
             recording.speakers = output.speakers
             recording.emptyTranscriptReason = diagnoseEmptyTranscript(
                 output.segments, capture: capture)
+            recording.speakerSeparationNote = await processor.speakerSeparationNote
             try await store.save(recording)
         } catch {
             errorMessage = """
@@ -643,6 +644,7 @@ final class RecorderViewModel {
                 recording.speakers = output.speakers
                 recording.emptyTranscriptReason = diagnoseEmptyTranscript(
                     output.segments, capture: capture)
+                recording.speakerSeparationNote = await processor.speakerSeparationNote
                 try await store.save(recording)
             } catch {
                 errorMessage = "\(filename): \(error.localizedDescription)"

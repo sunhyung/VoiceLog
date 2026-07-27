@@ -36,6 +36,8 @@ public actor MeetingProcessor {
     private let transcriber: any Transcribing
     /// Names and jargon to restore in whatever the recogniser produces.
     private let vocabulary: Vocabulary
+    /// Set when diarization gave up on a track, so the caller can say so. Read after `process`.
+    public private(set) var speakerSeparationNote: SpeakerSeparationNote?
     private let diarization = DiarizationEngine()
     private let log = Logger(subsystem: "app.voicelog", category: "MeetingProcessor")
 
@@ -72,6 +74,10 @@ public actor MeetingProcessor {
                 \(error.localizedDescription, privacy: .public). \
                 Continuing with a single speaker.
                 """)
+            // Kept rather than only logged. Continuing with one speaker is the right call, but
+            // it yields a transcript identical in shape to a genuine one-person recording — and
+            // a log line is not something the person reading that transcript will ever see.
+            speakerSeparationNote = .failed(error.localizedDescription)
             return []
         }
     }
@@ -91,6 +97,10 @@ public actor MeetingProcessor {
         localUserName: String = "나",
         onProgress: (@Sendable (Progress) -> Void)? = nil
     ) async throws -> TranscriptAssembly.Output {
+        // Cleared per run: a processor reused for a second recording must not report the first
+        // one's failure.
+        speakerSeparationNote = nil
+
         onProgress?(Progress(stage: .preparingModels, fraction: 0))
         try await prepareModels(locale: locale)
 

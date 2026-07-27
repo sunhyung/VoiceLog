@@ -34,6 +34,20 @@ struct TranscriptView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 Divider()
+                // Above the transcript rather than inside its empty state: here the words came
+                // through fine and only the speaker labels are wrong, so there is a transcript
+                // to read and the warning has to sit where it will be seen on the way to it.
+                if let note = recording.speakerSeparationNote {
+                    Label(note.message, systemImage: "person.2.slash")
+                        .font(.caption)
+                        .foregroundStyle(Color.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(Color.orange.opacity(0.12))
+                    Divider()
+                }
                 if isReplacing {
                     replaceBar
                     Divider()
