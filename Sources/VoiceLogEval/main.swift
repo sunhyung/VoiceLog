@@ -177,7 +177,16 @@ if !skipsDiarization {
 
 // MARK: - Each engine over the same audio
 
-for engine in selectedEngine.map({ [$0] }) ?? TranscriptionEngine.allCases {
+// Named rather than written inline in the `for`. As
+//
+//     for engine in selectedEngine.map({ [$0] }) ?? TranscriptionEngine.allCases
+//
+// the loop ran zero times whenever `--engine` was given — the comparison printed its header,
+// its footer, and nothing in between. Binding it first fixes it. The same expression evaluates
+// correctly in isolation, so this is recorded as the observation it is rather than explained.
+let enginesToRun = selectedEngine.map { [$0] } ?? TranscriptionEngine.allCases
+
+for engine in enginesToRun {
     print("\n" + String(repeating: "-", count: 72))
     print("▸ \(engine.displayName)")
 
