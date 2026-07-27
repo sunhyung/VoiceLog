@@ -22,8 +22,14 @@ public final class DiarizationEngine: @unchecked Sendable {
     private let manager: OfflineDiarizerManager
     private let log = Logger(subsystem: "app.voicelog", category: "DiarizationEngine")
 
-    public init() {
-        self.manager = OfflineDiarizerManager()
+    /// - Parameter expectedSpeakers: How many people were in the room, when the user knows.
+    ///   Left `nil`, the clusterer decides for itself — and on real meeting audio it errs
+    ///   heavily toward merging: two plainly different voices came back as one speaker even
+    ///   though segmentation had already split them into separate spans.
+    public init(expectedSpeakers: Int? = nil) {
+        var config = OfflineDiarizerConfig.default
+        config.clustering.numSpeakers = expectedSpeakers
+        self.manager = OfflineDiarizerManager(config: config)
     }
 
     /// Downloads and compiles the Core ML bundles if they are not cached yet.

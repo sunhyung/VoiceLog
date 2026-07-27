@@ -50,6 +50,14 @@ let vocabulary: Vocabulary = {
     return Vocabulary(terms: arguments[index + 1].components(separatedBy: ","))
 }()
 
+/// Speaker count from `--speakers`, or `nil` to let the clusterer decide for itself.
+let expectedSpeakers: Int? = {
+    guard let index = arguments.firstIndex(of: "--speakers"), index + 1 < arguments.count else {
+        return nil
+    }
+    return Int(arguments[index + 1])
+}()
+
 /// The engine named by `--engine`, or `nil` to use every one of them.
 let selectedEngine: TranscriptionEngine? = {
     guard let index = arguments.firstIndex(of: "--engine") else { return nil }
@@ -164,7 +172,8 @@ if !skipsDiarization {
     let start = Date()
     print("\n▸ 화자분리 (FluidAudio / pyannote)")
     do {
-        spans = try await DiarizationEngine().diarize(fileURL: fileURL, speakerIDPrefix: "system")
+        spans = try await DiarizationEngine(expectedSpeakers: expectedSpeakers)
+            .diarize(fileURL: fileURL, speakerIDPrefix: "system")
         let speakers = Set(spans.map(\.speakerID)).sorted()
         print("  \(speakers.count)명 감지 · \(spans.count)개 구간 · \(elapsed(since: start))")
         for span in spans {
