@@ -52,11 +52,11 @@ public enum VocabularyCorrection {
             if let match = bestMatch(in: words, from: index, terms: terms) {
                 // The leading space belongs to the position rather than the word: dropping it
                 // here would run this term into the one before it.
-                let prefix = words[index].text.hasPrefix(" ") ? " " : ""
+                let leading = words[index].text.hasPrefix(" ") ? " " : ""
                 let last = words[index + match.span - 1]
                 result.append(
                     TimedWord(
-                        text: prefix + match.text,
+                        text: leading + match.text + match.suffix,
                         range: TimeRange(start: words[index].range.start, end: last.range.end)))
                 index += match.span
             } else {
@@ -73,36 +73,54 @@ public enum VocabularyCorrection {
         in words: [TimedWord],
         from index: Int,
         terms: [(text: String, jamo: [Unicode.Scalar])]
-    ) -> (text: String, span: Int)? {
-        var best: (text: String, span: Int, score: Double)?
+    ) -> (text: String, suffix: String, span: Int)? {
+        var best: (text: String, suffix: String, span: Int, score: Double)?
 
         for span in 1...min(maximumWordSpan, words.count - index) {
-            let candidate = words[index..<(index + span)]
+            let pieces = words[index..<(index + span)]
                 .map { $0.text.trimmingCharacters(in: .whitespaces) }
-                .joined()
-            let candidateJamo = jamo(candidate)
-            guard candidateJamo.count >= minimumJamoLength else { continue }
+            let candidate = Array(pieces.joined())
+            // Where the last word of the span begins. The matched term has to reach past this,
+            // or the span is consuming a word it never touched — which is how "하늘봄" once
+            // swallowed the "프로젝트" after it and handed it back as an ending.
+            let lastWordStart = pieces.dropLast().reduce(0) { $0 + $1.count }
 
             for term in terms {
                 // One word that is already the term: replacing it would be a no-op that only
                 // risks the timing. Only at span 1 — across several words an exact match is the
                 // split-term case, which is precisely what needs rejoining.
-                if span == 1 && candidate == term.text { return nil }
+                if span == 1 && String(candidate) == term.text { return nil }
 
-                let score = similarity(candidateJamo, term.jamo)
-                guard score >= similarityThreshold else { continue }
-                // A longer span winning on an equal score is what rejoins a split term instead
-                // of rewriting only its first half.
-                if best == nil || score > best!.score
-                    || (score == best!.score && span > best!.span)
-                {
-                    best = (term.text, span, score)
+                // Korean glues particles and copulas onto the noun, so the term is compared
+                // against the *front* of the word and whatever trails it is kept: "이선영입니다"
+                // is "이선형" plus "입니다", and scoring the whole thing buried a one-jamo
+                // difference under an ending that was never in dispute.
+                for length in 1...candidate.count {
+                    guard length > lastWordStart else { continue }
+                    let prefix = Array(candidate[0..<length])
+                    let prefixJamo = jamo(String(prefix))
+                    guard prefixJamo.count >= minimumJamoLength else { continue }
+
+                    let score = similarity(prefixJamo, term.jamo)
+                    guard score >= similarityThreshold else { continue }
+
+                    // Ties go to the longer span, then to the longer prefix: the first rejoins a
+                    // split term rather than rewriting half of it, the second prefers consuming
+                    // the misheard part over leaving a fragment of it in the ending.
+                    let suffix = String(candidate[length...])
+                    if best == nil || score > best!.score
+                        || (score == best!.score
+                            && (span > best!.span
+                                || (span == best!.span && suffix.count < best!.suffix.count)))
+                    {
+                        best = (term.text, suffix, span, score)
+                    }
                 }
             }
         }
 
         guard let best else { return nil }
-        return (best.text, best.span)
+        return (best.text, best.suffix, best.span)
     }
 
     /// Canonical decomposition, lowercased, with whitespace removed.

@@ -92,6 +92,43 @@ struct VocabularyCorrectionTests {
         #expect(result.map(\.text) == ["진행", " 남우진"])
     }
 
+    /// Korean attaches particles and copulas to the noun, so a transcript almost never holds a
+    /// term on its own. Comparing whole words put "이선영입니다" at 0.47 against "이선형" — the
+    /// name differs by one jamo, but the "입니다" hanging off it drowned that out. The term is
+    /// matched against the front of the word and the ending is kept.
+    @Test("a term is recognised with a copula attached")
+    func matchesAcrossCopula() {
+        let input = words([("안녕하세요.", 0.0, 0.8), ("이선영입니다.", 0.9, 1.8)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["이선형"]))
+
+        #expect(result.map(\.text) == ["안녕하세요.", "이선형입니다."])
+    }
+
+    /// The same failure with a particle instead, and split across two words: "현대 오토웨어에서"
+    /// scored 0.72 against "현대오토에버" — just under the bar, entirely because of the "에서".
+    @Test("a split term is recognised with a particle attached")
+    func matchesSplitTermAcrossParticle() {
+        let input = words([("현대", 0.0, 0.4), ("오토웨어에서", 0.5, 1.2), ("저희", 1.3, 1.6)])
+
+        let result = VocabularyCorrection.apply(
+            input, vocabulary: Vocabulary(terms: ["현대오토에버"]))
+
+        #expect(result.map(\.text) == ["현대오토에버에서", "저희"])
+    }
+
+    /// Matching the front of a word must not become licence to rewrite anything that merely
+    /// starts alike. An ordinary word resembling nothing in the glossary stays put.
+    @Test("a prefix match does not drag an unrelated word into a rewrite")
+    func prefixMatchStaysConservative() {
+        let input = words([("시연하려고", 0.0, 0.8), ("합니다.", 0.9, 1.4)])
+
+        let result = VocabularyCorrection.apply(
+            input, vocabulary: Vocabulary(terms: ["이선형", "현대오토에버"]))
+
+        #expect(result.map(\.text) == ["시연하려고", "합니다."])
+    }
+
     @Test("an empty vocabulary changes nothing")
     func emptyVocabularyIsANoOp() {
         let input = words([("하늘", 0.0, 0.4), ("봄", 0.5, 0.8)])
