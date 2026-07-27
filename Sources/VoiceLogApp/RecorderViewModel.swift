@@ -441,6 +441,40 @@ final class RecorderViewModel {
         }
     }
 
+    /// How many times `search` appears in the transcript.
+    ///
+    /// Asked before replacing, so the button can say what it is about to do. Rewriting a whole
+    /// transcript is not a thing to find out about after the fact.
+    func matchCount(for search: String, in recording: Recording, caseSensitive: Bool = false) -> Int
+    {
+        TranscriptReplacement.matches(
+            of: search, in: recording.segments, caseSensitive: caseSensitive
+        ).count
+    }
+
+    /// Replaces every occurrence of `search` across the transcript.
+    ///
+    /// Goes through the same store as every other edit, for the same reason: one writer. Two
+    /// objects saving their own copy of a recording is how an edited transcript gets quietly
+    /// overwritten by a stale one.
+    func replaceAll(
+        _ search: String,
+        with replacement: String,
+        in recording: Recording,
+        caseSensitive: Bool = false
+    ) async {
+        var updated = recording
+        updated.segments = TranscriptReplacement.replacing(
+            search, with: replacement, in: recording.segments, caseSensitive: caseSensitive)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Saves a model-generated summary or answer alongside the recording.
     ///
     /// Kept here rather than in `IntelligenceViewModel` so the recording store has exactly one

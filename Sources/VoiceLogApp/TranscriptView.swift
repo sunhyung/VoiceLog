@@ -24,12 +24,20 @@ struct TranscriptView: View {
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
     @State private var webhookConfirmation: String?
+    @State private var isReplacing = false
+    @State private var findDraft = ""
+    @State private var replaceDraft = ""
+    @FocusState private var isFindFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 Divider()
+                if isReplacing {
+                    replaceBar
+                    Divider()
+                }
                 transcript
             }
             if showsAIPanel {
@@ -39,6 +47,17 @@ struct TranscriptView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isReplacing.toggle()
+                    if isReplacing { isFindFocused = true }
+                } label: {
+                    Label("찾아 바꾸기", systemImage: "text.magnifyingglass")
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .disabled(recording.segments.isEmpty)
+                .help("전사문에서 찾아 바꾸기 (⇧⌘F)")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showsAIPanel.toggle()
@@ -206,7 +225,68 @@ struct TranscriptView: View {
     }
 
     private var isTypingText: Bool {
-        isTitleFocused || editingSegmentID != nil
+        isTitleFocused || editingSegmentID != nil || isReplacing
+    }
+
+    /// Replaces a term everywhere it appears in this transcript.
+    ///
+    /// The count is shown on the button rather than after the fact. Replacing across a whole
+    /// meeting is a large, invisible edit — invisible because the segments that changed are
+    /// mostly scrolled off screen — so the number is the one chance to notice that a search
+    /// matched far more, or far less, than intended.
+    private var replaceBar: some View {
+        HStack(spacing: 8) {
+            TextField("찾을 낱말", text: $findDraft)
+                .textFieldStyle(.roundedBorder)
+                .focused($isFindFocused)
+                .frame(maxWidth: 200)
+
+            Image(systemName: "arrow.right")
+                .foregroundStyle(.secondary)
+
+            TextField("바꿀 낱말 (비우면 삭제)", text: $replaceDraft)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 200)
+                .onSubmit(replaceAll)
+
+            Button("\(matchCount)곳 바꾸기", action: replaceAll)
+                .disabled(matchCount == 0)
+
+            Spacer(minLength: 0)
+
+            Button {
+                isReplacing = false
+                findDraft = ""
+                replaceDraft = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .help("닫기")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.quaternary.opacity(0.25))
+    }
+
+    private var matchCount: Int {
+        model.matchCount(for: findDraft, in: recording)
+    }
+
+    private func replaceAll() {
+        let search = findDraft
+        let replacement = replaceDraft
+        guard model.matchCount(for: search, in: recording) > 0 else { return }
+        Task {
+            await model.replaceAll(search, with: replacement, in: recording)
+            // Left open with the terms intact: a second term usually follows the first, and
+            // clearing the fields would make every correction start from an empty bar.
+            findDraft = ""
+            replaceDraft = ""
+            isFindFocused = true
+        }
     }
 
     /// Moves the playhead to the neighbouring segment on the track being heard.
