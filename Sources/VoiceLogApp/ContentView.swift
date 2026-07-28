@@ -598,6 +598,8 @@ private struct RecorderPanel: View {
                 .pickerStyle(.menu)
             }
 
+            speakerCountControl
+
             dictationControl
 
             Toggle("녹음 중 실시간 캡션", isOn: $model.showsLiveCaptions)
@@ -623,6 +625,35 @@ private struct RecorderPanel: View {
         .font(.callout)
         .disabled(model.phase.isBusy)
         .toggleStyle(.checkbox)
+    }
+
+    /// How many people to expect, so the diarizer does not have to guess.
+    ///
+    /// Only shown when the mode actually separates speakers. Left on 자동 the diarizer decides,
+    /// and on a real 64-minute meeting it decided everyone was the same person — so this is the
+    /// difference between a transcript with speakers and one without.
+    @ViewBuilder
+    private var speakerCountControl: some View {
+        if model.meetingMode.diarizesMicrophoneTrack || model.meetingMode.capturesSystemAudio {
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("참석자 수", selection: $model.expectedSpeakers) {
+                    Text("자동").tag(0)
+                    ForEach(2...12, id: \.self) { count in
+                        Text("\(count)명").tag(count)
+                    }
+                }
+                .pickerStyle(.menu)
+
+                Text(
+                    model.expectedSpeakers == 0
+                        ? "자동 판정은 참석자를 한 명으로 합치는 경우가 있습니다. 인원을 알면 지정하세요."
+                        : "말수가 적은 사람도 포함해 세어 주세요."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// Opens the glossary.

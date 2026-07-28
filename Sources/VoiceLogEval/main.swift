@@ -58,6 +58,24 @@ let expectedSpeakers: Int? = {
     return Int(arguments[index + 1])
 }()
 
+/// Speaker range from `--min-speakers` / `--max-speakers`.
+func intFlag(_ name: String) -> Int? {
+    guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else {
+        return nil
+    }
+    return Int(arguments[index + 1])
+}
+let minSpeakers = intFlag("--min-speakers")
+let maxSpeakers = intFlag("--max-speakers")
+
+/// Clustering distance from `--diar-threshold`, or `nil` for the library's default.
+let diarizationThreshold: Double? = {
+    guard let index = arguments.firstIndex(of: "--diar-threshold"),
+        index + 1 < arguments.count
+    else { return nil }
+    return Double(arguments[index + 1])
+}()
+
 /// The engine named by `--engine`, or `nil` to use every one of them.
 let selectedEngine: TranscriptionEngine? = {
     guard let index = arguments.firstIndex(of: "--engine") else { return nil }
@@ -134,9 +152,10 @@ if inPersonMode {
     if !vocabulary.isEmpty {
         print("  사용자 사전: \(vocabulary.phrases.joined(separator: ", "))")
     }
+    if let expectedSpeakers { print("  참석자 수: \(expectedSpeakers)명") }
     let processor = MeetingProcessor(
         engine: engine, diarizesMicrophoneTrack: mode.diarizesMicrophoneTrack,
-        vocabulary: vocabulary)
+        vocabulary: vocabulary, expectedSpeakers: expectedSpeakers)
 
     let start = Date()
     do {
@@ -172,8 +191,12 @@ if !skipsDiarization {
     let start = Date()
     print("\n▸ 화자분리 (FluidAudio / pyannote)")
     do {
-        spans = try await DiarizationEngine(expectedSpeakers: expectedSpeakers)
-            .diarize(fileURL: fileURL, speakerIDPrefix: "system")
+        spans = try await DiarizationEngine(
+            expectedSpeakers: expectedSpeakers,
+            minSpeakers: minSpeakers,
+            maxSpeakers: maxSpeakers,
+            clusteringThreshold: diarizationThreshold
+        ).diarize(fileURL: fileURL, speakerIDPrefix: "system")
         let speakers = Set(spans.map(\.speakerID)).sorted()
         print("  \(speakers.count)명 감지 · \(spans.count)개 구간 · \(elapsed(since: start))")
         for span in spans {

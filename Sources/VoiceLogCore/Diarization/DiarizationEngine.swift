@@ -26,9 +26,19 @@ public final class DiarizationEngine: @unchecked Sendable {
     ///   Left `nil`, the clusterer decides for itself — and on real meeting audio it errs
     ///   heavily toward merging: two plainly different voices came back as one speaker even
     ///   though segmentation had already split them into separate spans.
-    public init(expectedSpeakers: Int? = nil) {
+    /// - Parameter clusteringThreshold: Euclidean distance below which two voices are treated as
+    ///   the same person. Lower separates more readily. `nil` keeps the library's own default.
+    public init(
+        expectedSpeakers: Int? = nil,
+        minSpeakers: Int? = nil,
+        maxSpeakers: Int? = nil,
+        clusteringThreshold: Double? = nil
+    ) {
         var config = OfflineDiarizerConfig.default
         config.clustering.numSpeakers = expectedSpeakers
+        config.clustering.minSpeakers = minSpeakers
+        config.clustering.maxSpeakers = maxSpeakers
+        if let clusteringThreshold { config.clustering.threshold = clusteringThreshold }
         self.manager = OfflineDiarizerManager(config: config)
     }
 

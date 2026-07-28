@@ -67,6 +67,19 @@ final class RecorderViewModel {
             UserDefaults.standard.set(data, forKey: Self.vocabularyDefaultsKey)
         }
     }
+    /// How many people are in the meeting, or `0` to let the diarizer decide.
+    ///
+    /// Worth asking for, because the diarizer is poor at deciding. On a real 64-minute meeting
+    /// it split the audio into 458 spans and then merged every one of them into a single
+    /// speaker; telling it there were seven people recovered the conversation. Lowering the
+    /// clustering distance from 0.6 to 0.2 changed nothing, and a minimum-speaker constraint is
+    /// ignored outright — this is the only lever measured to work.
+    var expectedSpeakers: Int = 0 {
+        didSet {
+            guard expectedSpeakers != oldValue else { return }
+            UserDefaults.standard.set(expectedSpeakers, forKey: Self.expectedSpeakersDefaultsKey)
+        }
+    }
     /// How this meeting is being held. Drives what gets captured and how speakers are found.
     var meetingMode: MeetingMode = .remote {
         didSet {
@@ -149,6 +162,7 @@ final class RecorderViewModel {
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
     private static let meetingModeDefaultsKey = "VoiceLog.meetingMode"
     private static let vocabularyDefaultsKey = "VoiceLog.vocabulary"
+    private static let expectedSpeakersDefaultsKey = "VoiceLog.expectedSpeakers"
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
@@ -179,6 +193,7 @@ final class RecorderViewModel {
         {
             meetingMode = mode
         }
+        expectedSpeakers = UserDefaults.standard.integer(forKey: Self.expectedSpeakersDefaultsKey)
         if let data = UserDefaults.standard.data(forKey: Self.vocabularyDefaultsKey),
             let saved = try? JSONDecoder().decode(Vocabulary.self, from: data)
         {
@@ -342,7 +357,8 @@ final class RecorderViewModel {
             let processor = MeetingProcessor(
                 engine: transcriptionEngine,
                 diarizesMicrophoneTrack: diarizesMicrophoneTrack,
-                vocabulary: vocabulary)
+                vocabulary: vocabulary,
+                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
             let output = try await processor.process(
                 capture: capture, locale: locale
             ) { [weak self] progress in
@@ -630,7 +646,8 @@ final class RecorderViewModel {
                 // system-track path (diarize, label 참석자 N) is the right one.
                 let capture = CaptureResult(systemTrackURL: trackURL, duration: duration)
                 let processor = MeetingProcessor(
-                    engine: transcriptionEngine, vocabulary: vocabulary)
+                    engine: transcriptionEngine, vocabulary: vocabulary,
+                    expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
                 let output = try await processor.process(
                     capture: capture, locale: Locale(identifier: localeIdentifier)
                 ) { [weak self] progress in

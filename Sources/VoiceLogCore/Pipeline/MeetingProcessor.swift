@@ -38,18 +38,25 @@ public actor MeetingProcessor {
     private let vocabulary: Vocabulary
     /// Set when diarization gave up on a track, so the caller can say so. Read after `process`.
     public private(set) var speakerSeparationNote: SpeakerSeparationNote?
-    private let diarization = DiarizationEngine()
+    private let diarization: DiarizationEngine
     private let log = Logger(subsystem: "app.voicelog", category: "MeetingProcessor")
 
+    /// - Parameter expectedSpeakers: How many people were present, when the user knows. Left
+    ///   `nil` the clusterer decides — and on a real 64-minute meeting it decided *one*, having
+    ///   split the audio into 458 spans and then merged every one of them together. Saying how
+    ///   many people were in the room is the only lever measured to change that: lowering the
+    ///   clustering distance from 0.6 to 0.2 made no difference at all.
     public init(
         engine: TranscriptionEngine = .whisperLargeV3,
         diarizesMicrophoneTrack: Bool = false,
-        vocabulary: Vocabulary = Vocabulary()
+        vocabulary: Vocabulary = Vocabulary(),
+        expectedSpeakers: Int? = nil
     ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
         self.vocabulary = vocabulary
+        self.diarization = DiarizationEngine(expectedSpeakers: expectedSpeakers)
     }
 
     /// Diarizes a track, or returns no spans if the diarizer cannot.
