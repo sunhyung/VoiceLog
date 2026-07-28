@@ -32,13 +32,21 @@ public final class DiarizationEngine: @unchecked Sendable {
         expectedSpeakers: Int? = nil,
         minSpeakers: Int? = nil,
         maxSpeakers: Int? = nil,
-        clusteringThreshold: Double? = nil
+        clusteringThreshold: Double? = nil,
+        minSegmentDuration: Double? = nil,
+        warmStartFa: Double? = nil,
+        warmStartFb: Double? = nil
     ) {
         var config = OfflineDiarizerConfig.default
         config.clustering.numSpeakers = expectedSpeakers
         config.clustering.minSpeakers = minSpeakers
         config.clustering.maxSpeakers = maxSpeakers
         if let clusteringThreshold { config.clustering.threshold = clusteringThreshold }
+        if let minSegmentDuration {
+            config.embedding.minSegmentDurationSeconds = minSegmentDuration
+        }
+        if let warmStartFa { config.clustering.warmStartFa = warmStartFa }
+        if let warmStartFb { config.clustering.warmStartFb = warmStartFb }
         self.manager = OfflineDiarizerManager(config: config)
     }
 

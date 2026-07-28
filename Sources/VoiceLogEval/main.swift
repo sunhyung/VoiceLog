@@ -68,6 +68,17 @@ func intFlag(_ name: String) -> Int? {
 let minSpeakers = intFlag("--min-speakers")
 let maxSpeakers = intFlag("--max-speakers")
 
+func doubleFlag(_ name: String) -> Double? {
+    guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else {
+        return nil
+    }
+    return Double(arguments[index + 1])
+}
+/// Embedding and VBx knobs, for sweeping against a recording whose speakers are known.
+let minSegmentDuration = doubleFlag("--min-seg")
+let warmStartFa = doubleFlag("--fa")
+let warmStartFb = doubleFlag("--fb")
+
 /// Clustering distance from `--diar-threshold`, or `nil` for the library's default.
 let diarizationThreshold: Double? = {
     guard let index = arguments.firstIndex(of: "--diar-threshold"),
@@ -195,7 +206,10 @@ if !skipsDiarization {
             expectedSpeakers: expectedSpeakers,
             minSpeakers: minSpeakers,
             maxSpeakers: maxSpeakers,
-            clusteringThreshold: diarizationThreshold
+            clusteringThreshold: diarizationThreshold,
+            minSegmentDuration: minSegmentDuration,
+            warmStartFa: warmStartFa,
+            warmStartFb: warmStartFb
         ).diarize(fileURL: fileURL, speakerIDPrefix: "system")
         let speakers = Set(spans.map(\.speakerID)).sorted()
         print("  \(speakers.count)명 감지 · \(spans.count)개 구간 · \(elapsed(since: start))")
