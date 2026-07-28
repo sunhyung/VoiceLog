@@ -380,11 +380,33 @@ struct TranscriptView: View {
                                 withID: speaker.id, in: recording, to: newName)
                         }
                     }
+                    // Offered on the speaker itself, because that is where the problem is
+                    // noticed — reading a line and recognising the voice as someone already
+                    // listed. Every other speaker is a candidate, so the question stays "who is
+                    // this really?" rather than a separate merge mode to enter and leave.
+                    .contextMenu {
+                        if recording.speakers.count > 1 {
+                            Menu("다음 화자와 합치기") {
+                                ForEach(recording.speakers.filter { $0.id != speaker.id }) {
+                                    other in
+                                    Button(other.displayName) {
+                                        Task {
+                                            await model.mergeSpeaker(
+                                                withID: speaker.id, into: other.id, in: recording)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Text("화자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            Text(
+                "화자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름을 오른쪽 클릭해 합치세요."
+            )
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

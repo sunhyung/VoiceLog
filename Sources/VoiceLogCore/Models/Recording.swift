@@ -126,6 +126,34 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     ///
     /// A blank replacement is ignored. Deleting a segment is a different operation with
     /// different consequences, and it should not be reachable by accidentally clearing a field.
+    /// A copy with one speaker folded into another.
+    ///
+    /// Diarization splits one person in two more readily than it merges two into one, and it
+    /// offers no way back: telling it how many people were in the room forces exactly that
+    /// many, so a quiet participant and an over-split talker pull the same knob in opposite
+    /// directions. This is the way back — the segments move to the speaker being kept and the
+    /// phantom disappears.
+    ///
+    /// The kept speaker's name and colour are the ones that survive. They are what the user has
+    /// been reading down the page, and adopting the discarded speaker's identity instead would
+    /// undo the naming already done.
+    public func mergingSpeaker(withID id: String, into targetID: String) -> Recording {
+        guard id != targetID,
+            speakers.contains(where: { $0.id == id }),
+            speakers.contains(where: { $0.id == targetID })
+        else { return self }
+
+        var copy = self
+        copy.speakers.removeAll { $0.id == id }
+        copy.segments = segments.map { segment in
+            guard segment.speakerID == id else { return segment }
+            var moved = segment
+            moved.speakerID = targetID
+            return moved
+        }
+        return copy
+    }
+
     public func updatingSegment(withID id: UUID, text newText: String) -> Recording {
         let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return self }

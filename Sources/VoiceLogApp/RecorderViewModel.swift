@@ -458,6 +458,22 @@ final class RecorderViewModel {
         }
     }
 
+    /// Folds one speaker into another across a recording.
+    ///
+    /// The correction for the mistake diarization makes most: splitting one person in two. It
+    /// cannot be undone from the diarizer's side — forcing a speaker count forces exactly that
+    /// count — so it is undone here, in the transcript, where the user can see who is who.
+    func mergeSpeaker(withID id: String, into targetID: String, in recording: Recording) async {
+        let updated = recording.mergingSpeaker(withID: id, into: targetID)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Transcribes and diarizes a stored recording again, using the settings as they are now.
     ///
     /// The audio is kept, so a recording whose transcript came out wrong is recoverable — and
