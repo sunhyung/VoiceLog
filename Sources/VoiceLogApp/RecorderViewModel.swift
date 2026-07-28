@@ -458,6 +458,72 @@ final class RecorderViewModel {
         }
     }
 
+    /// Transcribes and diarizes a stored recording again, using the settings as they are now.
+    ///
+    /// The audio is kept, so a recording whose transcript came out wrong is recoverable — and
+    /// without this, it was not. Every adjustment to the engine, the vocabulary or the speaker
+    /// count could only be tried by holding another meeting, which for a meeting that already
+    /// happened is no answer at all.
+    ///
+    /// Replaces the transcript wholesale, including any hand-edited text and renamed speakers.
+    /// That is the point of it, and it is why the caller confirms first.
+    func reprocess(_ recording: Recording) async {
+        guard phase == .idle else { return }
+
+        let micURL = await store.trackURL(for: recording, track: .microphone)
+        let systemURL = await store.trackURL(for: recording, track: .system)
+        guard micURL != nil || systemURL != nil else {
+            errorMessage = "이 녹음의 오디오 파일을 찾을 수 없어 다시 처리할 수 없습니다."
+            return
+        }
+
+        phase = .processing(stage: .preparingModels, fraction: 0)
+        defer { phase = .idle }
+
+        // Rebuilt from what is on disk rather than remembered: the duration recorded at capture
+        // time is what the diagnosis should compare against, and it is already on the recording.
+        let capture = CaptureResult(
+            microphoneTrackURL: micURL, systemTrackURL: systemURL, duration: recording.duration)
+
+        do {
+            let processor = MeetingProcessor(
+                engine: transcriptionEngine,
+                // A recording made in one meeting mode is re-run under the mode selected now,
+                // which is what makes a wrong choice at record time fixable afterwards.
+                diarizesMicrophoneTrack: diarizesMicrophoneTrack,
+                vocabulary: vocabulary,
+                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
+            let output = try await processor.process(
+                capture: capture, locale: Locale(identifier: localeIdentifier)
+            ) { [weak self] progress in
+                Task { @MainActor in
+                    self?.phase = .processing(stage: progress.stage, fraction: progress.fraction)
+                }
+            }
+
+            var updated = recording
+            updated.segments = output.segments
+            updated.speakers = output.speakers
+            // Follows the settings that produced this transcript, not the ones that produced
+            // the last one — otherwise the recording would claim an engine it was not made with.
+            updated.transcriptionEngine = transcriptionEngine
+            updated.localeIdentifier = localeIdentifier
+            updated.emptyTranscriptReason = diagnoseEmptyTranscript(
+                output.segments, capture: capture)
+            updated.speakerSeparationNote = await processor.speakerSeparationNote
+            // Notes, translations, title and identity are the user's, not the recogniser's.
+            try await store.save(updated)
+            await refreshRecordings()
+            selectedRecordingID = updated.id
+        } catch {
+            errorMessage = """
+                다시 처리하지 못했습니다: \(error.localizedDescription)
+                기존 전사문과 녹음 파일은 그대로 있습니다.
+                """
+            log.error("Reprocessing failed: \(error.localizedDescription)")
+        }
+    }
+
     /// How many times `search` appears in the transcript.
     ///
     /// Asked before replacing, so the button can say what it is about to do. Rewriting a whole

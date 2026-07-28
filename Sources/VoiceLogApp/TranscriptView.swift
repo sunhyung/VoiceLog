@@ -24,6 +24,7 @@ struct TranscriptView: View {
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
     @State private var webhookConfirmation: String?
+    @State private var isConfirmingReprocess = false
     @State private var isReplacing = false
     @State private var findDraft = ""
     @State private var replaceDraft = ""
@@ -61,6 +62,15 @@ struct TranscriptView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isConfirmingReprocess = true
+                } label: {
+                    Label("다시 처리", systemImage: "arrow.clockwise")
+                }
+                .disabled(model.phase.isBusy)
+                .help("현재 설정으로 전사와 화자 분리를 다시 실행합니다")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isReplacing.toggle()
@@ -122,6 +132,29 @@ struct TranscriptView: View {
                 }
                 .disabled(recording.segments.isEmpty)
             }
+        }
+        // Confirmed rather than done outright: the existing transcript is replaced, and any
+        // corrections typed into it or speaker names given to it go with it. The recording
+        // itself is never at risk, and saying so is what makes the choice an easy one.
+        .confirmationDialog(
+            "전사문을 다시 만들까요?",
+            isPresented: $isConfirmingReprocess,
+            titleVisibility: .visible
+        ) {
+            Button("다시 처리", role: .destructive) {
+                Task { await model.reprocess(recording) }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(
+                """
+                현재 설정(\(model.transcriptionEngine.displayName), \
+                \(model.expectedSpeakers > 0 ? "참석자 \(model.expectedSpeakers)명" : "참석자 자동"))으로 \
+                전사와 화자 분리를 다시 실행합니다.
+
+                지금 전사문과 화자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
+                녹음 파일과 AI 노트·번역은 그대로 남습니다.
+                """)
         }
         .sheet(isPresented: $isEditingWebhook) {
             WebhookSettingsSheet(current: model.webhookURL) { url in
