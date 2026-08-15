@@ -27,12 +27,57 @@ func usage() -> Never {
           --vocabulary  comma-separated names and jargon to bias recognition
                         toward, e.g. --vocabulary "온보딩,서준혁". Run the same
                         audio with and without it to see what it changes.
+
+        화자분리 손잡이 (오프라인 파이프라인 기준, 실측 결과를 함께 적는다):
+
+          --speakers N        참석자 수를 고정한다. 7을 주면 7명이 나온다.
+          --max-speakers N    상한이 아니라 목표치다. 10을 주면 정확히 10명이
+                              나오므로 넉넉히 걸어 두는 용도로는 못 쓴다.
+          --min-speakers N    해석은 되지만 강제되지 않는다. 2·3·5 어느 값도
+                              아무것도 안 준 것과 같은 결과였다. 효과 없음.
+          --diar-threshold X  거리가 아니라 코사인 유사도다. 높을수록 합치기
+                              어려워져 화자가 늘어난다 — 이름과 반대 방향이니
+                              주의. 63.7분 7화자 회의 실측:
+                                ~0.65  1명   (기본값 0.6이 여기 있다)
+                                 0.68  3명
+                              0.72~0.80  6명
+                                ~0.85  5명
+                                0.90~  4명 (1.0에서 클램프되어 더 안 바뀐다)
+          --min-seg X         임베딩에 쓸 최소 구간 길이.
+          --fa X / --fb X     VBx warm-start. 실제로 VBx까지 전달된다.
         """)
     exit(2)
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-let positional = arguments.filter { !$0.hasPrefix("--") }
+
+/// Flags that consume the argument after them.
+///
+/// Needed because positional arguments used to be "anything not starting with --", which
+/// quietly swallowed flag values: `voicelog-eval track.wav --engine whisperLargeV3` took
+/// `whisperLargeV3` as the locale and failed with "whisperlargev3 언어를 지원하지 않습니다".
+/// The locale is documented as optional, so following the usage text was enough to hit it.
+let valueTakingFlags: Set<String> = [
+    "--engine", "--vocabulary", "--speakers", "--min-speakers", "--max-speakers",
+    "--diar-threshold", "--min-seg", "--fa", "--fb",
+]
+
+let positional: [String] = {
+    var result: [String] = []
+    var index = 0
+    while index < arguments.count {
+        let argument = arguments[index]
+        if valueTakingFlags.contains(argument) {
+            index += 2
+        } else if argument.hasPrefix("--") {
+            index += 1
+        } else {
+            result.append(argument)
+            index += 1
+        }
+    }
+    return result
+}()
 guard let path = positional.first else { usage() }
 
 let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
@@ -200,7 +245,18 @@ if inPersonMode {
 var spans: [DiarizedSpan] = []
 if !skipsDiarization {
     let start = Date()
-    print("\n▸ 화자분리 (FluidAudio / pyannote)")
+    print("\n▸ 화자분리 (FluidAudio / pyannote community-1)")
+
+    // Said before the run, not after. The knob is accepted by the library and changes nothing,
+    // so a sweep over it produces a column of identical numbers that reads like a finding —
+    // "the minimum does not matter here" — rather than like a bound that is never enforced.
+    if minSpeakers != nil, expectedSpeakers == nil {
+        print(
+            """
+              ⚠︎ --min-speakers 는 해석되지만 강제되지 않는다. 하한을 올려도 화자 수가
+                따라 오르지 않는다 (2·3·5 실측 동일). 수를 강제하려면 --speakers 를 쓴다.
+            """)
+    }
     do {
         spans = try await DiarizationEngine(
             expectedSpeakers: expectedSpeakers,
