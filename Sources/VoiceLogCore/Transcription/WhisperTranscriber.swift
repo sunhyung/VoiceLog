@@ -29,6 +29,26 @@ import WhisperKit
 /// only meaning-inverting error in the comparison — "부스트업 하는 걸로 했거든요" came back as
 /// "부스팅업 하는 것도 모르거든요". This is the better default, not a strictly better engine.
 ///
+/// - Important: This engine is **not deterministic on every recording.** One 60 s excerpt was
+///   transcribed three times, unchanged, and came back three different ways — "굉장한 바틀릭이
+///   됐어요" once and "바틀를 얘기했어요" another, with the filler words counted differently each
+///   run. Two other excerpts from the same meeting were identical when repeated, so this is not
+///   general randomness.
+///
+///   The mechanism is `DecodingOptions`, whose defaults this uses. Decoding starts at
+///   `temperature` 0, which is greedy and repeatable, but a result tripping
+///   `compressionRatioThreshold` (2.4) or `logProbThreshold` (-1.0) is retried up to
+///   `temperatureFallbackCount` (5) times, each at a temperature 0.2 higher. Sampling above 0
+///   is stochastic, so any recording that falls back stops being reproducible. The excerpt that
+///   varied is the one full of "아 아 아 아 앗 뜨거 뜨거" — genuinely repetitive speech, which
+///   scores as repetitive exactly like the hallucinated loops that threshold exists to catch —
+///   and it took 11.7 s against roughly 5 s for the others, which is the extra decode passes.
+///
+///   Left alone deliberately. `temperatureFallbackCount: 0` would make every run repeatable and
+///   would also hand back the failed greedy decode on precisely the audio that needed another
+///   attempt. The consequence worth remembering is that re-processing a recording can produce a
+///   slightly different transcript from the same audio and the same settings.
+///
 /// - Important: Like ``DiarizationEngine``, this is a class rather than an actor because
 ///   `WhisperKit` is a non-`Sendable` class with nonisolated async methods. It must not be
 ///   driven from two tasks at once; ``MeetingProcessor`` is an actor and calls it serially.

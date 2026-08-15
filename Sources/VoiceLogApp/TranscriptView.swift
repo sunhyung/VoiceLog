@@ -146,7 +146,8 @@ struct TranscriptView: View {
                 전사와 화자 분리를 다시 실행합니다.
 
                 지금 전사문과 화자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
-                녹음 파일과 AI 노트·번역은 그대로 남습니다.
+                녹음 파일과 AI 노트·번역은 그대로 남습니다.\
+                \(model.transcriptionEngine == .whisperLargeV3 ? Self.reprocessVarianceNote : "")
                 """)
         }
         .sheet(isPresented: $isEditingWebhook) {
@@ -178,6 +179,22 @@ struct TranscriptView: View {
     }
 
     // MARK: - Header
+
+    /// Warns that re-running Whisper on the same audio may not reproduce the same transcript.
+    ///
+    /// Without it the dialog reads as a promise of repeatability — it names the settings and
+    /// says it will run them again — and someone re-processing to undo an edit would be right
+    /// to expect the words back unchanged. On audio that trips Whisper's repetition threshold
+    /// they will not be: see ``WhisperTranscriber`` for the measurement and the mechanism.
+    ///
+    /// Only for Whisper. Apple's recogniser returned the same text on a repeat of the excerpt
+    /// that varied for Whisper, and claiming this of an engine it was not observed in would be
+    /// inventing a caveat.
+    private static let reprocessVarianceNote = """
+
+
+        같은 설정으로 다시 실행해도 전사문이 조금 달라질 수 있습니다.
+        """
 
     /// Explains why the speaker labels may be wrong, and — for the one case that is fixable
     /// from here — offers the fix rather than only describing it.
