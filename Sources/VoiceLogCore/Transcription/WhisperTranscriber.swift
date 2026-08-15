@@ -8,14 +8,26 @@ import WhisperKit
 /// family, no Python runtime, no `ffmpeg`, and no Hugging Face token, so it can ship inside
 /// a signed `.app`.
 ///
-/// The default engine, chosen on measured Korean accuracy: over a 33 s synthetic three-speaker
-/// meeting it transcribed 5 of 7 utterances exactly, against 2 of 7 for ``AppleTranscriber``,
-/// which additionally dropped one utterance entirely. The cost is a ~630 MB first-run download
-/// and roughly 8x-real-time processing instead of Apple's ~100x.
+/// The default engine, chosen on measured Korean accuracy. First on a 33 s synthetic
+/// three-speaker meeting — 5 of 7 utterances exact against 2 of 7 for ``AppleTranscriber`` —
+/// and since confirmed on a real 63.7-minute seven-speaker Korean sprint meeting, sampled as
+/// five 60 s excerpts: of 29 domain terms whose correct spelling is not in doubt, Whisper got
+/// 23 (79%) against Apple's 14 (48%). Apple returned 기톱 for GitHub, 클론 for 클로드, 개선상
+/// for 개선사항, TV 스키마 for DB 스키마, and 백앤드 for 백엔드 at every occurrence.
 ///
-/// Whisper is also reputed to handle Korean/English code-switching better, but that is *not*
-/// verified here: synthesised Korean speech spells Latin words out letter by letter, so the
-/// test audio could not contain real code-switching. Only human recordings can settle it.
+/// The cost is a ~630 MB first-run download and, over those same excerpts, 9x real time against
+/// Apple's 143x — an hour of meeting in about seven minutes rather than about half a minute.
+///
+/// Korean/English code-switching is the widest margin, and it is no longer a reputation. An
+/// earlier note here recorded it as explicitly unverified, because synthesised Korean speech
+/// spells Latin words out letter by letter and so could not contain any; human audio settles
+/// it. Where a speaker said "What can be improved" and "PR", Whisper wrote both. Apple wrote
+/// 왓캔비 인프로브도 and 피아을.
+///
+/// Apple is not uniformly behind, and the exception is worth keeping in view: on the one
+/// excerpt that was a single speaker talking uninterrupted, Apple won, and Whisper made the
+/// only meaning-inverting error in the comparison — "부스트업 하는 걸로 했거든요" came back as
+/// "부스팅업 하는 것도 모르거든요". This is the better default, not a strictly better engine.
 ///
 /// - Important: Like ``DiarizationEngine``, this is a class rather than an actor because
 ///   `WhisperKit` is a non-`Sendable` class with nonisolated async methods. It must not be
