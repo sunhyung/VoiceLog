@@ -104,6 +104,16 @@ public enum VocabularyCorrection {
                     let score = similarity(prefixJamo, term.jamo)
                     guard score >= similarityThreshold else { continue }
 
+                    // Joining words is for a term the recogniser split apart, where every word
+                    // is part of the term. If dropping the leading word scores at least as
+                    // well, that word is not part of it, and consuming it would delete
+                    // something the speaker said.
+                    if span > 1,
+                        bestScoreDroppingLeadingWord(pieces: pieces, term: term.jamo) >= score
+                    {
+                        continue
+                    }
+
                     // Ties go to the longer span, then to the longer prefix: the first rejoins a
                     // split term rather than rewriting half of it, the second prefers consuming
                     // the misheard part over leaving a fragment of it in the ending.
@@ -121,6 +131,35 @@ public enum VocabularyCorrection {
 
         guard let best else { return nil }
         return (best.text, best.suffix, best.span)
+    }
+
+    /// The best this term scores against the same run of words with the leading one removed.
+    ///
+    /// The guard this serves exists because of a real transcript: the recogniser wrote
+    /// "DB 스키마" correctly, and a glossary holding 스키마 replaced both words with 스키마 —
+    /// the DB simply gone. Joined, "DB스키마" differs from the term by two Latin letters, which
+    /// is enough to clear the threshold, and the longer span then won on the tie-break.
+    ///
+    /// Dropping the leading word is the test for whether it belongs to the term at all. For a
+    /// split term it does: "하늘 봄" without 하늘 leaves 봄, which resembles 하늘봄 far less than
+    /// the whole does, so the span survives. For DB it does not: 스키마 alone is a perfect
+    /// match, so the span is refused and DB is left where the speaker put it.
+    ///
+    /// - Returns: 0 when nothing after the first word is long enough to compare, which lets
+    ///   every span through — the same outcome as before this guard existed.
+    private static func bestScoreDroppingLeadingWord(
+        pieces: [String], term: [Unicode.Scalar]
+    ) -> Double {
+        let tail = Array(pieces.dropFirst().joined())
+        guard !tail.isEmpty else { return 0 }
+
+        var best = 0.0
+        for length in 1...tail.count {
+            let prefixJamo = jamo(String(tail[0..<length]))
+            guard prefixJamo.count >= minimumJamoLength else { continue }
+            best = max(best, similarity(prefixJamo, term))
+        }
+        return best
     }
 
     /// Canonical decomposition, lowercased, with whitespace removed.

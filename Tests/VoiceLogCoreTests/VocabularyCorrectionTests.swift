@@ -46,6 +46,36 @@ struct VocabularyCorrectionTests {
         #expect(result[0].range.end == 0.8)
     }
 
+    /// Found on a real recording, and the worst kind of failure this can have: the recogniser
+    /// had "DB 스키마" exactly right and a glossary containing 스키마 deleted the DB.
+    ///
+    /// Joining the two words gives "DB스키마", and the two Latin letters are the only difference
+    /// against 스키마 — enough to land on the threshold, so the span matched and both words were
+    /// replaced by the single term. A missed correction is visible to the reader; a word the
+    /// speaker said, silently removed, is not.
+    ///
+    /// Rejoining exists for a term the recogniser split, where every word is part of the term.
+    /// DB is not part of 스키마, and the test for that is whether dropping it costs anything.
+    @Test("a correct word before a term is not swallowed into it")
+    func keepsWordPrecedingTerm() {
+        let input = words([("DB", 0.0, 0.3), (" 스키마", 0.4, 0.9), (" 배포", 1.0, 1.4)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["스키마"]))
+
+        #expect(result.map(\.text) == ["DB", " 스키마", " 배포"])
+    }
+
+    /// The same shape in Hangul, so the guard is not merely about Latin letters: 배포 is a word
+    /// of its own and has no business being absorbed into the term that follows it.
+    @Test("a Hangul word before a term is not swallowed either")
+    func keepsHangulWordPrecedingTerm() {
+        let input = words([("배포", 0.0, 0.4), (" 스키마", 0.5, 1.0)])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: Vocabulary(terms: ["스키마"]))
+
+        #expect(result.map(\.text) == ["배포", " 스키마"])
+    }
+
     /// A correction that fired on anything vaguely similar would rewrite the meeting. An
     /// unrelated word has to survive untouched even with a vocabulary loaded.
     @Test("an unrelated word is left alone")
