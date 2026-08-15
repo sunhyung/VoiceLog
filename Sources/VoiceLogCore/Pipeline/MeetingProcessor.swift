@@ -44,8 +44,13 @@ public actor MeetingProcessor {
     /// - Parameter expectedSpeakers: How many people were present, when the user knows. Left
     ///   `nil` the clusterer decides — and on a real 64-minute meeting it decided *one*, having
     ///   split the audio into 458 spans and then merged every one of them together. Saying how
-    ///   many people were in the room is the only lever measured to change that: lowering the
-    ///   clustering distance from 0.6 to 0.2 made no difference at all.
+    ///   many people were in the room is the surest lever measured to change that.
+    ///
+    ///   An earlier version of this note added that lowering the clustering threshold from 0.6
+    ///   to 0.2 changed nothing, and took that for the threshold being useless. It is not: the
+    ///   value is a cosine similarity, so *lowering* it merges more aggressively and 0.2 is
+    ///   further into the same collapse. Raised instead, 0.72 to 0.80 returned six speakers on
+    ///   that meeting against a true seven. ``DiarizationEngine`` carries the full curve.
     public init(
         engine: TranscriptionEngine = .whisperLargeV3,
         diarizesMicrophoneTrack: Bool = false,

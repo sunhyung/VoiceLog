@@ -23,25 +23,34 @@ public final class DiarizationEngine: @unchecked Sendable {
     private let log = Logger(subsystem: "app.voicelog", category: "DiarizationEngine")
 
     /// Measured on a real 63.7-minute seven-speaker meeting, which is what the figures below
-    /// refer to. The short version: the speaker count is not discovered here, it is dictated.
-    /// What you constrain is what you get, and constraining nothing gets one speaker.
+    /// refer to.
     ///
     /// - Parameter expectedSpeakers: How many people were in the room, when the user knows.
-    ///   Left `nil`, the clusterer decides for itself — and it decided *one*, having segmented
-    ///   the audio into 458 spans and then put every one of them on the same person. This is
-    ///   the only parameter here observed to fix that: given 7, it returns 7.
+    ///   Left `nil` on that meeting the clusterer decided *one*, having segmented the audio
+    ///   into 458 spans and then put every one of them on the same person. Given 7 it returns
+    ///   7, which makes this the surest lever — but not the only one; see
+    ///   `clusteringThreshold`.
     /// - Parameter minSpeakers: **Ignored by the offline pipeline.** 2, 3 and 5 each came back
     ///   with one speaker and 458 spans, identical to passing nothing at all. The bound is
     ///   resolved by `SpeakerCountConstraints` and then not enforced.
     /// - Parameter maxSpeakers: Honoured, but as a target rather than a ceiling — 10 returned
     ///   exactly 10 speakers. Useful for probing, misleading as a safety net, since it cannot
     ///   be set loosely and left alone.
-    /// - Parameter clusteringThreshold: Euclidean distance between unit-normalized embeddings,
-    ///   below which two voices count as the same person. It does reach the clusterer, but only
-    ///   seeds the agglomerative pass that *initialises* VBx; VBx then re-clusters, and with no
-    ///   speaker-count constraint it converges to one speaker from any initialisation. Swept
-    ///   0.20 → 0.60 in eight steps, every run was identical. Do not reach for this to separate
-    ///   speakers that were merged — set `expectedSpeakers` instead.
+    /// - Parameter clusteringThreshold: A **cosine similarity**, despite the library documenting
+    ///   the field as a Euclidean distance: `AHCClustering.cluster` names the parameter
+    ///   `similarity` and converts it with `sqrt(2 - 2·cos)`, so raising it makes merging
+    ///   *harder* and produces *more* speakers. The direction is the opposite of what the name
+    ///   suggests, and anything above 1.0 is clamped.
+    ///
+    ///   It works, and the default sits one step below a cliff. On that meeting: 0.65 and below
+    ///   gave one speaker, 0.68 gave three, 0.72 through 0.80 gave six, 0.85 gave five, and
+    ///   0.90 upward settled at four. The library default is 0.6 — inside the collapsed region.
+    ///
+    ///   An earlier note here said this parameter changed nothing, on a sweep of 0.20 → 0.60.
+    ///   That range lies entirely inside the collapsed region: the runs agreeing meant the
+    ///   sweep never left it, not that the knob was inert. Sweeping a parameter away from the
+    ///   interesting direction and reading the flat result as "no effect" is the mistake that
+    ///   note recorded, and it is worth more than the datum.
     public init(
         expectedSpeakers: Int? = nil,
         minSpeakers: Int? = nil,
