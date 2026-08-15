@@ -56,7 +56,37 @@ public actor MeetingProcessor {
         self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
         self.vocabulary = vocabulary
+        self.expectedSpeakers = expectedSpeakers
         self.diarization = DiarizationEngine(expectedSpeakers: expectedSpeakers)
+    }
+
+    /// How many speakers the user said to expect, or `nil` when the clusterer was left to it.
+    ///
+    /// Kept so a finished run can tell one speaker it was *told* to find from one it collapsed
+    /// to on its own. Only the second is worth putting in front of the user.
+    private let expectedSpeakers: Int?
+
+    /// Speech long enough that a single speaker is worth questioning.
+    ///
+    /// A judgement rather than a measurement. Below a few minutes a genuinely one-person
+    /// recording is common enough that the note would be noise more often than help; above it,
+    /// audio the app was asked to separate speakers in, coming back with exactly one, is far
+    /// more often the collapse than a monologue.
+    static let singleSpeakerNoticeFloor: TimeInterval = 180
+
+    /// Records that diarization put everything on one speaker, when that is worth saying.
+    ///
+    /// Deliberately silent when `expectedSpeakers` was given: the user either asked for one
+    /// speaker or asked for several and got them, and this has nothing to add to either.
+    func noteIfCollapsedToOneSpeaker(_ spans: [DiarizedSpan]) {
+        // A note already set is a diarization failure, which is the more specific explanation.
+        guard speakerSeparationNote == nil, expectedSpeakers == nil else { return }
+        guard Set(spans.map(\.speakerID)).count == 1 else { return }
+        guard spans.reduce(0, { $0 + $1.range.duration }) >= Self.singleSpeakerNoticeFloor
+        else { return }
+
+        log.info("Diarization returned a single speaker across \(spans.count) span(s).")
+        speakerSeparationNote = .collapsedToOneSpeaker
     }
 
     /// Diarizes a track, or returns no spans if the diarizer cannot.
@@ -72,8 +102,10 @@ public actor MeetingProcessor {
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async -> [DiarizedSpan] {
         do {
-            return try await diarization.diarize(
+            let spans = try await diarization.diarize(
                 fileURL: fileURL, speakerIDPrefix: speakerIDPrefix, onProgress: onProgress)
+            noteIfCollapsedToOneSpeaker(spans)
+            return spans
         } catch {
             log.warning(
                 """

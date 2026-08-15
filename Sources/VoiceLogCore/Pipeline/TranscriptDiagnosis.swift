@@ -38,12 +38,31 @@ public enum SpeakerSeparationNote: Sendable, Hashable, Codable {
     /// The diarizer errored. Every word fell back to a single speaker.
     case failed(String)
 
+    /// The diarizer ran, was left to work out the speaker count for itself, and put every span
+    /// on one person.
+    ///
+    /// Distinct from ``failed`` because nothing went wrong that the pipeline can see: it
+    /// segmented the audio into hundreds of spans and then clustered them all together, which
+    /// is an ordinary result for a recording of one person and a total loss for a meeting. On a
+    /// measured 63.7-minute seven-speaker meeting this is exactly what happened, and naming the
+    /// number of attendees was the only lever that changed it.
+    ///
+    /// The message is a question rather than a verdict, and deliberately so. Nothing available
+    /// after the run separates a collapse from a genuine monologue — the audio, the spans and
+    /// the transcript look the same either way — so only the person who was there can say.
+    case collapsedToOneSpeaker
+
     public var message: String {
         switch self {
         case .failed(let reason):
             return """
                 화자 분리에 실패해 모든 발언이 한 사람으로 표시됩니다. 전사문 자체는 그대로입니다. \
                 (\(reason))
+                """
+        case .collapsedToOneSpeaker:
+            return """
+                모든 발언이 한 사람으로 묶였습니다. 실제로 여러 명이 말했다면, \
+                참석자 수를 지정하고 다시 처리하면 나뉩니다.
                 """
         }
     }

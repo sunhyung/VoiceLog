@@ -80,6 +80,78 @@ struct TranscriptDiagnosisTests {
         #expect(tooShort.contains(TranscriptionEngine.whisperLargeV3.displayName))
     }
 
+    /// The collapse is only worth reporting if the message says what to do about it. Measured,
+    /// naming the attendee count is the one lever that changes the result, so the message has
+    /// to name it too.
+    @Test("a collapse to one speaker points at the setting that fixes it")
+    func collapseMessageNamesTheFix() {
+        let message = SpeakerSeparationNote.collapsedToOneSpeaker.message
+
+        #expect(message.contains("참석자 수"))
+        #expect(message.contains("다시 처리"))
+        // Phrased as a condition rather than a verdict: one speaker is also what a genuine
+        // one-person recording looks like, and nothing here can tell the two apart.
+        #expect(message.contains("실제로 여러 명"))
+    }
+
+    /// Everything on one speaker, with the clusterer left to decide, is the failure measured on
+    /// a real 63.7-minute seven-speaker meeting: 458 spans, all merged onto one person.
+    @Test("an unconstrained run that yields one speaker is reported")
+    func collapseIsDetected() async {
+        let processor = MeetingProcessor(engine: .apple)
+        let spans = (0..<40).map { index in
+            DiarizedSpan(
+                speakerID: "system-1",
+                range: TimeRange(start: Double(index) * 10, end: Double(index) * 10 + 9))
+        }
+
+        await processor.noteIfCollapsedToOneSpeaker(spans)
+
+        #expect(await processor.speakerSeparationNote == .collapsedToOneSpeaker)
+    }
+
+    /// Asking for one speaker and getting one is not a failure, and reporting it would train
+    /// the reader to ignore the banner.
+    @Test("a run given a speaker count is never reported as collapsed")
+    func constrainedRunIsSilent() async {
+        let processor = MeetingProcessor(engine: .apple, expectedSpeakers: 1)
+        let spans = (0..<40).map { index in
+            DiarizedSpan(
+                speakerID: "system-1",
+                range: TimeRange(start: Double(index) * 10, end: Double(index) * 10 + 9))
+        }
+
+        await processor.noteIfCollapsedToOneSpeaker(spans)
+
+        #expect(await processor.speakerSeparationNote == nil)
+    }
+
+    /// Two speakers is separation working. Nothing to say.
+    @Test("a run that separates speakers is not reported")
+    func separatedRunIsSilent() async {
+        let processor = MeetingProcessor(engine: .apple)
+        let spans = [
+            DiarizedSpan(speakerID: "system-1", range: TimeRange(start: 0, end: 200)),
+            DiarizedSpan(speakerID: "system-2", range: TimeRange(start: 200, end: 400)),
+        ]
+
+        await processor.noteIfCollapsedToOneSpeaker(spans)
+
+        #expect(await processor.speakerSeparationNote == nil)
+    }
+
+    /// A short clip of one person talking is the ordinary case, not a collapse, and a banner on
+    /// every voice memo would be noise.
+    @Test("a short single-speaker recording is left alone")
+    func shortRecordingIsSilent() async {
+        let processor = MeetingProcessor(engine: .apple)
+        let spans = [DiarizedSpan(speakerID: "system-1", range: TimeRange(start: 0, end: 30))]
+
+        await processor.noteIfCollapsedToOneSpeaker(spans)
+
+        #expect(await processor.speakerSeparationNote == nil)
+    }
+
     /// Losing speaker labels is survivable; losing them silently is not. The result looks
     /// exactly like a genuine one-person recording, so the reader has no way to tell that
     /// separation collapsed rather than that one person spoke.

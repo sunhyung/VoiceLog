@@ -39,14 +39,7 @@ struct TranscriptView: View {
                 // through fine and only the speaker labels are wrong, so there is a transcript
                 // to read and the warning has to sit where it will be seen on the way to it.
                 if let note = recording.speakerSeparationNote {
-                    Label(note.message, systemImage: "person.2.slash")
-                        .font(.caption)
-                        .foregroundStyle(Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Color.orange.opacity(0.12))
+                    speakerSeparationBanner(note)
                     Divider()
                 }
                 if isReplacing {
@@ -185,6 +178,49 @@ struct TranscriptView: View {
     }
 
     // MARK: - Header
+
+    /// Explains why the speaker labels may be wrong, and — for the one case that is fixable
+    /// from here — offers the fix rather than only describing it.
+    ///
+    /// A collapse to one speaker is undone by naming the number of attendees and running again,
+    /// and the count lives in the sidebar, which is where someone reading a transcript is least
+    /// likely to look. So the picker is repeated here, next to the sentence that asks for it.
+    /// ``SpeakerSeparationNote/failed`` gets no controls: re-running with a speaker count does
+    /// not fix a diarizer that errored.
+    @ViewBuilder
+    private func speakerSeparationBanner(_ note: SpeakerSeparationNote) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(note.message, systemImage: "person.2.slash")
+                .font(.caption)
+                .foregroundStyle(Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if note == .collapsedToOneSpeaker {
+                HStack(spacing: 8) {
+                    Picker("참석자 수", selection: $model.expectedSpeakers) {
+                        Text("자동").tag(0)
+                        ForEach(2...12, id: \.self) { count in
+                            Text("\(count)명").tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                    .frame(maxWidth: 110)
+
+                    // Disabled on 자동 because that is the setting that produced this banner:
+                    // re-running unchanged would spend minutes reaching the same result.
+                    Button("다시 처리") { isConfirmingReprocess = true }
+                        .disabled(model.phase.isBusy || model.expectedSpeakers == 0)
+                }
+                .font(.caption)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12))
+    }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
