@@ -22,12 +22,26 @@ public final class DiarizationEngine: @unchecked Sendable {
     private let manager: OfflineDiarizerManager
     private let log = Logger(subsystem: "app.voicelog", category: "DiarizationEngine")
 
+    /// Measured on a real 63.7-minute seven-speaker meeting, which is what the figures below
+    /// refer to. The short version: the speaker count is not discovered here, it is dictated.
+    /// What you constrain is what you get, and constraining nothing gets one speaker.
+    ///
     /// - Parameter expectedSpeakers: How many people were in the room, when the user knows.
-    ///   Left `nil`, the clusterer decides for itself — and on real meeting audio it errs
-    ///   heavily toward merging: two plainly different voices came back as one speaker even
-    ///   though segmentation had already split them into separate spans.
-    /// - Parameter clusteringThreshold: Euclidean distance below which two voices are treated as
-    ///   the same person. Lower separates more readily. `nil` keeps the library's own default.
+    ///   Left `nil`, the clusterer decides for itself — and it decided *one*, having segmented
+    ///   the audio into 458 spans and then put every one of them on the same person. This is
+    ///   the only parameter here observed to fix that: given 7, it returns 7.
+    /// - Parameter minSpeakers: **Ignored by the offline pipeline.** 2, 3 and 5 each came back
+    ///   with one speaker and 458 spans, identical to passing nothing at all. The bound is
+    ///   resolved by `SpeakerCountConstraints` and then not enforced.
+    /// - Parameter maxSpeakers: Honoured, but as a target rather than a ceiling — 10 returned
+    ///   exactly 10 speakers. Useful for probing, misleading as a safety net, since it cannot
+    ///   be set loosely and left alone.
+    /// - Parameter clusteringThreshold: Euclidean distance between unit-normalized embeddings,
+    ///   below which two voices count as the same person. It does reach the clusterer, but only
+    ///   seeds the agglomerative pass that *initialises* VBx; VBx then re-clusters, and with no
+    ///   speaker-count constraint it converges to one speaker from any initialisation. Swept
+    ///   0.20 → 0.60 in eight steps, every run was identical. Do not reach for this to separate
+    ///   speakers that were merged — set `expectedSpeakers` instead.
     public init(
         expectedSpeakers: Int? = nil,
         minSpeakers: Int? = nil,
