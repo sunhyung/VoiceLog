@@ -458,6 +458,37 @@ final class RecorderViewModel {
         }
     }
 
+    /// Hands one segment to a different speaker.
+    func assignSpeaker(
+        withID id: String, toSegmentWithID segmentID: UUID, in recording: Recording
+    ) async {
+        await persist(
+            recording.assigningSpeaker(withID: id, toSegmentWithID: segmentID), from: recording)
+    }
+
+    /// Hands one segment to a speaker who was not in the transcript until now.
+    func assignNewSpeaker(
+        named name: String, toSegmentWithID segmentID: UUID, in recording: Recording
+    ) async {
+        await persist(
+            recording.assigningNewSpeaker(named: name, toSegmentWithID: segmentID),
+            from: recording)
+    }
+
+    /// Saves an edited copy, when it is actually a change.
+    ///
+    /// Shared by the speaker edits so they cannot drift apart in how they save — one writer,
+    /// one refresh, one place for the error to surface.
+    private func persist(_ updated: Recording, from original: Recording) async {
+        guard updated != original else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// Folds one speaker into another across a recording.
     ///
     /// The correction for the mistake diarization makes most: splitting one person in two. It

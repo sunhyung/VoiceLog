@@ -430,14 +430,32 @@ struct TranscriptView: View {
                     let highlighted = model.matchingSegmentIDs(in: recording)
                     let active = activeSegmentID
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(recording.segments) { segment in
+                        ForEach(Array(recording.segments.enumerated()), id: \.element.id) {
+                            index, segment in
                             SegmentRow(
                                 segment: segment,
                                 speaker: recording.speaker(withID: segment.speakerID),
                                 fallbackName: recording.displayName(
                                     forSpeakerID: segment.speakerID),
+                                showsSpeaker: TranscriptGrouping.showsSpeaker(
+                                    at: index, in: recording.segments),
+                                speakers: recording.speakers,
                                 isSearchHit: highlighted.contains(segment.id),
                                 isPlaying: active == segment.id,
+                                onAssignSpeaker: { speakerID in
+                                    Task {
+                                        await model.assignSpeaker(
+                                            withID: speakerID, toSegmentWithID: segment.id,
+                                            in: recording)
+                                    }
+                                },
+                                onAssignNewSpeaker: { name in
+                                    Task {
+                                        await model.assignNewSpeaker(
+                                            named: name, toSegmentWithID: segment.id,
+                                            in: recording)
+                                    }
+                                },
                                 onEditingChanged: { editing in
                                     editingSegmentID = editing ? segment.id : nil
                                 },
@@ -679,9 +697,15 @@ private struct SegmentRow: View {
     let segment: TranscriptSegment
     let speaker: Speaker?
     let fallbackName: String
+    /// False for a segment that continues the previous speaker's turn.
+    let showsSpeaker: Bool
+    /// Everyone in this recording, so a line can be handed to one of them.
+    let speakers: [Speaker]
     let isSearchHit: Bool
     /// True while the audio for this segment is the audio being heard.
     let isPlaying: Bool
+    let onAssignSpeaker: (String) -> Void
+    let onAssignNewSpeaker: (String) -> Void
     /// Reported so the view above can stand down keyboard shortcuts while text is being typed.
     let onEditingChanged: (Bool) -> Void
     let onPlay: () -> Void
@@ -689,16 +713,23 @@ private struct SegmentRow: View {
 
     @State private var isEditing = false
     @State private var draft = ""
+    @State private var isNamingSpeaker = false
+    @State private var newSpeakerDraft = ""
     @FocusState private var isFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(SpeakerPalette.color(for: speaker?.colorIndex ?? 0))
-                    .frame(width: 9, height: 9)
-                Text(speaker?.displayName ?? fallbackName)
-                    .font(.callout.weight(.semibold))
+                // A continuing turn keeps the timecode and drops the name. Repeating it down a
+                // two-minute answer turns the page into a column of the same word, and the
+                // reader only needs it where it changes.
+                if showsSpeaker {
+                    Circle()
+                        .fill(SpeakerPalette.color(for: speaker?.colorIndex ?? 0))
+                        .frame(width: 9, height: 9)
+                    Text(speaker?.displayName ?? fallbackName)
+                        .font(.callout.weight(.semibold))
+                }
                 Button(timecode) { onPlay() }
                     .buttonStyle(.plain)
                     .font(.caption.monospacedDigit())
@@ -736,8 +767,21 @@ private struct SegmentRow: View {
                         isSearchHit ? Color.yellow.opacity(0.28) : .clear,
                         in: .rect(cornerRadius: 4)
                     )
+                    // On the line itself, because that is where a misattribution is spotted —
+                    // reading a sentence and knowing it was somebody else who said it.
                     .contextMenu {
                         Button("텍스트 수정") { beginEditing() }
+                        if speakers.count > 1 {
+                            Menu("화자 지정") {
+                                ForEach(speakers.filter { $0.id != segment.speakerID }) { other in
+                                    Button(other.displayName) { onAssignSpeaker(other.id) }
+                                }
+                            }
+                        }
+                        Button("새 화자로 지정…") {
+                            newSpeakerDraft = ""
+                            isNamingSpeaker = true
+                        }
                     }
                     .onTapGesture(count: 2) { beginEditing() }
             }
@@ -756,6 +800,19 @@ private struct SegmentRow: View {
                     .fill(Color.accentColor)
                     .frame(width: 3)
             }
+        }
+        // The participant diarization never separated out has no entry to pick from, so one is
+        // named here and the line handed to them in the same step.
+        .alert("새 화자로 지정", isPresented: $isNamingSpeaker) {
+            TextField("이름", text: $newSpeakerDraft)
+            Button("지정") {
+                let name = newSpeakerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                onAssignNewSpeaker(name)
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("이 발언을 새 화자에게 배정합니다.")
         }
     }
 

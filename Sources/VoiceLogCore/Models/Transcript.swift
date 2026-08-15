@@ -74,6 +74,24 @@ public struct Speaker: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// How a transcript is laid out for reading.
+public enum TranscriptGrouping {
+
+    /// Whether the segment at `index` should be labelled with its speaker's name.
+    ///
+    /// True only where the speaker changes. One person talking for two minutes arrives as a
+    /// dozen segments, and stamping the name on every one turns the page into a column of the
+    /// same word — a name carries information exactly where it changes.
+    ///
+    /// An out-of-range index answers `false` rather than trapping: the transcript can be
+    /// replaced under a view that is midway through drawing it.
+    public static func showsSpeaker(at index: Int, in segments: [TranscriptSegment]) -> Bool {
+        guard segments.indices.contains(index) else { return false }
+        guard index > 0 else { return true }
+        return segments[index].speakerID != segments[index - 1].speakerID
+    }
+}
+
 /// A speaker-labelled span produced by the diarizer, before it is matched to any text.
 public struct DiarizedSpan: Codable, Hashable, Sendable {
     public var speakerID: String

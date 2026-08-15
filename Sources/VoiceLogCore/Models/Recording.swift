@@ -126,6 +126,61 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     ///
     /// A blank replacement is ignored. Deleting a segment is a different operation with
     /// different consequences, and it should not be reachable by accidentally clearing a field.
+    /// A copy with one segment attributed to a different speaker.
+    ///
+    /// Diarization decides who spoke from the sound alone, and where it decides wrong there is
+    /// no arguing with it — a stretch given to the wrong person can only be given back by hand.
+    /// Speakers left with nothing to say are dropped, since a legend listing someone who now
+    /// says nothing claims a participant the transcript does not have.
+    public func assigningSpeaker(withID speakerID: String, toSegmentWithID segmentID: UUID)
+        -> Recording
+    {
+        guard speakers.contains(where: { $0.id == speakerID }),
+            segments.contains(where: { $0.id == segmentID })
+        else { return self }
+
+        var copy = self
+        copy.segments = segments.map { segment in
+            guard segment.id == segmentID else { return segment }
+            var moved = segment
+            moved.speakerID = speakerID
+            return moved
+        }
+        return copy.droppingSilentSpeakers()
+    }
+
+    /// A copy with one segment attributed to a newly created speaker.
+    ///
+    /// The participant the diarizer never separated out has no entry to be moved to, so naming
+    /// them and moving the line are one action — two would leave a speaker that, for a moment,
+    /// belongs to nobody.
+    public func assigningNewSpeaker(named name: String, toSegmentWithID segmentID: UUID)
+        -> Recording
+    {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let segment = segments.first(where: { $0.id == segmentID })
+        else { return self }
+
+        // Identifiers from the diarizer look like `room-1` and `system-2`; this prefix keeps a
+        // hand-made speaker from ever colliding with one invented by a later re-run.
+        let speaker = Speaker(
+            id: "manual-\(UUID().uuidString)",
+            displayName: trimmed,
+            track: segment.track,
+            colorIndex: (speakers.map(\.colorIndex).max() ?? -1) + 1)
+
+        var copy = self
+        copy.speakers.append(speaker)
+        return copy.assigningSpeaker(withID: speaker.id, toSegmentWithID: segmentID)
+    }
+
+    private func droppingSilentSpeakers() -> Recording {
+        let spoken = Set(segments.map(\.speakerID))
+        var copy = self
+        copy.speakers = speakers.filter { spoken.contains($0.id) }
+        return copy
+    }
+
     /// A copy with one speaker folded into another.
     ///
     /// Diarization splits one person in two more readily than it merges two into one, and it
