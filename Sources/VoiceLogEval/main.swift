@@ -15,6 +15,13 @@ func usage() -> Never {
         """
         usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
                              [--engine apple|whisperLargeV3|parakeetV3]
+               voicelog-eval --url <링크> [locale] [나머지 플래그 동일]
+
+          --url         파일 대신 yt-dlp 로 링크에서 받아 그대로 처리한다. 앱의
+                        「링크에서 가져오기」와 같은 코드 경로라, 클릭 없이
+                        확인할 수 있는 유일한 방법이다. yt-dlp 가 있어야 한다
+                        (brew install yt-dlp). --url 을 쓰면 파일 인자가 없으므로
+                        locale 이 첫 번째 위치 인자가 된다.
 
           (default)     compare every transcription engine on the same audio
           --in-person   run the file through MeetingProcessor as a shared-room
@@ -58,7 +65,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 /// `whisperLargeV3` as the locale and failed with "whisperlargev3 언어를 지원하지 않습니다".
 /// The locale is documented as optional, so following the usage text was enough to hit it.
 let valueTakingFlags: Set<String> = [
-    "--engine", "--vocabulary", "--speakers", "--min-speakers", "--max-speakers",
+    "--url", "--engine", "--vocabulary", "--speakers", "--min-speakers", "--max-speakers",
     "--diar-threshold", "--min-seg", "--fa", "--fb",
 ]
 
@@ -78,9 +85,29 @@ let positional: [String] = {
     }
     return result
 }()
-guard let path = positional.first else { usage() }
 
-let localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
+/// A link to fetch with yt-dlp instead of an audio file already on disk.
+///
+/// The download path only existed behind the app's UI, so verifying it meant clicking. It is
+/// the same `YouTubeImporter` call the app makes, so what this exercises is the real thing.
+let link: String? = {
+    guard let index = arguments.firstIndex(of: "--url"), index + 1 < arguments.count else {
+        return nil
+    }
+    return arguments[index + 1]
+}()
+
+/// With `--url` there is no file argument, so the locale moves to the front.
+let path: String?
+let localeIdentifier: String
+if link != nil {
+    path = nil
+    localeIdentifier = positional.first ?? "ko-KR"
+} else {
+    guard let first = positional.first else { usage() }
+    path = first
+    localeIdentifier = positional.count > 1 ? positional[1] : "ko-KR"
+}
 let skipsDiarization = arguments.contains("--no-diarization")
 let inPersonMode = arguments.contains("--in-person")
 
@@ -145,10 +172,64 @@ let selectedEngine: TranscriptionEngine? = {
     return engine
 }()
 
-let inputURL = URL(fileURLWithPath: path)
-guard FileManager.default.fileExists(atPath: inputURL.path) else {
-    print("✗ 파일을 찾을 수 없습니다: \(inputURL.path)")
-    exit(1)
+/// Last percentage printed, behind a lock.
+///
+/// The progress callback is `@Sendable` and arrives off the main actor, so it cannot touch a
+/// top-level `var`. Printing only on change keeps a per-chunk stream down to a readable ladder.
+final class ProgressGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = -1
+
+    func shouldPrint(_ percent: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard percent != last else { return false }
+        last = percent
+        return true
+    }
+}
+
+/// Fetches `link` with yt-dlp and returns what it wrote.
+func downloadedTrack(from link: String) async -> URL {
+    guard YouTubeImporter.isSupportedURL(link) else {
+        print("✗ 가져올 수 없는 주소입니다: \(link)")
+        exit(1)
+    }
+    guard let tool = YouTubeImporter.locateTool() else {
+        print(
+            """
+            ✗ yt-dlp 를 찾지 못했습니다. 다음 위치를 봅니다:
+              \(YouTubeImporter.searchPaths.joined(separator: "\n  "))
+              설치: brew install yt-dlp
+            """)
+        exit(1)
+    }
+
+    print("\n▸ 링크에서 가져오기 (\(tool.path))")
+    let gate = ProgressGate()
+    let start = Date()
+    do {
+        let file = try await YouTubeImporter.download(link, tool: tool) { fraction in
+            let percent = Int(fraction * 100)
+            if gate.shouldPrint(percent) { print("  \(percent)%") }
+        }
+        print("  \(file.lastPathComponent) · \(elapsed(since: start))")
+        return file
+    } catch {
+        print("  ✗ 실패: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
+let inputURL: URL
+if let link {
+    inputURL = await downloadedTrack(from: link)
+} else {
+    inputURL = URL(fileURLWithPath: path!)
+    guard FileManager.default.fileExists(atPath: inputURL.path) else {
+        print("✗ 파일을 찾을 수 없습니다: \(inputURL.path)")
+        exit(1)
+    }
 }
 let locale = Locale(identifier: localeIdentifier)
 
