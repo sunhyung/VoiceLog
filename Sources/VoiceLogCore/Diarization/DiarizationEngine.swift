@@ -12,6 +12,36 @@ import OSLog
 /// Model bundles (~100 MB) download from Hugging Face on first use and are cached by
 /// FluidAudio under Application Support.
 ///
+/// ## Upgrading FluidAudio past 0.15.5
+///
+/// Every figure in this file was measured against 0.15.5, and an open upstream PR
+/// (FluidInference/FluidAudio#802, fixing #801) invalidates most of them. It is unmerged as of
+/// 2026-08-15, so nothing here is wrong yet — but it lands without a compile error, so it has
+/// to be checked for rather than waited for. The findings below come from building this app
+/// against that branch and re-running the 63.7-minute meeting.
+///
+/// 1. **`clusteringThreshold` changes meaning.** It becomes a Euclidean distance applied
+///    directly as the dendrogram cut — as pyannote does, and as the field was always
+///    documented — so larger merges *more* and yields *fewer* speakers, the reverse of today.
+///    Old values map by `sqrt(2 - 2·old)`; on that branch 0.894 reproduced today's 0.6
+///    exactly, which is how the mapping was confirmed here. **Every threshold number in this
+///    file becomes wrong**, along with the curve in `voicelog-eval`'s usage text and the note
+///    on `MeetingProcessor.init`.
+/// 2. **The collapse to one speaker goes away.** Stock config returned 6 speakers against a
+///    true 7, where 0.15.5 returns 1. If that holds on other recordings it also settles
+///    whether this app should ship a non-default threshold: it should not.
+/// 3. **`minSpeakers` starts working and `maxSpeakers` becomes a real ceiling.** 8 returned 8,
+///    and 3 returned 3 rather than pegging. The parameter notes below say the opposite and
+///    will need rewriting.
+/// 4. **``SpeakerSeparationNote/collapsedToOneSpeaker`` gets rare.** The detection stays
+///    correct — one speaker on a long unconstrained run is still worth questioning — but the
+///    failure that motivated it largely disappears, so do not read its silence as a bug.
+///
+/// One thing survived the fix, reported upstream and unanswered: asking for a count the
+/// clusterer already believes it has is silently ignored, because the constraint compares
+/// against `VBxOutput.activeClusterCount` while the count this app displays comes from the
+/// centroids left after assignment. The two can differ — 5 against a displayed 3.
+///
 /// - Important: This is a class rather than an actor because `OfflineDiarizerManager` is a
 ///   non-`Sendable` class whose methods are nonisolated; owning it inside an actor would mean
 ///   handing actor-isolated state to nonisolated code on every call. It guards its own Core ML
