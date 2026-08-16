@@ -31,6 +31,10 @@ func usage() -> Never {
                         them all, and --in-person uses the app's default.
                         Worth narrowing when the question is about one engine:
                         the others cost minutes and a model download each.
+          --attribution 전사문 대신 화자 배정 리포트를 낸다. 문장을 자르고 지나간
+                        화자 전환을 세고 그 자리를 보여준다. 설정을 바꿔 가며
+                        비교할 때, 그리고 라이브러리를 올린 뒤 실제로 좋아졌는지
+                        확인할 때 쓴다.
           --vocabulary  comma-separated names and jargon to bias recognition
                         toward, e.g. --vocabulary "온보딩,서준혁". Run the same
                         audio with and without it to see what it changes.
@@ -110,6 +114,12 @@ if link != nil {
 }
 let skipsDiarization = arguments.contains("--no-diarization")
 let inPersonMode = arguments.contains("--in-person")
+/// Print the attribution report instead of the transcript.
+///
+/// The measurement it exists for: on a real 63.7-minute meeting the count of sentence-cutting
+/// transitions sits near 30 and does not move for any setting tried. Re-run this after a
+/// FluidAudio upgrade to find out whether that finally changed.
+let reportsAttribution = arguments.contains("--attribution")
 
 /// Terms from `--vocabulary`, comma-separated. Empty when the flag is absent.
 ///
@@ -392,12 +402,31 @@ for engine in enginesToRun {
             words: words, with: spans, track: .system, fallbackSpeakerID: "system-1")
         let combined = TranscriptAssembly.combine([segments], localUserName: "나")
 
-        print("")
-        for segment in combined.segments {
-            let name =
-                combined.speakers.first { $0.id == segment.speakerID }?.displayName
-                ?? segment.speakerID
-            print("  [\(timecode(segment.range.start))] \(name): \(segment.text)")
+        if reportsAttribution {
+            // The transcript itself is suppressed here: an hour of meeting is hundreds of
+            // lines, and the point of this mode is the handful of places worth reading.
+            let report = TranscriptAttribution.report(segments: combined.segments, spans: spans)
+            print("")
+            print(
+                "  턴 \(report.turns)개 · 전환 \(report.transitions)개 · 중앙 턴 길이 "
+                    + "\(String(format: "%.0f", report.medianTurnDuration))초")
+            print("  화자분리 구간 \(report.spans)개 (2초 이하 \(report.shortSpans)개)")
+            print(
+                "  문장을 자른 전환: \(report.suspects.count)개 "
+                    + "(\(String(format: "%.0f", report.suspectRate * 100))%)")
+            print("")
+            for suspect in report.suspects {
+                print("  [\(timecode(suspect.at))] \(suspect.from)→\(suspect.to)")
+                print("      …\(suspect.before) ⟂ \(suspect.after)…")
+            }
+        } else {
+            print("")
+            for segment in combined.segments {
+                let name =
+                    combined.speakers.first { $0.id == segment.speakerID }?.displayName
+                    ?? segment.speakerID
+                print("  [\(timecode(segment.range.start))] \(name): \(segment.text)")
+            }
         }
     } catch {
         print("  ✗ 실패: \(error.localizedDescription)")
