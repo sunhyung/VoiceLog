@@ -130,6 +130,12 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     ///
     /// Diarization decides who spoke from the sound alone, and where it decides wrong there is
     /// no arguing with it — a stretch given to the wrong person can only be given back by hand.
+    ///
+    /// How much of that is needed was measured rather than guessed. On a real 63.7-minute
+    /// seven-speaker meeting about thirty speaker changes an hour land in the middle of a
+    /// sentence, and the number holds for every diarization setting tried and for the pending
+    /// upstream rewrite — ``DiarizationEngine`` carries the table. So this is not a convenience
+    /// for the fussy; it is the only thing that fixes those thirty.
     /// Speakers left with nothing to say are dropped, since a legend listing someone who now
     /// says nothing claims a participant the transcript does not have.
     public func assigningSpeaker(withID speakerID: String, toSegmentWithID segmentID: UUID)

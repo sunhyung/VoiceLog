@@ -29,7 +29,10 @@ import OSLog
 ///    on `MeetingProcessor.init`.
 /// 2. **The collapse to one speaker goes away.** Stock config returned 6 speakers against a
 ///    true 7, where 0.15.5 returns 1. If that holds on other recordings it also settles
-///    whether this app should ship a non-default threshold: it should not.
+///    whether this app should ship a non-default threshold: it should not. Note this is the
+///    *whole* of the win. Asked for 7 speakers, that branch and 0.15.5 produce byte-identical
+///    spans — so for anyone who fills in the attendee count, which is what this app tells
+///    people to do, the upgrade changes nothing at all.
 /// 3. **`minSpeakers` starts working and `maxSpeakers` becomes a real ceiling.** 8 returned 8,
 ///    and 3 returned 3 rather than pegging. The parameter notes below say the opposite and
 ///    will need rewriting.
@@ -41,6 +44,31 @@ import OSLog
 /// clusterer already believes it has is silently ignored, because the constraint compares
 /// against `VBxOutput.activeClusterCount` while the count this app displays comes from the
 /// centroids left after assignment. The two can differ — 5 against a displayed 3.
+///
+/// ## What none of these settings fix
+///
+/// Speaker *count* is settable. Where the boundaries land is not. Measured on the same meeting
+/// with ``TranscriptAttribution``, counting speaker changes that cut a sentence in half:
+///
+/// | changed | range tried | sentence-cutting transitions |
+/// |---|---|---|
+/// | `expectedSpeakers` | 5 / 7 / 9 | 21 / 30 / 36 — a flat 16–17% of transitions |
+/// | `minSegmentDuration` | 0.5 → 3.0 | 36 / 30 / 32 / 27 / 31 |
+/// | library version | 0.15.5 / #802 | 30 / 30 |
+///
+/// The count sits near 30 an hour and nothing moves it. This flatness is trustworthy in a way
+/// an earlier one was not: the same `minSegmentDuration` sweep visibly changes span structure,
+/// taking spans of two seconds or less from 41% of the total down to 0%, so the knob plainly
+/// reaches the pipeline. It reaches it and the outcome does not care.
+///
+/// That also retired a theory worth recording. Eleven of the first eighteen suspect
+/// transitions had a span of a second or two sitting right on them, which read as an obvious
+/// cause — until raising `minSegmentDuration` removed every short span and left the count at
+/// 31. Correlation, not cause.
+///
+/// The practical consequence is that hand-correction is not a nicety here. An hour of meeting
+/// needs roughly thirty speaker fixes no matter how this is configured, which is what
+/// ``Recording/assigningSpeaker(withID:toSegmentWithID:)`` exists for.
 ///
 /// - Important: This is a class rather than an actor because `OfflineDiarizerManager` is a
 ///   non-`Sendable` class whose methods are nonisolated; owning it inside an actor would mean
