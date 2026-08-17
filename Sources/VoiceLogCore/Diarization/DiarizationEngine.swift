@@ -70,6 +70,31 @@ import OSLog
 /// needs roughly thirty speaker fixes no matter how this is configured, which is what
 /// ``Recording/assigningSpeaker(withID:toSegmentWithID:)`` exists for.
 ///
+/// ## The speakers themselves are not trustworthy either
+///
+/// Asked for seven on that meeting it returns seven, but they are not seven people. Reading the
+/// per-chunk embeddings behind `DiarizationResult.speakerDatabase`, two clusters overlap:
+///
+/// | pair | distance between | spread within each |
+/// |---|---|---|
+/// | the two largest speakers | 0.723 | 0.735 and 0.628 |
+/// | every other pair | 1.20 and up | — |
+///
+/// Two clouds sitting closer to each other than their own members sit to one another are one
+/// voice split in half, and this pair is exactly the two speakers holding the most audio — 42%
+/// of all chunks between them. Diarization finds six voices in that room and, told to produce
+/// seven, divides the loudest. The upstream rewrite agrees: its auto mode also returns six.
+///
+/// So the attendee count does not recover a quiet participant. It splits a talkative one and
+/// reports the number that was asked for, which looks like success. Worth remembering before
+/// trusting the speaker list for anything beyond labelling this one transcript — ``Speaker``
+/// records why voiceprints across meetings are not built on it.
+///
+/// One smaller thing found the same way: the mean embeddings in `speakerDatabase` are *not*
+/// re-normalized. Per-chunk embeddings are exactly unit length, but averaging them leaves norms
+/// of 0.641 to 0.895, so Euclidean distances between speakers come out unevenly scaled.
+/// Anything comparing them has to normalize first.
+///
 /// - Important: This is a class rather than an actor because `OfflineDiarizerManager` is a
 ///   non-`Sendable` class whose methods are nonisolated; owning it inside an actor would mean
 ///   handing actor-isolated state to nonisolated code on every call. It guards its own Core ML

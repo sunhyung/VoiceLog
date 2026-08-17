@@ -51,6 +51,30 @@ public struct TranscriptSegment: Identifiable, Codable, Hashable, Sendable {
 }
 
 /// One speaker's identity within a recording.
+///
+/// Within a recording, and no further. There is no voiceprint here, so a team that meets every
+/// week is seven anonymous 참석자 again each time and the names have to be typed again. That is
+/// a real cost, and it was investigated rather than assumed away — the answer was to wait.
+///
+/// The machinery exists and fits. FluidAudio's offline pipeline already returns a mean
+/// embedding per speaker in `DiarizationResult.speakerDatabase`, which this app currently
+/// throws away; `SpeakerManager` matches an embedding against enrolled ones, and its own
+/// `Speaker` is `Codable` with a name and an update count, built for exactly this. Measured on
+/// the real meeting: all 256 dimensions line up, all seven enrol, each matches itself at
+/// distance 0.000.
+///
+/// What is missing is not plumbing but truth. On that same meeting two of the seven — the two
+/// who talk most — are one person the clusterer cut in half. The distance between their two
+/// embedding clouds is 0.723 while the spread *inside* each is 0.735 and 0.628, so they overlap;
+/// every other pair sits at 1.20 or more. Diarization distinguishes six voices there and was
+/// told to produce seven. Enrolling from that would not remember a speaker, it would make a
+/// wrong identity permanent — and a wrong name reads as authoritative in a way an anonymous one
+/// never does. ``DiarizationEngine`` carries the numbers.
+///
+/// So the order has to be the other way round: let the user fix the speakers first, with
+/// ``Recording/mergingSpeaker(withID:into:)`` and
+/// ``Recording/assigningSpeaker(withID:toSegmentWithID:)``, and enrol from the corrected
+/// result. Adding an embedding field before that would only give the mistake somewhere to live.
 public struct Speaker: Identifiable, Codable, Hashable, Sendable {
     /// Stable identifier. `Speaker.localUserID` for the microphone owner,
     /// `"system-<n>"` for each voice the diarizer separates out of the system track.
