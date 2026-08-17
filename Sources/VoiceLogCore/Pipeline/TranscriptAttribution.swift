@@ -23,6 +23,8 @@ public enum TranscriptAttribution {
         public var speakerID: String
         public var range: TimeRange
         public var text: String
+        /// The segment this turn opens with, so a caller can scroll to it.
+        public var firstSegmentID: UUID
     }
 
     /// A speaker change that looks like it cut a sentence in half.
@@ -34,6 +36,12 @@ public enum TranscriptAttribution {
         /// The tail of the previous turn and the head of the next, for reading in context.
         public var before: String
         public var after: String
+        /// The first segment of the turn that begins after the cut.
+        ///
+        /// Carried because a timestamp is not enough to act on. The transcript scrolls by
+        /// segment identity, and the line worth looking at is the one that opens with the
+        /// stolen words — not the one that trails off before them.
+        public var segmentID: UUID
     }
 
     public struct Report: Sendable {
@@ -62,7 +70,9 @@ public enum TranscriptAttribution {
                 result[result.count - 1] = last
             } else {
                 result.append(
-                    Turn(speakerID: segment.speakerID, range: segment.range, text: segment.text))
+                    Turn(
+                        speakerID: segment.speakerID, range: segment.range, text: segment.text,
+                        firstSegmentID: segment.id))
             }
         }
         return result
@@ -128,7 +138,8 @@ public enum TranscriptAttribution {
                         at: previous.range.end,
                         from: previous.speakerID, to: next.speakerID,
                         before: String(previous.text.suffix(30)),
-                        after: String(next.text.prefix(30))))
+                        after: String(next.text.prefix(30)),
+                        segmentID: next.firstSegmentID))
             }
         }
 

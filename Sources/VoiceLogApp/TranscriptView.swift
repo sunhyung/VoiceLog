@@ -26,6 +26,10 @@ struct TranscriptView: View {
     @State private var webhookConfirmation: String?
     @State private var isConfirmingReprocess = false
     @State private var isReplacing = false
+    /// Which suspect transition the "다음으로 이동" button last landed on, so it cycles.
+    @State private var focusedSuspect: Int?
+    /// Set to ask the transcript to scroll somewhere the playhead did not choose.
+    @State private var scrollTarget: UUID?
     @State private var findDraft = ""
     @State private var replaceDraft = ""
     @FocusState private var isFindFocused: Bool
@@ -44,6 +48,14 @@ struct TranscriptView: View {
                 }
                 if isReplacing {
                     replaceBar
+                    Divider()
+                }
+                // Below the warnings and above the words: it is not an error, it is a way
+                // through the transcript, and it belongs where someone is about to start
+                // reading. Absent entirely when there is nothing to walk.
+                let suspects = suspectTransitions
+                if !suspects.isEmpty {
+                    suspectBar(suspects)
                     Divider()
                 }
                 transcript
@@ -179,6 +191,50 @@ struct TranscriptView: View {
     }
 
     // MARK: - Header
+
+    /// Speaker changes that cut a sentence in half, in transcript order.
+    ///
+    /// Computed rather than stored, so it follows every correction: fix one and it leaves the
+    /// list. Cheap enough to do on the fly — it walks the segments once and looks at the tail
+    /// of each turn.
+    private var suspectTransitions: [TranscriptAttribution.Suspect] {
+        TranscriptAttribution.report(segments: recording.segments).suspects
+    }
+
+    /// Offers to walk the places where diarization most likely handed words to the wrong person.
+    ///
+    /// Measured, an hour of meeting holds about thirty of these and no diarization setting
+    /// reduces them — ``DiarizationEngine`` carries that table. Thirty is a workable number by
+    /// hand and an unfindable one by eye, which is the whole reason this is here: the detector
+    /// already existed for measurement, and the person reading the transcript is the one who
+    /// needs it.
+    @ViewBuilder
+    private func suspectBar(_ suspects: [TranscriptAttribution.Suspect]) -> some View {
+        HStack(spacing: 10) {
+            Label(
+                "화자 전환 \(suspects.count)곳이 문장 중간에서 끊깁니다",
+                systemImage: "scissors"
+            )
+            .font(.caption)
+            .foregroundStyle(Color.secondary)
+
+            Spacer()
+
+            if let index = focusedSuspect {
+                Text("\(index + 1)/\(suspects.count)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Color.secondary)
+            }
+            Button("다음으로 이동") {
+                let next = focusedSuspect.map { ($0 + 1) % suspects.count } ?? 0
+                focusedSuspect = next
+                scrollTarget = suspects[next].segmentID
+            }
+            .font(.caption)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
 
     /// Warns that re-running Whisper on the same audio may not reproduce the same transcript.
     ///
@@ -531,6 +587,16 @@ struct TranscriptView: View {
                     withAnimation(.easeInOut(duration: 0.25)) {
                         proxy.scrollTo(id, anchor: .center)
                     }
+                }
+                // Jumping to a suspect transition. Separate from the playhead so the two do not
+                // overwrite each other, and cleared afterwards so asking for the same line
+                // twice in a row still moves.
+                .onChange(of: scrollTarget) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                    scrollTarget = nil
                 }
             }
         }

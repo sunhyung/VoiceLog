@@ -107,6 +107,31 @@ struct TranscriptAttributionTests {
         #expect(report.shortSpans == 1)
     }
 
+    /// The suspect has to point at the line that opens with the stolen words, not the one that
+    /// trails off before them — that is the line someone reassigns. A timestamp cannot say
+    /// which, because both turns touch the same instant.
+    @Test("a suspect points at the segment that starts the next turn")
+    func suspectPointsAtTheNextTurn() {
+        let trailing = TranscriptSegment(
+            track: .system, speakerID: "system-1",
+            range: TimeRange(start: 0, end: 5), text: "네 그러면 제가", isFinal: true)
+        let stolen = TranscriptSegment(
+            track: .system, speakerID: "system-2",
+            range: TimeRange(start: 5, end: 11), text: "계속 코드리뷰를 했습니다", isFinal: true)
+        // A second segment in the same turn, to prove the suspect points at the turn's first
+        // one rather than whichever happens to come last.
+        let continued = TranscriptSegment(
+            track: .system, speakerID: "system-2",
+            range: TimeRange(start: 11, end: 14), text: "네 개였어요", isFinal: true)
+
+        let report = TranscriptAttribution.report(segments: [trailing, stolen, continued])
+
+        #expect(report.suspects.count == 1)
+        #expect(report.suspects[0].segmentID == stolen.id)
+        #expect(report.suspects[0].segmentID != trailing.id)
+        #expect(report.suspects[0].segmentID != continued.id)
+    }
+
     /// A transcript nobody spoke into, and one with a single speaker, both have no transitions
     /// to judge. Dividing by that would report a rate of nothing.
     @Test("a transcript with no speaker change reports no rate")
