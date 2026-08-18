@@ -157,7 +157,7 @@ struct TranscriptView: View {
                 \(model.expectedSpeakers > 0 ? "참석자 \(model.expectedSpeakers)명" : "참석자 자동"))으로 \
                 전사와 화자 분리를 다시 실행합니다.
 
-                지금 전사문과 화자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
+                지금 전사문과 참석자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
                 녹음 파일과 AI 노트·번역은 그대로 남습니다.\
                 \(model.transcriptionEngine == .whisperLargeV3 ? Self.reprocessVarianceNote : "")
                 """)
@@ -212,7 +212,7 @@ struct TranscriptView: View {
     private func suspectBar(_ suspects: [TranscriptAttribution.Suspect]) -> some View {
         HStack(spacing: 10) {
             Label(
-                "화자 전환 \(suspects.count)곳이 문장 중간에서 끊깁니다",
+                "참석자가 바뀐 \(suspects.count)곳이 문장 중간에서 끊깁니다",
                 systemImage: "scissors"
             )
             .font(.caption)
@@ -339,6 +339,7 @@ struct TranscriptView: View {
                     Image(systemName: "backward.end.fill")
                 }
                 .help("이전 발언")
+                .accessibilityLabel("이전 발언")
 
                 Button {
                     player.toggle()
@@ -348,6 +349,7 @@ struct TranscriptView: View {
                 }
                 .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
                 .help(player.isPlaying ? "일시정지 (스페이스)" : "재생 (스페이스)")
+                .accessibilityLabel(player.isPlaying ? "일시정지" : "재생")
 
                 Button {
                     skip(forward: true)
@@ -355,6 +357,7 @@ struct TranscriptView: View {
                     Image(systemName: "forward.end.fill")
                 }
                 .help("다음 발언")
+                .accessibilityLabel("다음 발언")
 
                 Text(timecode(player.currentTime))
                     .font(.caption.monospacedDigit())
@@ -399,6 +402,7 @@ struct TranscriptView: View {
 
             Image(systemName: "arrow.right")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
 
             TextField("바꿀 낱말 (비우면 삭제)", text: $replaceDraft)
                 .textFieldStyle(.roundedBorder)
@@ -419,6 +423,7 @@ struct TranscriptView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("찾아 바꾸기 닫기")
             .keyboardShortcut(.escape, modifiers: [])
             .help("닫기")
         }
@@ -495,7 +500,7 @@ struct TranscriptView: View {
                     // this really?" rather than a separate merge mode to enter and leave.
                     .contextMenu {
                         if recording.speakers.count > 1 {
-                            Menu("다음 화자와 합치기") {
+                            Menu("다음 참석자와 합치기") {
                                 ForEach(recording.speakers.filter { $0.id != speaker.id }) {
                                     other in
                                     Button(other.displayName) {
@@ -511,7 +516,7 @@ struct TranscriptView: View {
                 }
             }
             Text(
-                "화자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름을 오른쪽 클릭해 합치세요."
+                "참석자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름을 오른쪽 클릭해 합치세요."
             )
             .font(.caption2)
             .foregroundStyle(.tertiary)
@@ -891,13 +896,13 @@ private struct SegmentRow: View {
                     .contextMenu {
                         Button("텍스트 수정") { beginEditing() }
                         if speakers.count > 1 {
-                            Menu("화자 지정") {
+                            Menu("참석자 지정") {
                                 ForEach(speakers.filter { $0.id != segment.speakerID }) { other in
                                     Button(other.displayName) { onAssignSpeaker(other.id) }
                                 }
                             }
                         }
-                        Button("새 화자로 지정…") {
+                        Button("새 참석자로 지정…") {
                             newSpeakerDraft = ""
                             isNamingSpeaker = true
                         }
@@ -922,7 +927,7 @@ private struct SegmentRow: View {
         }
         // The participant diarization never separated out has no entry to pick from, so one is
         // named here and the line handed to them in the same step.
-        .alert("새 화자로 지정", isPresented: $isNamingSpeaker) {
+        .alert("새 참석자로 지정", isPresented: $isNamingSpeaker) {
             TextField("이름", text: $newSpeakerDraft)
             Button("지정") {
                 let name = newSpeakerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -931,7 +936,7 @@ private struct SegmentRow: View {
             }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("이 발언을 새 화자에게 배정합니다.")
+            Text("이 발언을 새 참석자에게 배정합니다.")
         }
     }
 

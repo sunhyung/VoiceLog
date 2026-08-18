@@ -63,6 +63,7 @@ struct IntelligencePanel: View {
             }
             .buttonStyle(.plain)
             .help("AI 설정")
+            .accessibilityLabel("AI 설정")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -183,6 +184,7 @@ struct IntelligencePanel: View {
         return HStack(spacing: 6) {
             Image(systemName: "character.bubble")
                 .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Text(translation.displayName)
                 .font(.callout)
             if coverage < 1 {
@@ -201,6 +203,7 @@ struct IntelligencePanel: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("번역 삭제")
             .font(.caption)
         }
         .padding(.horizontal, 10)
@@ -260,6 +263,7 @@ struct IntelligencePanel: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel("노트 작업")
             }
             Text(note.text)
                 .font(.callout)
@@ -289,6 +293,7 @@ struct IntelligencePanel: View {
                     .font(.title3)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("질문 보내기")
             .disabled(
                 intelligence.isRunning
                     || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

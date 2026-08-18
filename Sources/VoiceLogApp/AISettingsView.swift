@@ -152,6 +152,7 @@ struct AISettingsView: View {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("프롬프트 삭제")
                         }
                     }
                 }

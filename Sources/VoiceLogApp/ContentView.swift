@@ -122,7 +122,7 @@ private struct SidebarView: View {
         .listStyle(.sidebar)
         .searchable(
             text: $model.searchQuery, placement: .sidebar,
-            prompt: "제목·화자·전사 내용 검색")
+            prompt: "제목·참석자·전사 내용 검색")
         .overlay {
             if model.filteredRecordings.isEmpty {
                 Text(
@@ -150,7 +150,7 @@ private struct RecordingRow: View {
             HStack(spacing: 6) {
                 Text(durationText)
                 if !recording.speakers.isEmpty {
-                    Text("· 화자 \(recording.speakers.count)명")
+                    Text("· 참석자 \(recording.speakers.count)명")
                 } else if recording.segments.isEmpty {
                     Text("· 전사 없음")
                 }
@@ -219,6 +219,7 @@ private struct VocabularySheet: View {
                             }
                             .buttonStyle(.borderless)
                             .help("삭제")
+                            .accessibilityLabel("용어 삭제")
                         }
                     }
                 }
@@ -491,6 +492,7 @@ private struct RecorderPanel: View {
             HStack(spacing: 6) {
                 Image(systemName: model.isWatchingFolder ? "folder.fill.badge.gearshape" : "folder.badge.gearshape")
                     .foregroundStyle(model.isWatchingFolder ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
                 if let folder = model.watchFolderURL {
                     Text(folder.lastPathComponent)
                         .lineLimit(1)
@@ -516,6 +518,7 @@ private struct RecorderPanel: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
+                .accessibilityLabel("감시 폴더 설정")
             }
             .font(.callout)
 
@@ -563,6 +566,7 @@ private struct RecorderPanel: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(model.phase == .recording ? "녹음 중지" : "녹음 시작")
         .disabled(isProcessing)
         .help(model.phase == .recording ? "녹음 중지" : "녹음 시작")
     }
