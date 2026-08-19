@@ -15,12 +15,17 @@ let package = Package(
     dependencies: [
         // Diarization, and the Parakeet engine alongside it.
         //
-        // - Warning: `from:` accepts anything below 1.0.0, so a routine `swift package update`
-        //   can pull the next release — and the next release changes what
-        //   `clustering.threshold` *means*, silently, with no compile error to catch it. Read
-        //   the upgrade checklist on ``DiarizationEngine`` before moving past 0.15.5, or pin
-        //   this to `.exact("0.15.5")` until someone has time to.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.15.5"),
+        // - Important: Pinned exactly, which is unusual here and deliberate. The next release
+        //   will carry FluidInference/FluidAudio#802, and that changes what
+        //   `clustering.threshold` *means* — from a cosine similarity to a Euclidean distance,
+        //   reversing its direction — with no compile error to catch it. A routine
+        //   `swift package update` would have picked it up silently and quietly changed how
+        //   every recording is split into speakers.
+        //
+        //   #802 merged on 2026-08-19 and is not in a release yet, so this pin costs nothing
+        //   today. Lift it deliberately, after reading the upgrade checklist on
+        //   ``DiarizationEngine`` and re-running the two measurements it names.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.15.5"),
         // WhisperKit — Whisper large-v3 on Core ML, offered alongside Apple's recognizer
         // because Whisper tends to handle Korean/English code-switching better.
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0"),

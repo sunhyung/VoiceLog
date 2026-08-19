@@ -14,11 +14,15 @@ import OSLog
 ///
 /// ## Upgrading FluidAudio past 0.15.5
 ///
-/// Every figure in this file was measured against 0.15.5, and an open upstream PR
-/// (FluidInference/FluidAudio#802, fixing #801) invalidates most of them. It is unmerged as of
-/// 2026-08-15, so nothing here is wrong yet — but it lands without a compile error, so it has
-/// to be checked for rather than waited for. The findings below come from building this app
-/// against that branch and re-running the 63.7-minute meeting.
+/// Every figure in this file was measured against 0.15.5, and FluidInference/FluidAudio#802
+/// (fixing #801) invalidates most of them. **It merged on 2026-08-19** and is not in a release
+/// yet, which is why `Package.swift` now pins the version exactly — otherwise the next release
+/// would arrive through a routine `swift package update` and change how every recording is
+/// split into speakers, with nothing failing to announce it.
+///
+/// The findings below come from building this app against merged `main` and re-running the
+/// 63.7-minute meeting, so they describe what will actually arrive rather than what a branch
+/// promised.
 ///
 /// 1. **`clusteringThreshold` changes meaning.** It becomes a Euclidean distance applied
 ///    directly as the dendrogram cut — as pyannote does, and as the field was always
@@ -29,10 +33,12 @@ import OSLog
 ///    on `MeetingProcessor.init`.
 /// 2. **The collapse to one speaker goes away.** Stock config returned 6 speakers against a
 ///    true 7, where 0.15.5 returns 1. If that holds on other recordings it also settles
-///    whether this app should ship a non-default threshold: it should not. Note this is the
-///    *whole* of the win. Asked for 7 speakers, that branch and 0.15.5 produce byte-identical
-///    spans — so for anyone who fills in the attendee count, which is what this app tells
-///    people to do, the upgrade changes nothing at all.
+///    whether this app should ship a non-default threshold: it should not.
+///
+///    But that is the whole of the win for anyone who fills in the attendee count, which is
+///    what this app tells people to do. Asked for 7, merged `main` and 0.15.5 produce
+///    byte-identical spans and the same 30 sentence-cutting transitions. The upgrade rescues
+///    the automatic path; it does not improve the guided one.
 /// 3. **`minSpeakers` starts working and `maxSpeakers` becomes a real ceiling.** 8 returned 8,
 ///    and 3 returned 3 rather than pegging. The parameter notes below say the opposite and
 ///    will need rewriting.
@@ -89,6 +95,18 @@ import OSLog
 /// reports the number that was asked for, which looks like success. Worth remembering before
 /// trusting the speaker list for anything beyond labelling this one transcript — ``Speaker``
 /// records why voiceprints across meetings are not built on it.
+///
+/// Merged `main` changes this, and it is the one place the upgrade buys something the attendee
+/// count cannot. Left to decide for itself there, no pair overlaps any more: the closest two
+/// clusters sit 1.064 apart against spreads of 0.694 and 1.046, where 0.15.5 asked for seven
+/// and produced a pair at 0.723 against spreads of 0.735 and 0.628. Six speakers, none of them
+/// a split of another.
+///
+/// That matters beyond this file. ``Speaker`` records that voiceprints across meetings were
+/// shelved because enrolling from these clusters would make a wrong identity permanent — and
+/// this is the condition it named. On the automatic path it now holds. Worth re-reading that
+/// note when the release lands, with one caveat: six is still not seven, so a quiet
+/// participant is being missed rather than mislabelled.
 ///
 /// One smaller thing found the same way: the mean embeddings in `speakerDatabase` are *not*
 /// re-normalized. Per-chunk embeddings are exactly unit length, but averaging them leaves norms
