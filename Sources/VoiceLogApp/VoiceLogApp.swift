@@ -10,6 +10,8 @@ struct VoiceLogApp: App {
     /// Built from the recorder so dictation uses whatever engine and language the app is set
     /// to, rather than keeping a second copy of those settings that can drift out of step.
     @State private var dictation: DictationController
+    /// Sidebar and sheet state, owned here so the menu bar can reach it — see ``AppCommands``.
+    @State private var windowState = WindowState()
 
     init() {
         let model = RecorderViewModel()
@@ -22,7 +24,9 @@ struct VoiceLogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(model: model, intelligence: intelligence, dictation: dictation)
+            ContentView(
+                model: model, intelligence: intelligence, dictation: dictation,
+                windowState: windowState)
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
                     await model.load()
@@ -33,7 +37,7 @@ struct VoiceLogApp: App {
         }
         .windowToolbarStyle(.unified)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            AppCommands(model: model, windowState: windowState)
         }
     }
 }

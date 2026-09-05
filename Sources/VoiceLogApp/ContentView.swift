@@ -7,13 +7,13 @@ struct ContentView: View {
     @Bindable var dictation: DictationController
 
     @State private var isDropTargeted = false
-    /// Owned here rather than left to SwiftUI, so that showing and hiding the sidebar is a plain
-    /// assignment. See `sidebarToggle` for why that distinction is load-bearing.
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// Sidebar and sheet state. Lives in ``WindowState`` rather than here because the menu bar
+    /// has to reach it, and commands sit above every view.
+    @Bindable var windowState: WindowState
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(model: model, dictation: dictation)
+        NavigationSplitView(columnVisibility: $windowState.columnVisibility) {
+            SidebarView(model: model, dictation: dictation, windowState: windowState)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 300)
                 // SwiftUI's own sidebar button crashed the app every time the sidebar was
                 // reopened. Pressing it re-vends the toolbar from inside the window's layout
@@ -69,11 +69,11 @@ struct ContentView: View {
     private var sidebarToggle: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button {
-                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+                windowState.toggleSidebar()
             } label: {
                 Label("사이드바", systemImage: "sidebar.leading")
             }
-            .help(columnVisibility == .detailOnly ? "사이드바 보기" : "사이드바 숨기기")
+            .help(windowState.isSidebarVisible ? "사이드바 숨기기" : "사이드바 보기")
             // Removing the built-in control also removes the shortcut macOS users expect from
             // every split-view app, so it is restored here rather than silently lost.
             .keyboardShortcut("s", modifiers: [.control, .command])
@@ -86,6 +86,7 @@ struct ContentView: View {
 private struct SidebarView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
+    @Bindable var windowState: WindowState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,7 +94,7 @@ private struct SidebarView: View {
             // a panel this tall gets squeezed by the list in a short window until the record
             // button is off-screen — which leaves the app looking as though it cannot record.
             ScrollView(.vertical) {
-                RecorderPanel(model: model, dictation: dictation)
+                RecorderPanel(model: model, dictation: dictation, windowState: windowState)
             }
             .layoutPriority(1)
 
@@ -266,8 +267,9 @@ private struct VocabularySheet: View {
 private struct RecorderPanel: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
+    /// Shared with the menu bar: "링크에서 가져오기…" opens this same sheet.
+    @Bindable var windowState: WindowState
 
-    @State private var isShowingURLPrompt = false
     @State private var urlDraft = ""
     @State private var isEditingVocabulary = false
 
@@ -312,13 +314,8 @@ private struct RecorderPanel: View {
     /// was recorded somewhere else.
     private var importButton: some View {
         Button {
-            let panel = NSOpenPanel()
-            panel.allowsMultipleSelection = true
-            panel.canChooseDirectories = false
-            panel.allowedContentTypes = MediaImporter.supportedContentTypes
-            panel.prompt = "가져오기"
-            guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-            let urls = panel.urls
+            let urls = MediaImportPanel.chooseFiles()
+            guard !urls.isEmpty else { return }
             Task { await model.importFiles(at: urls) }
         } label: {
             Label("오디오·비디오 파일 가져오기", systemImage: "square.and.arrow.down")
@@ -432,7 +429,7 @@ private struct RecorderPanel: View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 urlDraft = ""
-                isShowingURLPrompt = true
+                windowState.isShowingURLPrompt = true
             } label: {
                 Label("링크에서 가져오기", systemImage: "link")
                     .frame(maxWidth: .infinity)
@@ -448,7 +445,7 @@ private struct RecorderPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(isPresented: $isShowingURLPrompt) {
+        .sheet(isPresented: $windowState.isShowingURLPrompt) {
             urlPrompt
         }
     }
@@ -466,7 +463,7 @@ private struct RecorderPanel: View {
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("취소") { isShowingURLPrompt = false }
+                Button("취소") { windowState.isShowingURLPrompt = false }
                 Button("가져오기", action: startURLImport)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!YouTubeImporter.isSupportedURL(urlDraft))
@@ -478,7 +475,7 @@ private struct RecorderPanel: View {
     private func startURLImport() {
         let url = urlDraft
         guard YouTubeImporter.isSupportedURL(url) else { return }
-        isShowingURLPrompt = false
+        windowState.isShowingURLPrompt = false
         Task { await model.importFromURL(url) }
     }
 
