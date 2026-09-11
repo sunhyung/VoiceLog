@@ -91,5 +91,30 @@ struct AppCommands: Commands {
 
             Divider()
         }
+
+        // Reader zoom for the transcript, browser-style. The same steps live in the
+        // transcript toolbar; the menu is what advertises the shortcuts.
+        CommandMenu("보기") {
+            Button("텍스트 크게") {
+                model.transcriptTextSize += 1
+            }
+            .keyboardShortcut("+", modifiers: .command)
+            .disabled(
+                model.transcriptTextSize >= RecorderViewModel.textSizeNames.count - 1)
+
+            Button("텍스트 작게") {
+                model.transcriptTextSize -= 1
+            }
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(model.transcriptTextSize <= 0)
+
+            Divider()
+
+            Button("실제 크기") {
+                model.transcriptTextSize = RecorderViewModel.defaultTextSize
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .disabled(model.transcriptTextSize == RecorderViewModel.defaultTextSize)
+        }
     }
 }

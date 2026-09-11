@@ -76,10 +76,42 @@ struct AISettingsView: View {
                     prompt: Text(intelligence.configuration.provider.defaultBaseURL))
             }
 
+            if intelligence.configuration.provider.usesHeadlessCLI {
+                Section("명령어") {
+                    TextField(
+                        "claude",
+                        text: $intelligence.configuration.cliCommand,
+                        prompt: Text("claude"))
+                    switch intelligence.cliStatus {
+                    case .unchecked:
+                        Text("확인 중…")
+                            .foregroundStyle(.secondary)
+                    case .found(let path):
+                        Label("사용 가능: \(path)", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(Color.green)
+                    case .missing:
+                        Text(
+                            "찾을 수 없습니다. Claude Code를 설치하거나 절대 경로를 입력하세요: "
+                                + "npm install -g @anthropic-ai/claude-code"
+                        )
+                        .textSelection(.enabled)
+                    }
+                    Text(
+                        "인증은 claude 로그인 그대로 사용하므로 API 키가 필요 없습니다. "
+                            + "모델을 비우면 claude 기본 모델로 실행됩니다."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .onAppear { intelligence.refreshCLIStatus() }
+                .onChange(of: intelligence.configuration.cliCommand) { _, _ in
+                    intelligence.refreshCLIStatus()
+                }
+            }
+
             if intelligence.configuration.provider.requiresAPIKey
                 || intelligence.configuration.provider == .custom
-            {
-                Section("API 키") {
+            {                Section("API 키") {
                     HStack {
                         SecureField(
                             intelligence.hasAPIKey ? "저장됨 — 바꾸려면 새 키 입력" : "API 키",

@@ -87,6 +87,24 @@ final class RecorderViewModel {
             UserDefaults.standard.set(meetingMode.rawValue, forKey: Self.meetingModeDefaultsKey)
         }
     }
+    /// Transcript reading size, as steps around the default. Persisted: a reading preference
+    /// belongs to the person, not to any one meeting.
+    ///
+    /// The default is `defaultTextSize` ("보통"); written as a literal here because a stored
+    /// property initializer cannot reference `Self`.
+    var transcriptTextSize: Int = 1 {
+        didSet {
+            transcriptTextSize = min(max(transcriptTextSize, 0), Self.textSizeNames.count - 1)
+            guard transcriptTextSize != oldValue else { return }
+            UserDefaults.standard.set(transcriptTextSize, forKey: Self.textSizeDefaultsKey)
+        }
+    }
+
+    /// Four steps, reader-style: fine enough to matter, coarse enough that every step is
+    /// visibly different. Fonts stay in the view layer (`TranscriptTextSize.font`); the
+    /// model only keeps the index.
+    static let textSizeNames = ["작게", "보통", "크게", "아주 크게"]
+    static let defaultTextSize = 1
 
     // Derived from the mode rather than stored, so the capture settings can never drift into
     // a combination that records the wrong thing.
@@ -167,6 +185,7 @@ final class RecorderViewModel {
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
     private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
+    private static let textSizeDefaultsKey = "VoiceLog.transcriptTextSize"
 
     private let captioner = LiveCaptioner()
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
@@ -212,6 +231,11 @@ final class RecorderViewModel {
         webhookURL = UserDefaults.standard.string(forKey: Self.webhookDefaultsKey) ?? ""
         if UserDefaults.standard.object(forKey: Self.liveCaptionDefaultsKey) != nil {
             showsLiveCaptions = UserDefaults.standard.bool(forKey: Self.liveCaptionDefaultsKey)
+        }
+        if UserDefaults.standard.object(forKey: Self.textSizeDefaultsKey) != nil {
+            transcriptTextSize = min(
+                max(UserDefaults.standard.integer(forKey: Self.textSizeDefaultsKey), 0),
+                Self.textSizeNames.count - 1)
         }
         if let data = UserDefaults.standard.data(forKey: Self.ledgerDefaultsKey),
             let saved = try? JSONDecoder().decode(ImportLedger.self, from: data)

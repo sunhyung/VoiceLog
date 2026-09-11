@@ -61,7 +61,7 @@ public struct LLMClient: Sendable {
     // MARK: - Requests
 
     /// Builds the HTTP request for one exchange. Separated from sending so it can be checked
-    /// without a network.
+    /// without a network. HTTP providers only — the CLI path never builds a request.
     public func makeRequest(
         system: String,
         user: String,
@@ -69,6 +69,7 @@ public struct LLMClient: Sendable {
         apiKey: String?,
         stream: Bool = true
     ) throws -> URLRequest {
+        guard !configuration.provider.usesHeadlessCLI else { throw LLMError.notConfigured }
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasKey = !key.isEmpty
         guard configuration.isUsable(hasAPIKey: hasKey) else {
@@ -96,6 +97,10 @@ public struct LLMClient: Sendable {
             if hasKey { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
             body = Self.openAIBody(
                 system: system, user: user, configuration: configuration, stream: stream)
+        case .commandLine:
+            // Unreachable: `makeRequest` rejects CLI providers up front, and `stream`
+            // routes them to the runner. Present only for exhaustiveness.
+            throw LLMError.notConfigured
         }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -138,8 +143,26 @@ public struct LLMClient: Sendable {
 
     // MARK: - Streaming
 
-    /// Yields the reply in pieces as the server produces it.
+    /// Yields the reply in pieces as the server produces it — or as the subprocess prints
+    /// them, for CLI providers. `complete` funnels through here, so summaries, questions and
+    /// translations all work over the CLI with no further changes.
     public func stream(
+        system: String,
+        user: String,
+        configuration: LLMConfiguration,
+        apiKey: String?
+    ) -> AsyncThrowingStream<String, Error> {
+        if configuration.provider.usesHeadlessCLI {
+            return HeadlessCLIRunner().run(
+                command: configuration.cliCommand,
+                system: system,
+                user: user,
+                model: configuration.model)
+        }
+        return httpStream(system: system, user: user, configuration: configuration, apiKey: apiKey)
+    }
+
+    private func httpStream(
         system: String,
         user: String,
         configuration: LLMConfiguration,
@@ -224,6 +247,7 @@ enum SSEParser {
         switch format {
         case .anthropicMessages: return anthropicText(object)
         case .openAIChatCompletions: return openAIText(object)
+        case .commandLine: return nil
         }
     }
 

@@ -40,7 +40,10 @@ struct LLMConfigurationTests {
     @Test("only Anthropic uses the Messages API shape")
     func wireFormats() {
         #expect(LLMProvider.anthropic.wireFormat == .anthropicMessages)
-        for provider in LLMProvider.allCases where provider != .anthropic {
+        #expect(LLMProvider.claudeCode.wireFormat == .commandLine)
+        for provider in LLMProvider.allCases
+        where provider != .anthropic && !provider.usesHeadlessCLI
+        {
             #expect(provider.wireFormat == .openAIChatCompletions)
         }
     }
@@ -112,6 +115,71 @@ struct LLMConfigurationTests {
         let config = try JSONDecoder().decode(LLMConfiguration.self, from: Data(json.utf8))
 
         #expect(config.model == LLMProvider.ollama.defaultModel)
+    }
+
+    @Test("settings written before the CLI command existed still decode")
+    func lenientDecodingCLICommand() throws {
+        let json = #"{"provider":"claudeCode","model":""}"#
+        let config = try JSONDecoder().decode(LLMConfiguration.self, from: Data(json.utf8))
+
+        #expect(config.provider == .claudeCode)
+        #expect(config.cliCommand == "claude")
+    }
+
+    @Test("the CLI needs no key and no URL, only a command")
+    func cliUsability() {
+        #expect(!LLMProvider.claudeCode.requiresAPIKey)
+        #expect(!LLMProvider.claudeCode.isLocal)
+
+        let config = LLMConfiguration(provider: .claudeCode)
+        #expect(config.endpointURL == nil)
+        #expect(config.isUsable(hasAPIKey: false))
+
+        var blank = config
+        blank.cliCommand = "  "
+        #expect(!blank.isUsable(hasAPIKey: false))
+    }
+}
+
+// MARK: - Headless CLI
+
+@Suite("HeadlessCLIRunner")
+struct HeadlessCLIRunnerTests {
+
+    @Test("arguments print as text with tools off and the prompt on stdin, not argv")
+    func argumentsShape() {
+        let args = HeadlessCLIRunner.arguments(system: "s", user: "long…", model: "opus")
+
+        #expect(args.contains("-p"))
+        #expect(args.contains("--output-format"))
+        #expect(args.contains("text"))
+        // Tools off: the model reads prose, it must not act on it.
+        #expect(args.contains("--tools"))
+        // The transcript itself rides stdin — argv has a ceiling, a pipe does not.
+        #expect(!args.contains("long…"))
+        #expect(args.contains("--system-prompt"))
+        #expect(args.contains("--model"))
+    }
+
+    @Test("a blank model omits the flag so the CLI uses its own default")
+    func blankModelOmitsFlag() {
+        let args = HeadlessCLIRunner.arguments(system: "s", user: "u", model: "  ")
+
+        #expect(!args.contains("--model"))
+    }
+
+    @Test("unresolvable commands resolve to nil without spawning anything")
+    func resolveFailures() {
+        let runner = HeadlessCLIRunner()
+
+        #expect(runner.resolve("") == nil)
+        #expect(runner.resolve("   ") == nil)
+        #expect(runner.resolve("/nonexistent/voice-log-test-binary") == nil)
+    }
+
+    @Test("an absolute executable path is used as-is when it runs")
+    func resolveAbsolutePath() {
+        #expect(HeadlessCLIRunner().resolve("/bin/zsh") == "/bin/zsh")
     }
 }
 

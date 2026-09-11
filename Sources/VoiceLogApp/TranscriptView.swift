@@ -99,6 +99,26 @@ struct TranscriptView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    ForEach(0..<RecorderViewModel.textSizeNames.count, id: \.self) { index in
+                        Button {
+                            model.transcriptTextSize = index
+                        } label: {
+                            if model.transcriptTextSize == index {
+                                Label(
+                                    RecorderViewModel.textSizeNames[index],
+                                    systemImage: "checkmark")
+                            } else {
+                                Text(RecorderViewModel.textSizeNames[index])
+                            }
+                        }
+                    }
+                } label: {
+                    Label("텍스트 크기", systemImage: "textformat.size")
+                }
+                .help("전사문 글자 크기 (⌘+ / ⌘-)")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
                     // Formats first, translations as sub-menus. A translated transcript is the
                     // point of translating at all — subtitles in the viewer's language — so it
                     // belongs in the same menu as the original, not behind a separate flow.
@@ -395,6 +415,17 @@ struct TranscriptView: View {
         .background(.quaternary.opacity(0.25))
     }
 
+    /// Reader-style sizes from the toolbar / View menu: coarse steps, each visibly different,
+    /// all Dynamic-Type native. Applied to sentences, not chrome.
+    private var transcriptBodyFont: Font {
+        switch model.transcriptTextSize {
+        case 0: return .callout
+        case 2: return .title3
+        case 3: return .title2
+        default: return .body
+        }
+    }
+
     private var matchCount: Int {
         model.matchCount(for: findDraft, in: recording)
     }
@@ -514,6 +545,7 @@ struct TranscriptView: View {
                                 speakers: recording.speakers,
                                 isSearchHit: highlighted.contains(segment.id),
                                 isPlaying: active == segment.id,
+                                bodyFont: transcriptBodyFont,
                                 onAssignSpeaker: { speakerID in
                                     Task {
                                         await model.assignSpeaker(
@@ -810,6 +842,9 @@ private struct SegmentRow: View {
     let isSearchHit: Bool
     /// True while the audio for this segment is the audio being heard.
     let isPlaying: Bool
+    /// Reader size from the toolbar / View menu. Applied to the sentence and its editor;
+    /// names and timecodes stay put so the page keeps its structure at every size.
+    let bodyFont: Font
     let onAssignSpeaker: (String) -> Void
     let onAssignNewSpeaker: (String) -> Void
     /// Reported so the view above can stand down keyboard shortcuts while text is being typed.
@@ -847,7 +882,7 @@ private struct SegmentRow: View {
                 // A recogniser is never perfect, so the text is directly correctable. Multi-line
                 // because segments are sentences, not words.
                 TextEditor(text: $draft)
-                    .font(.body)
+                    .font(bodyFont)
                     .focused($isFocused)
                     .frame(minHeight: 60)
                     .scrollContentBackground(.hidden)
@@ -865,7 +900,7 @@ private struct SegmentRow: View {
                 .font(.caption)
             } else {
                 Text(segment.text)
-                    .font(.body)
+                    .font(bodyFont)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, isSearchHit ? 4 : 0)

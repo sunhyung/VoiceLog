@@ -47,9 +47,13 @@ final class IntelligenceViewModel {
 
     /// Warning to show before anything is sent off this machine.
     var privacyWarning: String? {
-        configuration.provider.isLocal
-            ? nil
-            : "전사 내용 전체가 \(configuration.provider.displayName) 서버로 전송됩니다."
+        if configuration.provider.isLocal {
+            return nil
+        }
+        if configuration.provider.usesHeadlessCLI {
+            return "전사 내용 전체가 claude CLI를 통해 Anthropic으로 전송됩니다."
+        }
+        return "전사 내용 전체가 \(configuration.provider.displayName) 서버로 전송됩니다."
     }
 
     // MARK: - Run state
@@ -100,6 +104,27 @@ final class IntelligenceViewModel {
 
     func refreshKeyPresence() {
         hasAPIKey = APIKeyStore.hasKey(for: configuration.provider)
+    }
+
+    /// Where the CLI binary resolved to. Display-only: the run itself re-resolves and its
+    /// failure names the missing command, so a stale value here can never cause a run.
+    enum CLIStatus: Equatable {
+        case unchecked
+        case found(String)
+        case missing
+    }
+
+    private(set) var cliStatus = CLIStatus.unchecked
+
+    /// Locates the CLI off the main thread — resolution spawns a login shell, which is fast
+    /// but not main-thread fast.
+    func refreshCLIStatus() {
+        cliStatus = .unchecked
+        let command = configuration.cliCommand
+        Task {
+            let path = await Task.detached { HeadlessCLIRunner().resolve(command) }.value
+            cliStatus = path.map(CLIStatus.found) ?? .missing
+        }
     }
 
     /// Stores a key for the current provider. A blank value removes the stored one.
