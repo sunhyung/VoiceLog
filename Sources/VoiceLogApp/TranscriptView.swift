@@ -451,35 +451,30 @@ struct TranscriptView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 ForEach(recording.speakers) { speaker in
-                    SpeakerNameField(speaker: speaker) { newName in
-                        Task {
-                            await model.renameSpeaker(
-                                withID: speaker.id, in: recording, to: newName)
-                        }
-                    }
-                    // Offered on the speaker itself, because that is where the problem is
-                    // noticed — reading a line and recognising the voice as someone already
-                    // listed. Every other speaker is a candidate, so the question stays "who is
-                    // this really?" rather than a separate merge mode to enter and leave.
-                    .contextMenu {
-                        if recording.speakers.count > 1 {
-                            Menu("다음 참석자와 합치기") {
-                                ForEach(recording.speakers.filter { $0.id != speaker.id }) {
-                                    other in
-                                    Button(other.displayName) {
-                                        Task {
-                                            await model.mergeSpeaker(
-                                                withID: speaker.id, into: other.id, in: recording)
-                                        }
-                                    }
-                                }
+                    // The merge control lives on the chip itself as a visible menu, not a
+                    // right-click: this chip is mostly a TextField, and on macOS a
+                    // right-click there opens the field editor's cut/copy/paste menu —
+                    // a `.contextMenu` attached here never surfaced, which is why the old
+                    // "right-click to merge" hint pointed at nothing clickable.
+                    SpeakerNameField(
+                        speaker: speaker,
+                        mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                        onCommit: { newName in
+                            Task {
+                                await model.renameSpeaker(
+                                    withID: speaker.id, in: recording, to: newName)
                             }
-                        }
-                    }
+                        },
+                        onMerge: { other in
+                            Task {
+                                await model.mergeSpeaker(
+                                    withID: speaker.id, into: other.id, in: recording)
+                            }
+                        })
                 }
             }
             Text(
-                "참석자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름을 오른쪽 클릭해 합치세요."
+                "참석자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름 옆 … 메뉴에서 합치세요."
             )
             .font(.caption2)
             .foregroundStyle(.tertiary)
@@ -735,7 +730,11 @@ private struct WebhookSettingsSheet: View {
 
 private struct SpeakerNameField: View {
     let speaker: Speaker
+    /// Everyone else in the recording — the merge candidates. Empty when there is nobody
+    /// to merge into, and then no merge control is shown.
+    let mergeTargets: [Speaker]
     let onCommit: (String) -> Void
+    let onMerge: (Speaker) -> Void
 
     @State private var draft: String = ""
     @FocusState private var isFocused: Bool
@@ -745,6 +744,7 @@ private struct SpeakerNameField: View {
             Circle()
                 .fill(SpeakerPalette.color(for: speaker.colorIndex))
                 .frame(width: 9, height: 9)
+                .accessibilityHidden(true)
             TextField("이름", text: $draft)
                 .textFieldStyle(.plain)
                 .font(.caption)
@@ -756,6 +756,25 @@ private struct SpeakerNameField: View {
                 .onChange(of: isFocused) { _, focused in
                     if !focused { commit() }
                 }
+            if !mergeTargets.isEmpty {
+                Menu {
+                    // Every other speaker is a candidate, so the question stays "who is
+                    // this really?" rather than a separate merge mode to enter and leave.
+                    ForEach(mergeTargets) { other in
+                        Button("‘\(other.displayName)’(으)로 합치기") {
+                            onMerge(other)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .accessibilityLabel("\(speaker.displayName) 합치기")
+                .help("다른 참석자와 합치기")
+            }
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
