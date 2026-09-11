@@ -7,9 +7,9 @@ struct ContentView: View {
     @Bindable var dictation: DictationController
 
     @State private var isDropTargeted = false
-    /// Sidebar and sheet state. Lives in ``WindowState`` rather than here because the menu bar
-    /// has to reach it, and commands sit above every view.
-    @Bindable var windowState: WindowState
+    /// Sidebar and sheet state. Owned per-window here and read by the menu bar through
+    /// `focusedSceneValue`, so each window keeps its own.
+    @State private var windowState = WindowState()
 
     var body: some View {
         NavigationSplitView(columnVisibility: $windowState.columnVisibility) {
@@ -23,7 +23,18 @@ struct ContentView: View {
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             if let recording = model.selectedRecording {
-                TranscriptView(model: model, intelligence: intelligence, recording: recording)
+                TranscriptView(
+                    model: model, intelligence: intelligence, recording: recording,
+                    windowState: windowState
+                )
+                // The window title follows the selection: with a unified toolbar this is
+                // what names the window, and a transcription app where every window says
+                // only "VoiceLog" leaves the user to re-identify the recording by eye.
+                .navigationTitle(recording.title)
+                .navigationSubtitle(
+                    Text(
+                        recording.createdAt,
+                        format: .dateTime.year().month().day().hour().minute()))
             } else {
                 ContentUnavailableView(
                     "녹음을 선택하세요",
@@ -58,7 +69,74 @@ struct ContentView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .sheet(isPresented: $windowState.isShowingURLPrompt) {
+            urlPrompt
+        }
+        // Confirmed rather than done outright: the existing transcript is replaced, and any
+        // corrections typed into it or speaker names given to it go with it. Presented here
+        // rather than in `TranscriptView` so the Record menu and the toolbar share one
+        // confirm and neither path can skip it.
+        .confirmationDialog(
+            "전사문을 다시 만들까요?",
+            isPresented: $windowState.isConfirmingReprocess,
+            titleVisibility: .visible
+        ) {
+            Button("다시 처리", role: .destructive) {
+                guard let recording = model.selectedRecording else { return }
+                Task { await model.reprocess(recording) }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text(reprocessMessage)
+        }
+        .focusedSceneValue(\.windowState, windowState)
         .toolbar { sidebarToggle }
+    }
+
+    /// The link-import sheet. Lives here rather than in the sidebar so it can open even
+    /// while the sidebar is hidden — the menu sets the same flag.
+    private var urlPrompt: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("영상 링크에서 가져오기")
+                .font(.headline)
+            TextField("https://…", text: $windowState.urlDraft)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 380)
+                .onSubmit(startURLImport)
+            Text("YouTube를 비롯해 yt-dlp이 지원하는 사이트의 오디오를 받아 전사합니다.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("취소") { windowState.isShowingURLPrompt = false }
+                Button("가져오기", action: startURLImport)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!YouTubeImporter.isSupportedURL(windowState.urlDraft))
+            }
+        }
+        .padding(18)
+    }
+
+    private func startURLImport() {
+        let url = windowState.urlDraft
+        guard YouTubeImporter.isSupportedURL(url) else { return }
+        windowState.isShowingURLPrompt = false
+        Task { await model.importFromURL(url) }
+    }
+
+    /// Whisper caveat only: Apple's recogniser reproduced the same text on a repeat of the
+    /// excerpt that varied for Whisper (see ``WhisperTranscriber``), so claiming this of any
+    /// other engine would be inventing a caveat.
+    private var reprocessMessage: String {
+        """
+        현재 설정(\(model.transcriptionEngine.displayName), \
+        \(model.expectedSpeakers > 0 ? "참석자 \(model.expectedSpeakers)명" : "참석자 자동"))으로 \
+        전사와 화자 분리를 다시 실행합니다.
+
+        지금 전사문과 참석자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
+        녹음 파일과 AI 노트·번역은 그대로 남습니다.\
+        \(model.transcriptionEngine == .whisperLargeV3 ? "\n\n같은 설정으로 다시 실행해도 전사문이 조금 달라질 수 있습니다." : "")
+        """
     }
 
     /// Stands in for the sidebar button SwiftUI would have supplied.
@@ -74,9 +152,8 @@ struct ContentView: View {
                 Label("사이드바", systemImage: "sidebar.leading")
             }
             .help(windowState.isSidebarVisible ? "사이드바 숨기기" : "사이드바 보기")
-            // Removing the built-in control also removes the shortcut macOS users expect from
-            // every split-view app, so it is restored here rather than silently lost.
-            .keyboardShortcut("s", modifiers: [.control, .command])
+            // The ⌃⌘S shortcut lives on the View menu item in `AppCommands`, which is what
+            // advertises it. Declaring it here too would register the same key twice.
         }
     }
 }
@@ -87,6 +164,11 @@ private struct SidebarView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
     @Bindable var windowState: WindowState
+
+    /// The recording awaiting a rename. A sheet rather than inline editing: rows are
+    /// single-line and compact, and the same trim-and-ignore-empty rule as the detail
+    /// header applies in one place.
+    @State private var renaming: Recording?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -114,6 +196,10 @@ private struct SidebarView: View {
                 RecordingRow(recording: recording)
                     .tag(recording.id)
                     .contextMenu {
+                        Button("이름 바꾸기") {
+                            renaming = recording
+                        }
+                        Divider()
                         Button("삭제", role: .destructive) {
                             Task { await model.delete(recording) }
                         }
@@ -124,6 +210,9 @@ private struct SidebarView: View {
         .searchable(
             text: $model.searchQuery, placement: .sidebar,
             prompt: "제목·참석자·전사 내용 검색")
+        .sheet(item: $renaming) { recording in
+            RenameSheet(model: model, recording: recording)
+        }
         .overlay {
             if model.filteredRecordings.isEmpty {
                 Text(
@@ -160,11 +249,81 @@ private struct RecordingRow: View {
             .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+        // One stop per row under VoiceOver instead of two: Mac navigation moves by
+        // container, and a list of thirty recordings is thirty stops, not sixty.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        var parts = [recording.title, durationText]
+        if !recording.speakers.isEmpty {
+            parts.append("참석자 \(recording.speakers.count)명")
+        } else if recording.segments.isEmpty {
+            parts.append("전사 없음")
+        }
+        return parts.joined(separator: ", ")
     }
 
     private var durationText: String {
         let total = Int(recording.duration.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// Renames a recording from the sidebar's context menu.
+///
+/// A sheet rather than selecting-and-scrolling-to the detail header's title field: the list
+/// is where the tidying impulse strikes, and it should finish there too. The save rule
+/// matches the header — trimmed, and empty means "keep what was there".
+private struct RenameSheet: View {
+    @Bindable var model: RecorderViewModel
+    let recording: Recording
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @FocusState private var isDraftFocused: Bool
+
+    init(model: RecorderViewModel, recording: Recording) {
+        self.model = model
+        self.recording = recording
+        _draft = State(initialValue: recording.title)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("녹음 이름 바꾸기")
+                .font(.headline)
+            TextField("제목", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .frame(minWidth: 320)
+                .focused($isDraftFocused)
+                .onSubmit(save)
+            HStack {
+                Spacer()
+                Button("취소") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("저장", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(
+                        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                == recording.title)
+            }
+        }
+        .padding(18)
+        .onAppear { isDraftFocused = true }
+    }
+
+    private func save() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != recording.title else {
+            dismiss()
+            return
+        }
+        let recording = recording
+        dismiss()
+        Task { await model.rename(recording, to: trimmed) }
     }
 }
 
@@ -249,7 +408,7 @@ private struct VocabularySheet: View {
             }
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(minWidth: 420)
         .onAppear { isDraftFocused = true }
     }
 
@@ -267,11 +426,12 @@ private struct VocabularySheet: View {
 private struct RecorderPanel: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
-    /// Shared with the menu bar: "링크에서 가져오기…" opens this same sheet.
+    /// Shared with the menu bar: "링크에서 가져오기…" opens the ContentView-level sheet
+    /// through this same state.
     @Bindable var windowState: WindowState
 
-    @State private var urlDraft = ""
     @State private var isEditingVocabulary = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -411,7 +571,9 @@ private struct RecorderPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                    .animation(.easeOut(duration: 0.15), value: model.liveCaption)
+                    // Still updates instantly when Reduce Motion is on: the caption is
+                    // information, the fade is decoration.
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: model.liveCaption)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -428,8 +590,7 @@ private struct RecorderPanel: View {
     private var urlImportButton: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button {
-                urlDraft = ""
-                windowState.isShowingURLPrompt = true
+                windowState.showURLPrompt()
             } label: {
                 Label("링크에서 가져오기", systemImage: "link")
                     .frame(maxWidth: .infinity)
@@ -445,38 +606,6 @@ private struct RecorderPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(isPresented: $windowState.isShowingURLPrompt) {
-            urlPrompt
-        }
-    }
-
-    private var urlPrompt: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("영상 링크에서 가져오기")
-                .font(.headline)
-            TextField("https://…", text: $urlDraft)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 380)
-                .onSubmit(startURLImport)
-            Text("YouTube를 비롯해 yt-dlp이 지원하는 사이트의 오디오를 받아 전사합니다.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("취소") { windowState.isShowingURLPrompt = false }
-                Button("가져오기", action: startURLImport)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!YouTubeImporter.isSupportedURL(urlDraft))
-            }
-        }
-        .padding(18)
-    }
-
-    private func startURLImport() {
-        let url = urlDraft
-        guard YouTubeImporter.isSupportedURL(url) else { return }
-        windowState.isShowingURLPrompt = false
-        Task { await model.importFromURL(url) }
     }
 
     /// Picks a folder whose new files get transcribed on their own.

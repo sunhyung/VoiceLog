@@ -8,6 +8,9 @@ struct TranscriptView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
     let recording: Recording
+    /// Shared with the Record menu: both set `isConfirmingReprocess`, and `ContentView`
+    /// presents the single confirm so neither path can skip it.
+    @Bindable var windowState: WindowState
 
     @State private var player = TrackPlayer()
     @State private var draftTitle = ""
@@ -24,7 +27,6 @@ struct TranscriptView: View {
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
     @State private var webhookConfirmation: String?
-    @State private var isConfirmingReprocess = false
     @State private var isReplacing = false
     /// Which suspect transition the "다음으로 이동" button last landed on, so it cycles.
     @State private var focusedSuspect: Int?
@@ -69,7 +71,7 @@ struct TranscriptView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    isConfirmingReprocess = true
+                    windowState.isConfirmingReprocess = true
                 } label: {
                     Label("다시 처리", systemImage: "arrow.clockwise")
                 }
@@ -138,30 +140,7 @@ struct TranscriptView: View {
                 .disabled(recording.segments.isEmpty)
             }
         }
-        // Confirmed rather than done outright: the existing transcript is replaced, and any
-        // corrections typed into it or speaker names given to it go with it. The recording
-        // itself is never at risk, and saying so is what makes the choice an easy one.
-        .confirmationDialog(
-            "전사문을 다시 만들까요?",
-            isPresented: $isConfirmingReprocess,
-            titleVisibility: .visible
-        ) {
-            Button("다시 처리", role: .destructive) {
-                Task { await model.reprocess(recording) }
-            }
-            Button("취소", role: .cancel) {}
-        } message: {
-            Text(
-                """
-                현재 설정(\(model.transcriptionEngine.displayName), \
-                \(model.expectedSpeakers > 0 ? "참석자 \(model.expectedSpeakers)명" : "참석자 자동"))으로 \
-                전사와 화자 분리를 다시 실행합니다.
-
-                지금 전사문과 참석자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
-                녹음 파일과 AI 노트·번역은 그대로 남습니다.\
-                \(model.transcriptionEngine == .whisperLargeV3 ? Self.reprocessVarianceNote : "")
-                """)
-        }
+        // The reprocess confirm lives in `ContentView`, shared with the Record menu.
         .sheet(isPresented: $isEditingWebhook) {
             WebhookSettingsSheet(current: model.webhookURL) { url in
                 model.setWebhookURL(url)
@@ -236,22 +215,6 @@ struct TranscriptView: View {
         .padding(.vertical, 6)
     }
 
-    /// Warns that re-running Whisper on the same audio may not reproduce the same transcript.
-    ///
-    /// Without it the dialog reads as a promise of repeatability — it names the settings and
-    /// says it will run them again — and someone re-processing to undo an edit would be right
-    /// to expect the words back unchanged. On audio that trips Whisper's repetition threshold
-    /// they will not be: see ``WhisperTranscriber`` for the measurement and the mechanism.
-    ///
-    /// Only for Whisper. Apple's recogniser returned the same text on a repeat of the excerpt
-    /// that varied for Whisper, and claiming this of an engine it was not observed in would be
-    /// inventing a caveat.
-    private static let reprocessVarianceNote = """
-
-
-        같은 설정으로 다시 실행해도 전사문이 조금 달라질 수 있습니다.
-        """
-
     /// Explains why the speaker labels may be wrong, and — for the one case that is fixable
     /// from here — offers the fix rather than only describing it.
     ///
@@ -283,7 +246,7 @@ struct TranscriptView: View {
 
                     // Disabled on 자동 because that is the setting that produced this banner:
                     // re-running unchanged would spend minutes reaching the same result.
-                    Button("다시 처리") { isConfirmingReprocess = true }
+                    Button("다시 처리") { windowState.isConfirmingReprocess = true }
                         .disabled(model.phase.isBusy || model.expectedSpeakers == 0)
                 }
                 .font(.caption)
@@ -732,7 +695,7 @@ private struct WebhookSettingsSheet: View {
                 .font(.headline)
             TextField("https://hooks.zapier.com/…", text: $url)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 420)
+                .frame(minWidth: 420)
                 .onSubmit(save)
             Text("전사문이 JSON으로 POST됩니다. Zapier·Make·n8n 모두 같은 방식입니다.")
                 .font(.caption)

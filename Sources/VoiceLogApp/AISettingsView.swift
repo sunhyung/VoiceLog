@@ -2,8 +2,13 @@ import SwiftUI
 import VoiceLogCore
 
 /// Provider, model, key, and the prompt library.
+///
+/// Shown in two places: the app `Settings` scene (⌘,) and a sheet from the AI panel's gear
+/// button. The only difference is the Done button — a Settings window closes itself, a sheet
+/// needs dismissing.
 struct AISettingsView: View {
     @Bindable var intelligence: IntelligenceViewModel
+    var showsDoneButton = true
     @Environment(\.dismiss) private var dismiss
 
     @State private var keyDraft = ""
@@ -17,15 +22,17 @@ struct AISettingsView: View {
             }
             .padding(.top, 10)
 
-            Divider()
-            HStack {
-                Spacer()
-                Button("완료") { dismiss() }
-                    .keyboardShortcut(.defaultAction)
+            if showsDoneButton {
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("완료") { dismiss() }
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding(12)
             }
-            .padding(12)
         }
-        .frame(width: 520, height: 460)
+        .frame(minWidth: 520, minHeight: 460)
         .sheet(item: $editingPrompt) { prompt in
             PromptEditor(prompt: prompt) { edited in
                 intelligence.update(edited)
@@ -217,6 +224,6 @@ private struct PromptEditor: View {
             }
         }
         .padding(16)
-        .frame(width: 520, height: 520)
+        .frame(minWidth: 520, minHeight: 520)
     }
 }

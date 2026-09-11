@@ -9,13 +9,17 @@ import SwiftUI
 /// that nothing advertised; and it is the route for anyone driving the app by keyboard or
 /// VoiceOver rather than by mouse.
 ///
+/// Window chrome comes from the focused window's ``WindowState`` (see `focusedSceneValue` in
+/// `ContentView`), so each window keeps its own sidebar state and sheets. The recorder model
+/// is shared — there is one library — but which window is showing what is per-window.
+///
 /// What is here is what the `Scene` can reach — the recorder, the library, and window chrome.
 /// Playback, find-and-replace and export still live inside `TranscriptView`'s own state, so
 /// they are not here yet; reaching them needs `FocusedValue` plumbing, which is a separate
 /// change.
 struct AppCommands: Commands {
     @Bindable var model: RecorderViewModel
-    @Bindable var windowState: WindowState
+    @FocusedValue(\.windowState) private var windowState: WindowState?
 
     /// The same key `TranscriptView` uses, so the menu item and the toolbar button stay in
     /// step through `UserDefaults` without either one owning the other.
@@ -35,10 +39,10 @@ struct AppCommands: Commands {
             .disabled(model.phase.isBusy)
 
             Button("링크에서 가져오기…") {
-                windowState.isShowingURLPrompt = true
+                windowState?.showURLPrompt()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
-            .disabled(model.phase.isBusy || !model.isYouTubeToolAvailable)
+            .disabled(model.phase.isBusy || !model.isYouTubeToolAvailable || windowState == nil)
 
             Divider()
         }
@@ -60,11 +64,10 @@ struct AppCommands: Commands {
             Divider()
 
             Button("현재 설정으로 다시 처리…") {
-                guard let recording = model.selectedRecording else { return }
-                Task { await model.reprocess(recording) }
+                windowState?.isConfirmingReprocess = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(model.selectedRecording == nil || model.phase.isBusy)
+            .disabled(model.selectedRecording == nil || model.phase.isBusy || windowState == nil)
 
             Button("녹음 삭제") {
                 guard let recording = model.selectedRecording else { return }
@@ -75,10 +78,11 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
-            Button(windowState.isSidebarVisible ? "사이드바 숨기기" : "사이드바 보기") {
-                windowState.toggleSidebar()
+            Button((windowState?.isSidebarVisible ?? true) ? "사이드바 숨기기" : "사이드바 보기") {
+                windowState?.toggleSidebar()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
+            .disabled(windowState == nil)
 
             Button(showsAIPanel ? "AI 패널 숨기기" : "AI 패널 보기") {
                 showsAIPanel.toggle()

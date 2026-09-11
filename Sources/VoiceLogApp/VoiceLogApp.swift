@@ -10,8 +10,6 @@ struct VoiceLogApp: App {
     /// Built from the recorder so dictation uses whatever engine and language the app is set
     /// to, rather than keeping a second copy of those settings that can drift out of step.
     @State private var dictation: DictationController
-    /// Sidebar and sheet state, owned here so the menu bar can reach it — see ``AppCommands``.
-    @State private var windowState = WindowState()
 
     init() {
         let model = RecorderViewModel()
@@ -24,9 +22,7 @@ struct VoiceLogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(
-                model: model, intelligence: intelligence, dictation: dictation,
-                windowState: windowState)
+            ContentView(model: model, intelligence: intelligence, dictation: dictation)
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
                     await model.load()
@@ -36,8 +32,19 @@ struct VoiceLogApp: App {
                 }
         }
         .windowToolbarStyle(.unified)
+        // First launch opens at a size where the sidebar, transcript and AI panel all fit;
+        // after that the system remembers. Resizing follows the content's own minimums.
+        .defaultSize(width: 1100, height: 700)
+        .windowResizability(.contentSize)
         .commands {
-            AppCommands(model: model, windowState: windowState)
+            AppCommands(model: model)
+        }
+
+        // AI provider, key, and prompt library. Also reachable from the AI panel's gear
+        // button as a sheet; this is the discoverable front door (⌘,) that macOS users
+        // reach for without needing a recording selected first.
+        Settings {
+            AISettingsView(intelligence: intelligence, showsDoneButton: false)
         }
     }
 }
