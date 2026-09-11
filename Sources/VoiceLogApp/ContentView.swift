@@ -22,25 +22,7 @@ struct ContentView: View {
                 // through the toolbar, so the built-in control is replaced by one that does that.
                 .toolbar(removing: .sidebarToggle)
         } detail: {
-            if let recording = model.selectedRecording {
-                TranscriptView(
-                    model: model, intelligence: intelligence, recording: recording,
-                    windowState: windowState
-                )
-                // The window title follows the selection: with a unified toolbar this is
-                // what names the window, and a transcription app where every window says
-                // only "VoiceLog" leaves the user to re-identify the recording by eye.
-                .navigationTitle(recording.title)
-                .navigationSubtitle(
-                    Text(
-                        recording.createdAt,
-                        format: .dateTime.year().month().day().hour().minute()))
-            } else {
-                ContentUnavailableView(
-                    "녹음을 선택하세요",
-                    systemImage: "waveform",
-                    description: Text("왼쪽에서 녹음을 고르거나 새로 녹음을 시작하세요."))
-            }
+            LibraryView(model: model, intelligence: intelligence, windowState: windowState)
         }
         // Dropping a file anywhere on the window imports it — the gesture people reach for
         // first with a transcription app.
@@ -165,66 +147,98 @@ private struct SidebarView: View {
     @Bindable var dictation: DictationController
     @Bindable var windowState: WindowState
 
-    /// The recording awaiting a rename. A sheet rather than inline editing: rows are
-    /// single-line and compact, and the same trim-and-ignore-empty rule as the detail
-    /// header applies in one place.
-    @State private var renaming: Recording?
-
     var body: some View {
-        VStack(spacing: 0) {
-            // The controls scroll, and take their height before the list does. Stacked plainly,
-            // a panel this tall gets squeezed by the list in a short window until the record
-            // button is off-screen — which leaves the app looking as though it cannot record.
-            ScrollView(.vertical) {
-                RecorderPanel(model: model, dictation: dictation, windowState: windowState)
-            }
-            .layoutPriority(1)
-
-            Divider()
-
-            // A floor, so the list cannot be squeezed out of existence either.
-            recordingList
-                .frame(minHeight: 120)
+        // Controls only. The library used to live under this panel and got squeezed to a
+        // few rows in a short window; it now has the whole detail area in `LibraryView`.
+        ScrollView(.vertical) {
+            RecorderPanel(model: model, dictation: dictation, windowState: windowState)
         }
     }
+}
 
-    private var recordingList: some View {
-        // Every row in a selectable List must be selectable. The empty-state message lives in
-        // an overlay instead of inside the List for that reason.
-        List(selection: $model.selectedRecordingID) {
-            ForEach(model.filteredRecordings) { recording in
-                RecordingRow(recording: recording)
-                    .tag(recording.id)
-                    .contextMenu {
-                        Button("이름 바꾸기") {
-                            renaming = recording
+// MARK: - Library
+
+/// The recordings library: one chronological list, newest first.
+///
+/// Lives in the wide detail area rather than the sidebar, where a meeting library can show
+/// dates and durations without squeezing the record button off-screen. Tapping a row pushes
+/// the transcript; the navigation path *is* `selectedRecordingID`, so recording, importing,
+/// deleting and the Record menu keep working unchanged — finishing a recording selects it,
+/// which opens it, and deleting the open one pops back here.
+private struct LibraryView: View {
+    @Bindable var model: RecorderViewModel
+    @Bindable var intelligence: IntelligenceViewModel
+    @Bindable var windowState: WindowState
+
+    @State private var renaming: Recording?
+
+    /// Newest first. `store.list()` makes no order promise, and `filteredRecordings`
+    /// preserves it, so the sort happens here where the chronological contract lives.
+    private var ordered: [Recording] {
+        model.filteredRecordings.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private var path: Binding<[Recording.ID]> {
+        Binding(
+            get: { model.selectedRecordingID.map { [$0] } ?? [] },
+            set: { model.selectedRecordingID = $0.last })
+    }
+
+    var body: some View {
+        NavigationStack(path: path) {
+            Group {
+                if model.filteredRecordings.isEmpty {
+                    ContentUnavailableView(
+                        model.searchQuery.isEmpty ? "저장된 녹음이 없습니다." : "검색 결과가 없습니다.",
+                        systemImage: model.searchQuery.isEmpty ? "waveform" : "magnifyingglass",
+                        description: Text(
+                            model.searchQuery.isEmpty
+                                ? "왼쪽에서 새로 녹음을 시작하거나 파일을 가져오세요."
+                                : "‘\(model.searchQuery)’에 해당하는 녹음이 없습니다."))
+                } else {
+                    List(ordered) { recording in
+                        NavigationLink(value: recording.id) {
+                            RecordingRow(recording: recording)
                         }
-                        Divider()
-                        Button("삭제", role: .destructive) {
-                            Task { await model.delete(recording) }
+                        .contextMenu {
+                            Button("이름 바꾸기") {
+                                renaming = recording
+                            }
+                            Divider()
+                            Button("삭제", role: .destructive) {
+                                Task { await model.delete(recording) }
+                            }
                         }
                     }
+                }
             }
-        }
-        .listStyle(.sidebar)
-        .searchable(
-            text: $model.searchQuery, placement: .sidebar,
-            prompt: "제목·참석자·전사 내용 검색")
-        .sheet(item: $renaming) { recording in
-            RenameSheet(model: model, recording: recording)
-        }
-        .overlay {
-            if model.filteredRecordings.isEmpty {
-                Text(
-                    model.searchQuery.isEmpty
-                        ? "저장된 녹음이 없습니다."
-                        : "‘\(model.searchQuery)’에 해당하는 녹음이 없습니다."
-                )
-                .foregroundStyle(.secondary)
-                .font(.callout)
-                .multilineTextAlignment(.center)
-                .padding()
-                .allowsHitTesting(false)
+            .navigationTitle("녹음")
+            .navigationSubtitle("\(model.filteredRecordings.count)개")
+            .searchable(
+                text: $model.searchQuery,
+                prompt: "제목·참석자·전사 내용 검색")
+            .navigationDestination(for: Recording.ID.self) { id in
+                if let recording = model.recordings.first(where: { $0.id == id }) {
+                    TranscriptView(
+                        model: model, intelligence: intelligence, recording: recording,
+                        windowState: windowState
+                    )
+                    // The window title follows the open recording: with a unified toolbar
+                    // this is what names the window.
+                    .navigationTitle(recording.title)
+                    .navigationSubtitle(
+                        Text(
+                            recording.createdAt,
+                            format: .dateTime.year().month().day().hour().minute()))
+                } else {
+                    ContentUnavailableView(
+                        "녹음을 찾을 수 없습니다",
+                        systemImage: "exclamationmark.triangle",
+                        description: Text("목록으로 돌아가 다시 선택하세요."))
+                }
+            }
+            .sheet(item: $renaming) { recording in
+                RenameSheet(model: model, recording: recording)
             }
         }
     }
@@ -234,29 +248,34 @@ private struct RecordingRow: View {
     let recording: Recording
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(recording.title)
+                .font(.headline)
                 .lineLimit(1)
             HStack(spacing: 6) {
+                Text(recording.createdAt, format: .dateTime.month().day().weekday().hour().minute())
+                Text("·")
                 Text(durationText)
+                    .monospacedDigit()
                 if !recording.speakers.isEmpty {
                     Text("· 참석자 \(recording.speakers.count)명")
                 } else if recording.segments.isEmpty {
                     Text("· 전사 없음")
                 }
             }
-            .font(.caption)
+            .font(.callout)
             .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
-        // One stop per row under VoiceOver instead of two: Mac navigation moves by
-        // container, and a list of thirty recordings is thirty stops, not sixty.
+        .padding(.vertical, 4)
+        // One stop per row under VoiceOver instead of several: Mac navigation moves by
+        // container, and a list of thirty recordings is thirty stops, not ninety.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
     }
 
     private var accessibilityText: String {
-        var parts = [recording.title, durationText]
+        let date = recording.createdAt.formatted(.dateTime.month().day().weekday().hour().minute())
+        var parts = [recording.title, date, durationText]
         if !recording.speakers.isEmpty {
             parts.append("참석자 \(recording.speakers.count)명")
         } else if recording.segments.isEmpty {
