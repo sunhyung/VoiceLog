@@ -62,12 +62,17 @@ struct TranscriptView: View {
                 }
                 transcript
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if showsAIPanel {
                 Divider()
                 IntelligencePanel(
                     model: model, intelligence: intelligence, recording: recording)
             }
         }
+        // In a unified-toolbar NavigationStack on macOS 26, a non-scrolling root HStack sits
+        // directly beneath the toolbar controls with zero breathing room. A top safe-area inset
+        // keeps both the transcript header and the AI panel header clear of the toolbar.
+        .safeAreaPadding(.top, 12)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -304,7 +309,9 @@ struct TranscriptView: View {
 
             transport
         }
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
     }
 
     /// Play/pause, skip, and a scrubber for the loaded track.
@@ -569,7 +576,37 @@ struct TranscriptView: View {
                                         await model.updateSegment(
                                             withID: segment.id, in: recording, to: newText)
                                     }
-                                })
+                                },
+                                onSplitAtCurrentTime: (player.isPlaying && player.track == segment.track && player.currentTime > segment.range.start && player.currentTime < segment.range.end && segment.text.count >= 2) ? {
+                                    let splitTime = player.currentTime
+                                    let fraction = (splitTime - segment.range.start) / (segment.range.end - segment.range.start)
+                                    let charIndex = max(1, min(segment.text.count - 1, Int(round(Double(segment.text.count) * fraction))))
+                                    let splitIdx = segment.text.index(segment.text.startIndex, offsetBy: charIndex)
+                                    let prefix = String(segment.text[..<splitIdx])
+                                    let suffix = String(segment.text[splitIdx...])
+                                    Task {
+                                        await model.splitSegment(
+                                            withID: segment.id, in: recording,
+                                            atTime: splitTime, prefixText: prefix, suffixText: suffix)
+                                    }
+                                } : nil,
+                                onSplitAtTextOffset: { offset in
+                                    Task {
+                                        await model.splitSegment(withID: segment.id, in: recording, atCharacterOffset: offset)
+                                    }
+                                },
+                                onMergeWithPrevious: (index > 0 && recording.segments[index - 1].track == segment.track) ? {
+                                    let prevID = recording.segments[index - 1].id
+                                    Task {
+                                        await model.mergeSegments(firstID: prevID, secondID: segment.id, in: recording)
+                                    }
+                                } : nil,
+                                onMergeWithNext: (index + 1 < recording.segments.count && recording.segments[index + 1].track == segment.track) ? {
+                                    let nextID = recording.segments[index + 1].id
+                                    Task {
+                                        await model.mergeSegments(firstID: segment.id, secondID: nextID, in: recording)
+                                    }
+                                } : nil)
                                 .id(segment.id)
                         }
                     }
@@ -851,11 +888,17 @@ private struct SegmentRow: View {
     let onEditingChanged: (Bool) -> Void
     let onPlay: () -> Void
     let onEdit: (String) -> Void
+    let onSplitAtCurrentTime: (() -> Void)?
+    let onSplitAtTextOffset: ((Int) -> Void)?
+    let onMergeWithPrevious: (() -> Void)?
+    let onMergeWithNext: (() -> Void)?
 
     @State private var isEditing = false
     @State private var draft = ""
     @State private var isNamingSpeaker = false
     @State private var newSpeakerDraft = ""
+    @State private var isSplittingByWord = false
+    @State private var splitWordDraft = ""
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -923,6 +966,28 @@ private struct SegmentRow: View {
                             newSpeakerDraft = ""
                             isNamingSpeaker = true
                         }
+                        Divider()
+                        if let onSplitAtCurrentTime {
+                            Button("현재 재생 위치에서 문장 분할") {
+                                onSplitAtCurrentTime()
+                            }
+                        }
+                        if onSplitAtTextOffset != nil {
+                            Button("특정 단어 위치에서 문장 분할…") {
+                                splitWordDraft = ""
+                                isSplittingByWord = true
+                            }
+                        }
+                        if let onMergeWithPrevious {
+                            Button("이전 문장과 합치기") {
+                                onMergeWithPrevious()
+                            }
+                        }
+                        if let onMergeWithNext {
+                            Button("다음 문장과 합치기") {
+                                onMergeWithNext()
+                            }
+                        }
                     }
                     .onTapGesture(count: 2) { beginEditing() }
             }
@@ -954,6 +1019,43 @@ private struct SegmentRow: View {
             Button("취소", role: .cancel) {}
         } message: {
             Text("이 발언을 새 참석자에게 배정합니다.")
+        }
+        .alert("단어 위치에서 문장 분할", isPresented: $isSplittingByWord) {
+            TextField("분할 기준 단어", text: $splitWordDraft)
+            Button("분할") {
+                let trimmed = splitWordDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty,
+                    let range = segment.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive])
+                else { return }
+                let lowerOffset = segment.text.distance(from: segment.text.startIndex, to: range.lowerBound)
+                if lowerOffset > 0 {
+                    onSplitAtTextOffset?(lowerOffset)
+                } else {
+                    // When the user typed the opening word of the sentence, split right after
+                    // it (or before a second occurrence if one exists) instead of doing nothing.
+                    let afterFirst = range.upperBound
+                    if let secondRange = segment.text.range(
+                        of: trimmed,
+                        options: [.caseInsensitive, .diacriticInsensitive],
+                        range: afterFirst..<segment.text.endIndex)
+                    {
+                        let secondOffset = segment.text.distance(
+                            from: segment.text.startIndex, to: secondRange.lowerBound)
+                        if secondOffset > 0 {
+                            onSplitAtTextOffset?(secondOffset)
+                        }
+                    } else {
+                        let upperOffset = segment.text.distance(
+                            from: segment.text.startIndex, to: range.upperBound)
+                        if upperOffset > 0, upperOffset < segment.text.count {
+                            onSplitAtTextOffset?(upperOffset)
+                        }
+                    }
+                }
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("입력한 단어의 앞(첫 단어인 경우 뒤) 지점을 기준으로 문장을 둘로 나눕니다.")
         }
     }
 

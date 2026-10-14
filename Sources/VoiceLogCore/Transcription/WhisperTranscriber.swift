@@ -97,30 +97,58 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
     }
 
     public func transcribe(fileURL: URL, locale: Locale) async throws -> [TimedWord] {
+        try await transcribe(fileURL: fileURL, locale: locale, prompt: nil)
+    }
+
+    public func transcribe(fileURL: URL, locale: Locale, prompt: String?) async throws -> [TimedWord] {
         guard let languageCode = Self.whisperLanguageCode(for: locale) else {
             throw WhisperError.languageNotSupported(locale)
         }
         let pipeline = try await loadPipeline()
 
-        let options = DecodingOptions(
-            task: .transcribe,
-            language: languageCode,
-            // Strip `<|ko|>`-style markers so they cannot leak into the transcript.
-            skipSpecialTokens: true,
-            // Word-level timings are what keep speaker attribution precise. Without them a
-            // whole Whisper segment would go to one speaker, and a segment often spans a
-            // speaker change.
-            wordTimestamps: true,
-            // No `promptTokens` here, though WhisperKit accepts them and Whisper is documented
-            // to bias toward a prompt. Measured on a 3.7 s Korean clip, a two-term prompt took
-            // the transcript from 8 timed words to 0 — the words this app attributes speakers
-            // with, gone. The vocabulary is applied to the finished transcript instead; see
-            // `VocabularyCorrection`.
-            chunkingStrategy: chunkingStrategy)
+        var promptTokens: [Int]?
+        if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let tokenizer = pipeline.tokenizer {
+            let encoded = tokenizer.encode(text: " " + prompt.trimmingCharacters(in: .whitespacesAndNewlines))
+                .filter { $0 < tokenizer.specialTokens.specialTokenBegin }
+            if !encoded.isEmpty {
+                promptTokens = encoded
+            }
+        }
 
+        func makeOptions(withPromptTokens tokens: [Int]?) -> DecodingOptions {
+            DecodingOptions(
+                task: .transcribe,
+                language: languageCode,
+                // Strip `<|ko|>`-style markers so they cannot leak into the transcript.
+                skipSpecialTokens: true,
+                // Word-level timings are what keep speaker attribution precise. Without them a
+                // whole Whisper segment would go to one speaker, and a segment often spans a
+                // speaker change.
+                wordTimestamps: true,
+                promptTokens: tokens,
+                chunkingStrategy: chunkingStrategy)
+        }
+
+        if let promptTokens {
+            let optionsWithPrompt = makeOptions(withPromptTokens: promptTokens)
+            do {
+                let results = try await pipeline.transcribe(
+                    audioPath: fileURL.path, decodeOptions: optionsWithPrompt)
+                let words = Self.timedWords(in: results)
+                if !words.isEmpty {
+                    log.info("Transcribed with prompt \(fileURL.lastPathComponent): \(words.count) timed word(s).")
+                    return words
+                }
+                log.notice("Prompt decode produced 0 timed words; retrying with unprompted fallback.")
+            } catch {
+                log.warning("Prompt decode failed (\(error.localizedDescription)); falling back to unprompted decode.")
+            }
+        }
+
+        let defaultOptions = makeOptions(withPromptTokens: nil)
         let results = try await pipeline.transcribe(
-            audioPath: fileURL.path, decodeOptions: options)
-
+            audioPath: fileURL.path, decodeOptions: defaultOptions)
         let words = Self.timedWords(in: results)
         log.info("Transcribed \(fileURL.lastPathComponent): \(words.count) timed word(s).")
         return words
@@ -128,19 +156,41 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
 
     // MARK: - Helpers
 
+    /// Shared across transcriber instances so `prepareModels()` at launch and subsequent
+    /// recordings or dictation runs reuse the same compiled Core ML pipeline instead of
+    /// reloading a 626 MB model from disk on every invocation.
+    private static let pipelineStore = PipelineStore()
+
     private func loadPipeline() async throws -> WhisperKit {
         if let pipeline { return pipeline }
-        log.info("Loading Whisper model \(Self.modelVariant)…")
-        let pipeline = try await WhisperKit(
-            WhisperKitConfig(model: Self.modelVariant, verbose: false, logLevel: .error))
-        // Constructing WhisperKit does not load the models; the first `transcribe` call does.
-        // That defeats `prepare(for:)`, which exists so the wait happens while the user is
-        // still setting up rather than at the moment they stop a meeting — and it leaves
-        // everything WhisperKit populates during loading, `tokenizer` included, missing until
-        // the first transcription is already under way.
-        try await pipeline.loadModels()
-        self.pipeline = pipeline
-        return pipeline
+        let loaded = try await Self.pipelineStore.pipeline(log: log).kit
+        self.pipeline = loaded
+        return loaded
+    }
+
+    private struct UncheckedPipeline: @unchecked Sendable {
+        let kit: WhisperKit
+    }
+
+    private actor PipelineStore {
+        private var cached: UncheckedPipeline?
+
+        func pipeline(log: Logger) async throws -> UncheckedPipeline {
+            if let cached { return cached }
+            log.info("Loading Whisper model \(WhisperTranscriber.modelVariant)…")
+            let kit = try await WhisperKit(
+                WhisperKitConfig(
+                    model: WhisperTranscriber.modelVariant, verbose: false, logLevel: .error))
+            // Constructing WhisperKit does not load the models; the first `transcribe` call does.
+            // That defeats `prepare(for:)`, which exists so the wait happens while the user is
+            // still setting up rather than at the moment they stop a meeting — and it leaves
+            // everything WhisperKit populates during loading, `tokenizer` included, missing until
+            // the first transcription is already under way.
+            try await kit.loadModels()
+            let wrapped = UncheckedPipeline(kit: kit)
+            cached = wrapped
+            return wrapped
+        }
     }
 
     /// Maps a locale such as `ko-KR` to Whisper's two-letter code (`ko`).

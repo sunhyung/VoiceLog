@@ -42,7 +42,88 @@ public enum VocabularyCorrection {
 
     /// The transcript with vocabulary terms restored.
     public static func apply(_ words: [TimedWord], vocabulary: Vocabulary) -> [TimedWord] {
-        let terms = vocabulary.phrases.map { (text: $0, jamo: jamo($0)) }
+        guard !words.isEmpty else { return words }
+
+        // Tier 1: Explicit pattern replacements (100% precision)
+        let wordsAfterReplacements = applyReplacements(words, replacements: vocabulary.activeReplacements)
+
+        // Tier 2: Jamo-level fuzzy correction
+        return applyFuzzyMatching(wordsAfterReplacements, phrases: vocabulary.phrases)
+    }
+
+    /// Rewrites explicit misrecognition patterns (e.g. "기톱" -> "GitHub", "피아을" -> "PR").
+    public static func applyReplacements(
+        _ words: [TimedWord],
+        replacements: [(pattern: String, replacement: String)]
+    ) -> [TimedWord] {
+        guard !words.isEmpty, !replacements.isEmpty else { return words }
+
+        var result: [TimedWord] = []
+        var index = 0
+
+        while index < words.count {
+            var matched = false
+            for span in (1...min(maximumWordSpan, words.count - index)).reversed() {
+                let slice = words[index..<(index + span)]
+                let pieces = slice.map { $0.text.trimmingCharacters(in: .whitespaces) }
+                let candidateNoSpace = pieces.joined()
+                let candidateWithSpace = pieces.joined(separator: " ")
+
+                let lastWordStart = pieces.dropLast().reduce(0) { $0 + $1.count }
+
+                for rule in replacements {
+                    let patNoSpace = rule.pattern.filter { !$0.isWhitespace }
+                    guard !patNoSpace.isEmpty else { continue }
+                    // The pattern must reach into the last word of the span, otherwise
+                    // the span is consuming trailing words that never touched the pattern.
+                    guard patNoSpace.count > lastWordStart else { continue }
+
+                    var suffix: String?
+                    if span == 1 {
+                        let wordText = pieces[0]
+                        if wordText.caseInsensitiveCompare(rule.pattern) == .orderedSame {
+                            suffix = ""
+                        } else if wordText.count > rule.pattern.count &&
+                            wordText.prefix(rule.pattern.count).caseInsensitiveCompare(rule.pattern) == .orderedSame {
+                            suffix = String(wordText.dropFirst(rule.pattern.count))
+                        }
+                    } else {
+                        if candidateWithSpace.caseInsensitiveCompare(rule.pattern) == .orderedSame ||
+                            candidateNoSpace.caseInsensitiveCompare(patNoSpace) == .orderedSame {
+                            suffix = ""
+                        } else if candidateNoSpace.count > patNoSpace.count &&
+                            candidateNoSpace.prefix(patNoSpace.count).caseInsensitiveCompare(patNoSpace) == .orderedSame {
+                            suffix = String(candidateNoSpace.dropFirst(patNoSpace.count))
+                        }
+                    }
+
+                    if let suffix {
+                        let leading = words[index].text.hasPrefix(" ") ? " " : ""
+                        let last = words[index + span - 1]
+                        result.append(
+                            TimedWord(
+                                text: leading + rule.replacement + suffix,
+                                range: TimeRange(start: words[index].range.start, end: last.range.end)))
+                        index += span
+                        matched = true
+                        break
+                    }
+                }
+                if matched { break }
+            }
+
+            if !matched {
+                result.append(words[index])
+                index += 1
+            }
+        }
+
+        return result
+    }
+
+    /// Fuzzy jamo matching for coined names and near-misses.
+    private static func applyFuzzyMatching(_ words: [TimedWord], phrases: [String]) -> [TimedWord] {
+        let terms = phrases.map { (text: $0, jamo: jamo($0)) }
             .filter { $0.jamo.count >= minimumJamoLength }
         guard !terms.isEmpty, !words.isEmpty else { return words }
 

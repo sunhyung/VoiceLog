@@ -30,6 +30,9 @@ public actor MeetingProcessor {
     /// diarized too instead of being attributed wholly to the local user.
     public var diarizesMicrophoneTrack: Bool
 
+    /// Whether to condition audio with high-pass filtering, normalization, and silence masking.
+    public var preprocessesAudio: Bool
+
     /// Which speech recognizer produces this run's transcript.
     public let engine: TranscriptionEngine
 
@@ -55,13 +58,15 @@ public actor MeetingProcessor {
         engine: TranscriptionEngine = .whisperLargeV3,
         diarizesMicrophoneTrack: Bool = false,
         vocabulary: Vocabulary = Vocabulary(),
-        expectedSpeakers: Int? = nil
+        expectedSpeakers: Int? = nil,
+        preprocessesAudio: Bool = true
     ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
         self.diarizesMicrophoneTrack = diarizesMicrophoneTrack
         self.vocabulary = vocabulary
         self.expectedSpeakers = expectedSpeakers
+        self.preprocessesAudio = preprocessesAudio
         self.diarization = DiarizationEngine(expectedSpeakers: expectedSpeakers)
     }
 
@@ -135,6 +140,19 @@ public actor MeetingProcessor {
         try await diarization.prepareModels()
     }
 
+    private func conditionAudioIfNeeded(_ fileURL: URL) -> (url: URL, cleanup: () -> Void) {
+        guard preprocessesAudio else { return (fileURL, {}) }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voicelog_prep_\(UUID().uuidString).wav")
+        do {
+            try AudioPreprocessor.processFile(at: fileURL, outputURL: tempURL)
+            return (tempURL, { try? FileManager.default.removeItem(at: tempURL) })
+        } catch {
+            log.warning("Audio preprocessing failed (\(error.localizedDescription)); using raw audio.")
+            return (fileURL, {})
+        }
+    }
+
     public func process(
         capture: CaptureResult,
         locale: Locale,
@@ -153,19 +171,20 @@ public actor MeetingProcessor {
         // A track with nothing on it is skipped outright. An in-person meeting records a
         // silent system track, and Whisper spends about 1.4x the recording's length chewing
         // through silence to return nothing.
+        let prompt = VocabularyPrompt.text(for: vocabulary.phrases)
+
         if let micURL = capture.microphoneTrackURL, AudioProbe.containsAudibleSound(micURL) {
+            let (audioURL, cleanup) = conditionAudioIfNeeded(micURL)
+            defer { cleanup() }
+
             onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
-            // Applied here rather than inside each engine: every recogniser's way of taking
-            // terms up front was measured and none of them worked, and doing it once at the
-            // seam keeps the behaviour identical whichever engine the user picked.
-            let words = VocabularyCorrection.apply(
-                try await transcriber.transcribe(fileURL: micURL, locale: locale),
-                vocabulary: vocabulary)
+            let transcribed = try await transcriber.transcribe(fileURL: audioURL, locale: locale, prompt: prompt)
+            let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
 
             var spans: [DiarizedSpan] = []
             if diarizesMicrophoneTrack {
                 onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.3))
-                spans = await diarizeOrGiveUp(micURL, speakerIDPrefix: "room")
+                spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "room")
             }
 
             groups.append(
@@ -175,13 +194,15 @@ public actor MeetingProcessor {
         }
 
         if let systemURL = capture.systemTrackURL, AudioProbe.containsAudibleSound(systemURL) {
+            let (audioURL, cleanup) = conditionAudioIfNeeded(systemURL)
+            defer { cleanup() }
+
             onProgress?(Progress(stage: .transcribingSystemAudio, fraction: 0.4))
-            let words = VocabularyCorrection.apply(
-                try await transcriber.transcribe(fileURL: systemURL, locale: locale),
-                vocabulary: vocabulary)
+            let transcribed = try await transcriber.transcribe(fileURL: audioURL, locale: locale, prompt: prompt)
+            let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
-            let spans = await diarizeOrGiveUp(systemURL, speakerIDPrefix: "system") { fraction in
+            let spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "system") { fraction in
                 onProgress?(
                     Progress(stage: .identifyingSpeakers, fraction: 0.65 + 0.3 * fraction))
             }

@@ -226,12 +226,23 @@ final class DictationController {
                 return
             }
 
+            // Skip invoking the recognizer when the microphone heard only silence, matching
+            // MeetingProcessor so Whisper cannot hallucinate boilerplate over an empty room.
+            guard AudioProbe.containsAudibleSound(track) else {
+                session.finish()
+                return
+            }
+
+            let conditionedURL = directory.appendingPathComponent("conditioned.wav")
+            let audioURL = (try? AudioPreprocessor.processFile(at: track, outputURL: conditionedURL)) ?? track
+
             let (engine, appLocale, vocabulary) = engineProvider()
             let identifier =
                 settings.localeIdentifier.isEmpty ? appLocale : settings.localeIdentifier
+            let prompt = VocabularyPrompt.text(for: vocabulary.phrases)
             let words = VocabularyCorrection.apply(
                 try await engine.makeTranscriber().transcribe(
-                    fileURL: track, locale: Locale(identifier: identifier)),
+                    fileURL: audioURL, locale: Locale(identifier: identifier), prompt: prompt),
                 vocabulary: vocabulary)
 
             guard let text = DictationText.prepared(words.map(\.text).joined()) else {

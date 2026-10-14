@@ -40,13 +40,44 @@ struct VocabularyTests {
     /// edited in place rather than removed and re-added.
     @Test("a vocabulary survives a round trip through storage")
     func roundTrips() throws {
-        let vocabulary = Vocabulary(terms: ["카카오톡", "홍길동"])
+        let vocabulary = Vocabulary(
+            terms: ["카카오톡", "홍길동"],
+            replacements: [VocabularyReplacement(pattern: "기톱", replacement: "GitHub")])
 
         let data = try JSONEncoder().encode(vocabulary)
         let decoded = try JSONDecoder().decode(Vocabulary.self, from: data)
 
         #expect(decoded == vocabulary)
         #expect(decoded.entries.map(\.id) == vocabulary.entries.map(\.id))
+        #expect(decoded.replacements.count == 1)
+        #expect(decoded.replacements[0].pattern == "기톱")
+        #expect(decoded.replacements[0].replacement == "GitHub")
+    }
+
+    @Test("backwards compatibility: decodes legacy json without replacements")
+    func decodesLegacyJSON() throws {
+        let legacyJSON = """
+        {"entries": [{"id": "00000000-0000-0000-0000-000000000001", "text": "카카오톡"}]}
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(Vocabulary.self, from: legacyJSON)
+        #expect(decoded.phrases == ["카카오톡"])
+        #expect(decoded.replacements.isEmpty)
+    }
+
+    @Test("replacement patterns are cleaned and deduplicated")
+    func cleansReplacements() {
+        let rules = [
+            VocabularyReplacement(pattern: "  기톱 ", replacement: " GitHub "),
+            VocabularyReplacement(pattern: "기톱", replacement: "Git"),
+            VocabularyReplacement(pattern: "", replacement: "None")
+        ]
+        let vocabulary = Vocabulary(terms: [], replacements: rules)
+        let active = vocabulary.activeReplacements
+
+        #expect(active.count == 1)
+        #expect(active[0].pattern == "기톱")
+        #expect(active[0].replacement == "GitHub")
     }
 }
 

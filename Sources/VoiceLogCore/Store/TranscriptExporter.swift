@@ -7,6 +7,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
     case plainText
     case srt
     case vtt
+    case fcpxml
     case html
     case json
     case csv
@@ -19,6 +20,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
         case .plainText: return "일반 텍스트"
         case .srt: return "SubRip 자막 (.srt)"
         case .vtt: return "WebVTT 자막 (.vtt)"
+        case .fcpxml: return "Final Cut Pro XML (.fcpxml)"
         case .html: return "HTML"
         case .json: return "JSON"
         case .csv: return "CSV (스프레드시트)"
@@ -31,6 +33,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
         case .plainText: return "txt"
         case .srt: return "srt"
         case .vtt: return "vtt"
+        case .fcpxml: return "fcpxml"
         case .html: return "html"
         case .json: return "json"
         case .csv: return "csv"
@@ -39,6 +42,7 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
 
     public var contentType: UTType {
         switch self {
+        case .fcpxml: return .xml
         case .html: return .html
         case .json: return .json
         case .csv: return .commaSeparatedText
@@ -111,6 +115,8 @@ public enum TranscriptExporter {
             return subRip(recording)
         case .vtt:
             return webVTT(recording)
+        case .fcpxml:
+            return FCPXMLExporter.export(recording)
         case .html:
             return html(recording, locale: locale, timeZone: timeZone)
         case .json:

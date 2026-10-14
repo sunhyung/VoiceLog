@@ -26,6 +26,10 @@ final class RecorderViewModel {
     private(set) var elapsed: TimeInterval = 0
     private(set) var availableLocales: [Locale] = []
     private(set) var modelsReady = false
+    /// Why the models are not ready, when they are not. `nil` while a download is genuinely
+    /// in flight or has never been attempted — the sidebar distinguishes "downloading" from
+    /// "failed" on this.
+    private(set) var modelErrorMessage: String?
 
     var selectedRecordingID: Recording.ID?
     var errorMessage: String?
@@ -275,12 +279,17 @@ final class RecorderViewModel {
     /// Doing this up front matters: on a cold install both are hundreds of megabytes, and
     /// paying that cost when the user stops a meeting would look like the app had frozen.
     func prepareModels() async {
+        // Cleared per attempt: without this a single failure at launch (offline laptop,
+        // flaky network) left the sidebar claiming a download was in progress forever,
+        // with the real error visible only in the log.
+        modelErrorMessage = nil
         do {
             let processor = MeetingProcessor(engine: transcriptionEngine)
             try await processor.prepareModels(locale: Locale(identifier: localeIdentifier))
             modelsReady = true
         } catch {
             modelsReady = false
+            modelErrorMessage = error.localizedDescription
             log.error("Model preparation failed: \(error.localizedDescription)")
         }
     }
@@ -496,6 +505,45 @@ final class RecorderViewModel {
     ) async {
         await persist(
             recording.assigningNewSpeaker(named: name, toSegmentWithID: segmentID),
+            from: recording)
+    }
+
+    /// Splits one segment into two at a specific timestamp.
+    func splitSegment(
+        withID segmentID: UUID,
+        in recording: Recording,
+        atTime splitTime: TimeInterval,
+        prefixText: String,
+        suffixText: String
+    ) async {
+        await persist(
+            recording.splittingSegment(
+                withID: segmentID,
+                atTime: splitTime,
+                prefixText: prefixText,
+                suffixText: suffixText),
+            from: recording)
+    }
+
+    /// Splits one segment into two at a character offset.
+    func splitSegment(
+        withID segmentID: UUID,
+        in recording: Recording,
+        atCharacterOffset offset: Int
+    ) async {
+        await persist(
+            recording.splittingSegment(withID: segmentID, atCharacterOffset: offset),
+            from: recording)
+    }
+
+    /// Merges two segments into one.
+    func mergeSegments(
+        firstID: UUID,
+        secondID: UUID,
+        in recording: Recording
+    ) async {
+        await persist(
+            recording.mergingSegments(firstID: firstID, secondID: secondID),
             from: recording)
     }
 

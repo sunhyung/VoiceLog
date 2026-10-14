@@ -26,6 +26,7 @@ struct IntelligencePanel: View {
             }
         }
         .frame(width: 340)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.background.secondary)
         .sheet(isPresented: $isShowingSettings) {
             AISettingsView(intelligence: intelligence)
@@ -65,8 +66,9 @@ struct IntelligencePanel: View {
             .help("AI 설정")
             .accessibilityLabel("AI 설정")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 16)
+        .padding(.top, 18)
+        .padding(.bottom, 12)
     }
 
     private var notConfigured: some View {
@@ -101,9 +103,11 @@ struct IntelligencePanel: View {
                             .foregroundStyle(.orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    let isCurrentRecordingActive = (intelligence.activeRecordingID == recording.id)
                     let progress =
-                        intelligence.status.isEmpty
-                        ? intelligence.translationProgress : intelligence.status
+                        isCurrentRecordingActive
+                        ? (intelligence.status.isEmpty ? intelligence.translationProgress : intelligence.status)
+                        : ""
                     if !progress.isEmpty {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
@@ -115,14 +119,16 @@ struct IntelligencePanel: View {
                     ForEach(recording.translations ?? []) { translation in
                         translationRow(translation)
                     }
-                    if !intelligence.streamedText.isEmpty {
+                    if isCurrentRecordingActive, !intelligence.streamedText.isEmpty {
                         liveAnswer
                     }
                     ForEach(recording.notes ?? []) { note in
                         savedNote(note)
                     }
-                    if intelligence.streamedText.isEmpty, (recording.notes ?? []).isEmpty,
-                        (recording.translations ?? []).isEmpty, !intelligence.isRunning
+                    if (!isCurrentRecordingActive || intelligence.streamedText.isEmpty),
+                        (recording.notes ?? []).isEmpty,
+                        (recording.translations ?? []).isEmpty,
+                        !(isCurrentRecordingActive && intelligence.isRunning)
                     {
                         Text("위에서 프롬프트를 골라 실행하거나, 아래에 질문을 입력하세요.")
                             .font(.caption)

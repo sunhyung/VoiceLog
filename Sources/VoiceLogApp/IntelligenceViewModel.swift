@@ -59,6 +59,9 @@ final class IntelligenceViewModel {
     // MARK: - Run state
 
     private(set) var isRunning = false
+    /// Which recording the current or most recent run belongs to, so navigating to another
+    /// recording does not display a different meeting's streamed answer.
+    private(set) var activeRecordingID: Recording.ID?
     /// Progress text for long meetings, which take more than one request.
     private(set) var status = ""
     /// The answer so far. Shown as it arrives so a slow local model does not look hung.
@@ -166,6 +169,7 @@ final class IntelligenceViewModel {
         }
 
         isRunning = true
+        activeRecordingID = recording.id
         status = ""
         streamedText = ""
         errorMessage = nil
@@ -244,6 +248,7 @@ final class IntelligenceViewModel {
         }
 
         isRunning = true
+        activeRecordingID = recording.id
         errorMessage = nil
         runningPromptTitle = "\(Self.languageName(languageIdentifier))(으)로 번역"
         translationProgress = ""
@@ -302,6 +307,7 @@ final class IntelligenceViewModel {
         streamedText = ""
         status = ""
         runningPromptTitle = ""
+        activeRecordingID = nil
     }
 
     // MARK: - Custom prompts

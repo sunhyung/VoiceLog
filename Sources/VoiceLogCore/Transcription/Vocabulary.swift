@@ -14,6 +14,21 @@ public struct VocabularyEntry: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// A rule to explicitly replace a known misrecognition pattern with the intended word.
+///
+/// For example, mapping "기톱" to "GitHub", "피아을" to "PR", or "백앤드" to "백엔드".
+public struct VocabularyReplacement: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var pattern: String
+    public var replacement: String
+
+    public init(id: UUID = UUID(), pattern: String, replacement: String) {
+        self.id = id
+        self.pattern = pattern
+        self.replacement = replacement
+    }
+}
+
 /// Names, jargon and product terms a recording is expected to contain.
 ///
 /// What a meeting transcript gets wrong is rarely grammar; it is the proper nouns the model has
@@ -22,16 +37,30 @@ public struct VocabularyEntry: Codable, Hashable, Sendable, Identifiable {
 /// by hand in every single recording.
 public struct Vocabulary: Codable, Hashable, Sendable {
     public var entries: [VocabularyEntry]
+    public var replacements: [VocabularyReplacement]
 
-    public init(entries: [VocabularyEntry] = []) {
+    public init(entries: [VocabularyEntry] = [], replacements: [VocabularyReplacement] = []) {
         self.entries = entries
+        self.replacements = replacements
     }
 
-    public init(terms: [String]) {
+    public init(terms: [String], replacements: [VocabularyReplacement] = []) {
         self.entries = terms.map { VocabularyEntry(text: $0) }
+        self.replacements = replacements
     }
 
-    public var isEmpty: Bool { phrases.isEmpty }
+    enum CodingKeys: String, CodingKey {
+        case entries
+        case replacements
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.entries = try container.decodeIfPresent([VocabularyEntry].self, forKey: .entries) ?? []
+        self.replacements = try container.decodeIfPresent([VocabularyReplacement].self, forKey: .replacements) ?? []
+    }
+
+    public var isEmpty: Bool { phrases.isEmpty && activeReplacements.isEmpty }
 
     /// The terms as the engines should receive them: trimmed, blanks removed, duplicates gone,
     /// in the order the user put them.
@@ -46,6 +75,19 @@ public struct Vocabulary: Codable, Hashable, Sendable {
             let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, seen.insert(text.lowercased()).inserted else { continue }
             result.append(text)
+        }
+        return result
+    }
+
+    /// Cleaned, non-empty replacement rules in order, deduplicated on the source pattern.
+    public var activeReplacements: [(pattern: String, replacement: String)] {
+        var seen: Set<String> = []
+        var result: [(pattern: String, replacement: String)] = []
+        for item in replacements {
+            let pat = item.pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rep = item.replacement.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !pat.isEmpty, !rep.isEmpty, seen.insert(pat.lowercased()).inserted else { continue }
+            result.append((pattern: pat, replacement: rep))
         }
         return result
     }

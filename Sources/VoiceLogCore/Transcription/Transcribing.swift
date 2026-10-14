@@ -17,6 +17,15 @@ public protocol Transcribing: Sendable {
     /// - Returns: Words in chronological order. Anything the engine cannot time is dropped,
     ///   since an untimed word cannot be attributed to a speaker.
     func transcribe(fileURL: URL, locale: Locale) async throws -> [TimedWord]
+
+    /// Transcribes with an optional context prompt biasing the recognition toward specific terms.
+    func transcribe(fileURL: URL, locale: Locale, prompt: String?) async throws -> [TimedWord]
+}
+
+public extension Transcribing {
+    func transcribe(fileURL: URL, locale: Locale, prompt: String?) async throws -> [TimedWord] {
+        try await transcribe(fileURL: fileURL, locale: locale)
+    }
 }
 
 /// The speech-recognition backends VoiceLog can use.

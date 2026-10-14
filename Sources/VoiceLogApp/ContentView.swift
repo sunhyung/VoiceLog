@@ -357,67 +357,140 @@ private struct VocabularySheet: View {
     @Binding var vocabulary: Vocabulary
     @Environment(\.dismiss) private var dismiss
 
+    private enum SheetTab: String, CaseIterable, Identifiable {
+        case terms = "등록 용어"
+        case replacements = "치환 규칙"
+        var id: String { rawValue }
+    }
+
+    @State private var selectedTab: SheetTab = .terms
     @State private var draft = ""
+    @State private var patternDraft = ""
+    @State private var replacementDraft = ""
     @FocusState private var isDraftFocused: Bool
+    @FocusState private var isPatternFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("사용자 사전")
-                .font(.headline)
-            Text(
-                "회의에 나오는 사람 이름, 제품명, 사내 용어를 등록하세요. 전사할 때 이 낱말들을 우선해서 알아듣습니다."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 6) {
-                TextField("낱말 또는 문구", text: $draft)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isDraftFocused)
-                    .onSubmit(add)
-                Button("추가", action: add)
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-
-            if vocabulary.entries.isEmpty {
-                Text("아직 등록된 낱말이 없습니다.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 160)
-            } else {
-                List {
-                    ForEach($vocabulary.entries) { $entry in
-                        HStack {
-                            TextField("낱말", text: $entry.text)
-                                .textFieldStyle(.plain)
-                            Button {
-                                vocabulary.entries.removeAll { $0.id == entry.id }
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("삭제")
-                            .accessibilityLabel("용어 삭제")
-                        }
+            HStack {
+                Text("사용자 사전")
+                    .font(.headline)
+                Spacer()
+                Picker("사전 구분", selection: $selectedTab) {
+                    ForEach(SheetTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
                     }
                 }
-                .frame(minHeight: 160)
+                .pickerStyle(.segmented)
+                .frame(width: 180)
             }
 
-            // The engines are told a bounded amount of context, so a glossary can outgrow what
-            // fits. Saying which terms actually reach the recogniser beats silently ignoring
-            // the tail of the list.
-            if let prompt = VocabularyPrompt.text(for: vocabulary.phrases),
-                prompt.count < vocabulary.phrases.joined(separator: ", ").count
-            {
-                Label(
-                    "낱말이 많아 앞에서부터 일부만 전달됩니다. 중요한 낱말을 위로 올려 두세요.",
-                    systemImage: "info.circle"
+            if selectedTab == .terms {
+                Text(
+                    "회의에 나오는 사람 이름, 제품명, 사내 용어를 등록하세요. 전사할 때 이 낱말들을 우선해서 알아듣습니다."
                 )
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 6) {
+                    TextField("낱말 또는 문구", text: $draft)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isDraftFocused)
+                        .onSubmit(add)
+                    Button("추가", action: add)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                if vocabulary.entries.isEmpty {
+                    Text("아직 등록된 낱말이 없습니다.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                } else {
+                    List {
+                        ForEach($vocabulary.entries) { $entry in
+                            HStack {
+                                TextField("낱말", text: $entry.text)
+                                    .textFieldStyle(.plain)
+                                Button {
+                                    vocabulary.entries.removeAll { $0.id == entry.id }
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("삭제")
+                                .accessibilityLabel("용어 삭제")
+                            }
+                        }
+                    }
+                    .frame(minHeight: 160)
+                }
+
+                if let prompt = VocabularyPrompt.text(for: vocabulary.phrases),
+                    prompt.count < vocabulary.phrases.joined(separator: ", ").count
+                {
+                    Label(
+                        "낱말이 많아 앞에서부터 일부만 전달됩니다. 중요한 낱말을 위로 올려 두세요.",
+                        systemImage: "info.circle"
+                    )
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Text(
+                    "자주 오인식되는 발음과 올바른 표기를 지정하세요. 전사 후 해당 패턴을 100% 치환합니다 (예: 기톱 ➔ GitHub)."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 6) {
+                    TextField("오인식 (예: 기톱)", text: $patternDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isPatternFocused)
+                    Image(systemName: "arrow.right")
+                        .foregroundStyle(.secondary)
+                    TextField("올바른 표기 (예: GitHub)", text: $replacementDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addReplacement)
+                    Button("추가", action: addReplacement)
+                        .disabled(
+                            patternDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || replacementDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+                }
+
+                if vocabulary.replacements.isEmpty {
+                    Text("아직 등록된 치환 규칙이 없습니다.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                } else {
+                    List {
+                        ForEach($vocabulary.replacements) { $rule in
+                            HStack {
+                                TextField("오인식", text: $rule.pattern)
+                                    .textFieldStyle(.plain)
+                                Image(systemName: "arrow.right")
+                                    .foregroundStyle(.secondary)
+                                    .font(.caption)
+                                TextField("올바른 표기", text: $rule.replacement)
+                                    .textFieldStyle(.plain)
+                                Button {
+                                    vocabulary.replacements.removeAll { $0.id == rule.id }
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("삭제")
+                                .accessibilityLabel("치환 규칙 삭제")
+                            }
+                        }
+                    }
+                    .frame(minHeight: 160)
+                }
             }
 
             HStack {
@@ -427,7 +500,7 @@ private struct VocabularySheet: View {
             }
         }
         .padding(20)
-        .frame(minWidth: 420)
+        .frame(minWidth: 460)
         .onAppear { isDraftFocused = true }
     }
 
@@ -437,6 +510,16 @@ private struct VocabularySheet: View {
         vocabulary.entries.append(VocabularyEntry(text: text))
         draft = ""
         isDraftFocused = true
+    }
+
+    private func addReplacement() {
+        let pat = patternDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rep = replacementDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !pat.isEmpty, !rep.isEmpty else { return }
+        vocabulary.replacements.append(VocabularyReplacement(pattern: pat, replacement: rep))
+        patternDraft = ""
+        replacementDraft = ""
+        isPatternFocused = true
     }
 }
 
@@ -467,6 +550,8 @@ private struct RecorderPanel: View {
                 }
                 Spacer(minLength: 0)
             }
+
+            modelStatusView
 
             if let fraction = progressFraction {
                 ProgressView(value: fraction)
@@ -812,13 +897,14 @@ private struct RecorderPanel: View {
     /// engine is selected, so there is nothing to warn about.
     @ViewBuilder
     private var vocabularyControl: some View {
+        let count = model.vocabulary.phrases.count + model.vocabulary.activeReplacements.count
         VStack(alignment: .leading, spacing: 4) {
             Button {
                 isEditingVocabulary = true
             } label: {
                 Label(
                     model.vocabulary.isEmpty
-                        ? "사용자 사전…" : "사용자 사전 (\(model.vocabulary.phrases.count)개)",
+                        ? "사용자 사전…" : "사용자 사전 (\(count)개)",
                     systemImage: "character.book.closed"
                 )
                 .frame(maxWidth: .infinity)
@@ -852,7 +938,15 @@ private struct RecorderPanel: View {
     private var statusDetail: String {
         switch model.phase {
         case .idle:
-            return model.modelsReady ? "녹음할 준비가 되었습니다." : "모델을 내려받는 중입니다…"
+            if model.modelsReady {
+                return "녹음할 준비가 되었습니다."
+            }
+            // A failed download used to read as an in-progress one forever, because the
+            // error never left the log. The two states get different sentences now.
+            if model.modelErrorMessage != nil {
+                return "모델 준비에 실패했습니다."
+            }
+            return "모델을 내려받는 중입니다…"
         case .recording:
             var tracks = ["마이크"]
             if model.capturesSystemAudio { tracks.append("시스템 오디오") }
@@ -861,6 +955,28 @@ private struct RecorderPanel: View {
             return "\(filename) · \(Int(fraction * 100))%"
         case .processing(_, let fraction):
             return "\(Int(fraction * 100))% 완료"
+        }
+    }
+
+    /// The failure behind "모델 준비에 실패했습니다", with a way out.
+    ///
+    /// Shown inline rather than as an alert: the app still records and imports (the pipeline
+    /// re-attempts the download when it actually needs the models), so this is not blocking
+    /// enough to interrupt, but it is specific enough to deserve the real reason and a retry.
+    @ViewBuilder
+    private var modelStatusView: some View {
+        if model.phase == .idle, let error = model.modelErrorMessage {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(error)
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                Button("모델 다운로드 다시 시도") {
+                    Task { await model.prepareModels() }
+                }
+                .controlSize(.small)
+            }
         }
     }
 

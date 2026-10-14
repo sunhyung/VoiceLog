@@ -167,4 +167,54 @@ struct VocabularyCorrectionTests {
 
         #expect(result == input)
     }
+
+    @Test("explicit replacement replaces single word with particle attachment")
+    func replacesSingleWordWithParticle() {
+        let input = words([("기톱에서", 0.0, 0.4), (" 코드", 0.5, 0.8), (" 리뷰", 0.9, 1.2)])
+        let vocab = Vocabulary(
+            terms: [],
+            replacements: [VocabularyReplacement(pattern: "기톱", replacement: "GitHub")])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: vocab)
+
+        #expect(result.map(\.text) == ["GitHub에서", " 코드", " 리뷰"])
+        #expect(result[0].range.start == 0.0)
+        #expect(result[0].range.end == 0.4)
+    }
+
+    @Test("explicit replacement handles multi-word pattern and preserves timing")
+    func replacesMultiWordPattern() {
+        let input = words([("티비", 0.0, 0.3), (" 스키마를", 0.4, 0.9), (" 수정합니다", 1.0, 1.5)])
+        let vocab = Vocabulary(
+            terms: [],
+            replacements: [VocabularyReplacement(pattern: "티비 스키마", replacement: "DB 스키마")])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: vocab)
+
+        #expect(result.count == 2)
+        #expect(result[0].text == "DB 스키마를")
+        #expect(result[0].range.start == 0.0)
+        #expect(result[0].range.end == 0.9)
+        #expect(result[1].text == " 수정합니다")
+    }
+
+    @Test("two-tier correction applies explicit replacement first and fuzzy jamo matching second")
+    func twoTierCorrection() {
+        let input = words([
+            ("기톱에", 0.0, 0.4),
+            (" 나무진님이", 0.5, 1.0),
+            (" 피아을을", 1.1, 1.5),
+            (" 올렸습니다", 1.6, 2.0)
+        ])
+        let vocab = Vocabulary(
+            terms: ["남우진"],
+            replacements: [
+                VocabularyReplacement(pattern: "기톱", replacement: "GitHub"),
+                VocabularyReplacement(pattern: "피아을", replacement: "PR")
+            ])
+
+        let result = VocabularyCorrection.apply(input, vocabulary: vocab)
+
+        #expect(result.map(\.text) == ["GitHub에", " 남우진님이", " PR을", " 올렸습니다"])
+    }
 }

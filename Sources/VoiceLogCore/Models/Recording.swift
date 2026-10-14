@@ -229,6 +229,192 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// A copy with one segment split into two at a specific timestamp.
+    ///
+    /// Useful when the recognizer lumped two distinct thoughts together or when a speaker change
+    /// occurred mid-segment. The split time must fall strictly within the segment's duration.
+    public func splittingSegment(
+        withID id: UUID,
+        atTime splitTime: TimeInterval,
+        prefixText: String,
+        suffixText: String
+    ) -> Recording {
+        let prefixTrimmed = prefixText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let suffixTrimmed = suffixText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prefixTrimmed.isEmpty, !suffixTrimmed.isEmpty,
+            let index = segments.firstIndex(where: { $0.id == id })
+        else { return self }
+
+        let original = segments[index]
+        guard splitTime > original.range.start, splitTime < original.range.end else {
+            return self
+        }
+
+        let first = TranscriptSegment(
+            id: UUID(),
+            track: original.track,
+            speakerID: original.speakerID,
+            range: TimeRange(start: original.range.start, end: splitTime),
+            text: prefixTrimmed,
+            isFinal: original.isFinal)
+
+        let second = TranscriptSegment(
+            id: UUID(),
+            track: original.track,
+            speakerID: original.speakerID,
+            range: TimeRange(start: splitTime, end: original.range.end),
+            text: suffixTrimmed,
+            isFinal: original.isFinal)
+
+        var copy = self
+        copy.segments.remove(at: index)
+        copy.segments.insert(contentsOf: [first, second], at: index)
+
+        if let existingTranslations = copy.translations {
+            let oldKey = original.id.uuidString
+            let firstKey = first.id.uuidString
+            let secondKey = second.id.uuidString
+            let totalChars = max(1, prefixTrimmed.count + suffixTrimmed.count)
+            let ratio = Double(prefixTrimmed.count) / Double(totalChars)
+
+            copy.translations = existingTranslations.map { translation in
+                var updated = translation
+                guard let translatedText = updated.texts.removeValue(forKey: oldKey) else {
+                    return updated
+                }
+                let (t1, t2) = Self.splitTranslatedText(translatedText, ratio: ratio)
+                if !t1.isEmpty { updated.texts[firstKey] = t1 }
+                if !t2.isEmpty { updated.texts[secondKey] = t2 }
+                return updated
+            }
+        }
+
+        return copy
+    }
+
+    /// Splits a translated sentence proportionally near `ratio` along a whitespace or punctuation
+    /// boundary when possible, falling back to a character split so neither half loses its
+    /// translation when a segment is divided.
+    private static func splitTranslatedText(_ text: String, ratio: Double) -> (String, String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return (trimmed, trimmed) }
+
+        let clampedRatio = min(max(ratio, 0.1), 0.9)
+        let targetOffset = max(1, min(trimmed.count - 1, Int(round(Double(trimmed.count) * clampedRatio))))
+
+        // Prefer the nearest whitespace boundary so Latin/Korean words are not cut in half.
+        let chars = Array(trimmed)
+        var bestSplit: Int?
+        var bestDistance = Int.max
+        for i in 1..<chars.count where chars[i].isWhitespace {
+            let dist = abs(i - targetOffset)
+            if dist < bestDistance {
+                bestDistance = dist
+                bestSplit = i
+            }
+        }
+
+        let splitOffset = bestSplit ?? targetOffset
+        let firstPart = String(chars[..<splitOffset]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let secondPart = String(chars[splitOffset...]).trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if firstPart.isEmpty || secondPart.isEmpty {
+            let fallbackFirst = String(chars[..<targetOffset]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackSecond = String(chars[targetOffset...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (
+                fallbackFirst.isEmpty ? trimmed : fallbackFirst,
+                fallbackSecond.isEmpty ? trimmed : fallbackSecond
+            )
+        }
+        return (firstPart, secondPart)
+    }
+
+    /// A copy with one segment split into two at a text cursor character offset.
+    ///
+    /// The timestamp is calculated proportionally based on the character position.
+    public func splittingSegment(
+        withID id: UUID,
+        atCharacterOffset offset: Int
+    ) -> Recording {
+        guard let segment = segments.first(where: { $0.id == id }) else { return self }
+        let text = segment.text
+        guard offset > 0, offset < text.count else { return self }
+
+        let index = text.index(text.startIndex, offsetBy: offset)
+        let prefix = String(text[..<index])
+        let suffix = String(text[index...])
+
+        let fraction = Double(offset) / Double(text.count)
+        let duration = segment.range.end - segment.range.start
+        let splitTime = segment.range.start + fraction * duration
+
+        return splittingSegment(
+            withID: id,
+            atTime: splitTime,
+            prefixText: prefix,
+            suffixText: suffix)
+    }
+
+    /// A copy with two segments merged into one.
+    ///
+    /// The merged segment takes the earlier start time, the later end time, and joins the texts.
+    /// Both segments must belong to the same audio track; merging a microphone segment with a
+    /// system-audio segment would create a single segment whose playback can only play one file.
+    public func mergingSegments(firstID: UUID, secondID: UUID) -> Recording {
+        guard firstID != secondID,
+            let first = segments.first(where: { $0.id == firstID }),
+            let second = segments.first(where: { $0.id == secondID }),
+            first.track == second.track
+        else { return self }
+
+        let earlier = first.range.start <= second.range.start ? first : second
+        let later = first.range.start <= second.range.start ? second : first
+
+        let mergedStart = min(first.range.start, second.range.start)
+        let mergedEnd = max(first.range.end, second.range.end)
+        let mergedText = "\(earlier.text.trimmingCharacters(in: .whitespacesAndNewlines)) \(later.text.trimmingCharacters(in: .whitespacesAndNewlines))"
+
+        let merged = TranscriptSegment(
+            id: UUID(),
+            track: earlier.track,
+            speakerID: earlier.speakerID,
+            range: TimeRange(start: mergedStart, end: mergedEnd),
+            text: mergedText,
+            isFinal: earlier.isFinal && later.isFinal)
+
+        var copy = self
+        var newSegments: [TranscriptSegment] = []
+        for seg in segments {
+            if seg.id == earlier.id {
+                newSegments.append(merged)
+            } else if seg.id == later.id {
+                continue
+            } else {
+                newSegments.append(seg)
+            }
+        }
+        copy.segments = newSegments
+
+        if let existingTranslations = copy.translations {
+            let earlierKey = earlier.id.uuidString
+            let laterKey = later.id.uuidString
+            let mergedKey = merged.id.uuidString
+            copy.translations = existingTranslations.map { translation in
+                var updated = translation
+                let t1 = updated.texts.removeValue(forKey: earlierKey)
+                let t2 = updated.texts.removeValue(forKey: laterKey)
+                if let t1, let t2 {
+                    updated.texts[mergedKey] = "\(t1.trimmingCharacters(in: .whitespacesAndNewlines)) \(t2.trimmingCharacters(in: .whitespacesAndNewlines))"
+                } else if let single = t1 ?? t2 {
+                    updated.texts[mergedKey] = single
+                }
+                return updated
+            }
+        }
+
+        return copy.droppingSilentSpeakers()
+    }
+
     /// A copy with one generated note added, newest first.
     ///
     /// Notes accumulate rather than replace: running "요약" and then "액션 아이템" should leave
