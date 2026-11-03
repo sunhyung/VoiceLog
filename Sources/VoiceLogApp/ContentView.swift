@@ -224,12 +224,9 @@ private struct LibraryView: View {
                         windowState: windowState
                     )
                     // The window title follows the open recording: with a unified toolbar
-                    // this is what names the window.
+                    // this is what names the window. We keep it as a clean single title and
+                    // omit navigationSubtitle to avoid double date rows and toolbar bloat.
                     .navigationTitle(recording.title)
-                    .navigationSubtitle(
-                        Text(
-                            recording.createdAt,
-                            format: .dateTime.year().month().day().hour().minute()))
                 } else {
                     ContentUnavailableView(
                         "녹음을 찾을 수 없습니다",

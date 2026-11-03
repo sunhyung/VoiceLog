@@ -69,10 +69,6 @@ struct TranscriptView: View {
                     model: model, intelligence: intelligence, recording: recording)
             }
         }
-        // In a unified-toolbar NavigationStack on macOS 26, a non-scrolling root HStack sits
-        // directly beneath the toolbar controls with zero breathing room. A top safe-area inset
-        // keeps both the transcript header and the AI panel header clear of the toolbar.
-        .safeAreaPadding(.top, 12)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -254,7 +250,6 @@ struct TranscriptView: View {
             Label(note.message, systemImage: "person.2.slash")
                 .font(.caption)
                 .foregroundStyle(Color.orange)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if note == .collapsedToOneSpeaker {
@@ -309,8 +304,8 @@ struct TranscriptView: View {
 
             transport
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
         .padding(.bottom, 16)
     }
 
@@ -487,7 +482,7 @@ struct TranscriptView: View {
     /// cannot know which one is the person holding the Mac.
     private var speakerLegend: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            SpeakerFlowLayout(horizontalSpacing: 10, verticalSpacing: 6) {
                 ForEach(recording.speakers) { speaker in
                     // The merge control lives on the chip itself as a visible menu, not a
                     // right-click: this chip is mostly a TextField, and on macOS a
@@ -516,7 +511,6 @@ struct TranscriptView: View {
             )
             .font(.caption2)
             .foregroundStyle(.tertiary)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1199,6 +1193,84 @@ final class TrackPlayer {
     private func stopTicking() {
         ticker?.invalidate()
         ticker = nil
+    }
+}
+
+// MARK: - Speaker flow layout
+
+/// Wraps speaker chips onto multiple lines when a meeting has many participants, without
+/// inflating the split-view column's minimum width or minimum height during AppKit's
+/// zero-width fitting probe.
+private struct SpeakerFlowLayout: Layout {
+    var horizontalSpacing: CGFloat = 10
+    var verticalSpacing: CGFloat = 6
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+
+        // During AppKit's minimum-size probe (`proposal.width == 0`), report the single
+        // widest chip and single row height so the enclosing NSSplitView column can shrink
+        // freely instead of locking its minimum width or height to all chips stacked.
+        guard let maxWidth = proposal.width, maxWidth > 0, maxWidth.isFinite else {
+            let maxChipWidth = sizes.map(\.width).max() ?? 0
+            let maxChipHeight = sizes.map(\.height).max() ?? 0
+            return CGSize(width: maxChipWidth, height: maxChipHeight)
+        }
+
+        var rowWidth: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var totalHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+
+        for size in sizes {
+            let neededWidth = rowWidth == 0 ? size.width : rowWidth + horizontalSpacing + size.width
+            if rowWidth > 0, neededWidth > maxWidth {
+                maxRowWidth = max(maxRowWidth, rowWidth)
+                totalHeight += rowHeight + verticalSpacing
+                rowWidth = size.width
+                rowHeight = size.height
+            } else {
+                rowWidth = neededWidth
+                rowHeight = max(rowHeight, size.height)
+            }
+        }
+        maxRowWidth = max(maxRowWidth, rowWidth)
+        totalHeight += rowHeight
+
+        return CGSize(width: max(maxRowWidth, maxWidth), height: totalHeight)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.minX + maxWidth {
+                x = bounds.minX
+                y += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: x, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(size)
+            )
+            x += size.width + horizontalSpacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 

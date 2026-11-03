@@ -67,7 +67,7 @@ struct IntelligencePanel: View {
             .accessibilityLabel("AI 설정")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 18)
+        .padding(.top, 24)
         .padding(.bottom, 12)
     }
 
@@ -81,7 +81,6 @@ struct IntelligencePanel: View {
             )
             .font(.caption)
             .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
             Button("설정 열기") { isShowingSettings = true }
                 .controlSize(.small)
             Spacer()
