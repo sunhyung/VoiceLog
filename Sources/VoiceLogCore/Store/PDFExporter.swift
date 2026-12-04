@@ -155,12 +155,16 @@ public enum PDFExporter {
                 return CTParagraphStyleCreate(settings, settings.count)
             }
 
-        var attributes: [NSAttributedString.Key: Any] = [.paragraphStyle: paragraph]
-        if let font { attributes[.font] = font }
+        var attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTParagraphStyleAttributeName as String): paragraph
+        ]
+        if let font {
+            attributes[NSAttributedString.Key(kCTFontAttributeName as String)] = font
+        }
         if let color = CGColor(
             colorSpace: CGColorSpaceCreateDeviceGray(), components: [grey, 1])
         {
-            attributes[.foregroundColor] = color
+            attributes[NSAttributedString.Key(kCTForegroundColorAttributeName as String)] = color
         }
 
         return NSAttributedString(string: text, attributes: attributes)

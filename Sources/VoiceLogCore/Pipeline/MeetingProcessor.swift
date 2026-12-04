@@ -33,6 +33,11 @@ public actor MeetingProcessor {
     /// Whether to condition audio with high-pass filtering, normalization, and silence masking.
     public var preprocessesAudio: Bool
 
+    /// Whether to detect and suppress speakerphone acoustic echo between the microphone and
+    /// system tracks in online meetings. Has no effect on headphone recordings or single-track
+    /// in-person meetings.
+    public var suppressesEcho: Bool
+
     /// Which speech recognizer produces this run's transcript.
     public let engine: TranscriptionEngine
 
@@ -59,7 +64,8 @@ public actor MeetingProcessor {
         diarizesMicrophoneTrack: Bool = false,
         vocabulary: Vocabulary = Vocabulary(),
         expectedSpeakers: Int? = nil,
-        preprocessesAudio: Bool = true
+        preprocessesAudio: Bool = true,
+        suppressesEcho: Bool = true
     ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
@@ -67,6 +73,7 @@ public actor MeetingProcessor {
         self.vocabulary = vocabulary
         self.expectedSpeakers = expectedSpeakers
         self.preprocessesAudio = preprocessesAudio
+        self.suppressesEcho = suppressesEcho
         self.diarization = DiarizationEngine(expectedSpeakers: expectedSpeakers)
     }
 
@@ -153,6 +160,29 @@ public actor MeetingProcessor {
         }
     }
 
+    private func maskEchoIfNeeded(
+        _ fileURL: URL,
+        analysis: EchoDetector.Analysis
+    ) -> (url: URL, cleanup: () -> Void) {
+        guard analysis.isEchoPresent else { return (fileURL, {}) }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voicelog_echo_\(UUID().uuidString).wav")
+        do {
+            let masked = try EchoDetector.maskPureEcho(
+                microphoneURL: fileURL, analysis: analysis, outputURL: tempURL)
+            if masked > 0 {
+                return (tempURL, { try? FileManager.default.removeItem(at: tempURL) })
+            }
+            try? FileManager.default.removeItem(at: tempURL)
+            return (fileURL, {})
+        } catch {
+            log.warning(
+                "Echo masking failed (\(error.localizedDescription)); using raw microphone audio.")
+            try? FileManager.default.removeItem(at: tempURL)
+            return (fileURL, {})
+        }
+    }
+
     public func process(
         capture: CaptureResult,
         locale: Locale,
@@ -166,39 +196,74 @@ public actor MeetingProcessor {
         onProgress?(Progress(stage: .preparingModels, fraction: 0))
         try await prepareModels(locale: locale)
 
-        var groups: [[TranscriptSegment]] = []
-
         // A track with nothing on it is skipped outright. An in-person meeting records a
         // silent system track, and Whisper spends about 1.4x the recording's length chewing
         // through silence to return nothing.
         let prompt = VocabularyPrompt.text(for: vocabulary.phrases)
 
-        if let micURL = capture.microphoneTrackURL, AudioProbe.containsAudibleSound(micURL) {
-            let (audioURL, cleanup) = conditionAudioIfNeeded(micURL)
-            defer { cleanup() }
-
-            onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
-            let transcribed = try await transcriber.transcribe(fileURL: audioURL, locale: locale, prompt: prompt)
-            let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
-
-            var spans: [DiarizedSpan] = []
-            if diarizesMicrophoneTrack {
-                onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.3))
-                spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "room")
-            }
-
-            groups.append(
-                TranscriptMerger.merge(
-                    words: words, with: spans, track: .microphone,
-                    fallbackSpeakerID: Speaker.localUserID))
+        let audibleMicURL = capture.microphoneTrackURL.flatMap {
+            AudioProbe.containsAudibleSound($0) ? $0 : nil
+        }
+        let audibleSystemURL = capture.systemTrackURL.flatMap {
+            AudioProbe.containsAudibleSound($0) ? $0 : nil
         }
 
-        if let systemURL = capture.systemTrackURL, AudioProbe.containsAudibleSound(systemURL) {
+        // Analyze raw (un-normalized) tracks for speakerphone echo in online call mode.
+        let echoAnalysis: EchoDetector.Analysis
+        if suppressesEcho, !diarizesMicrophoneTrack,
+            let micURL = audibleMicURL, let systemURL = audibleSystemURL
+        {
+            echoAnalysis = EchoDetector.analyze(microphoneURL: micURL, systemURL: systemURL)
+            if echoAnalysis.isEchoPresent {
+                log.info(
+                    """
+                    Speakerphone echo detected (lag=\(echoAnalysis.primaryLagMilliseconds)ms, \
+                    leakGain=\(echoAnalysis.medianLeakGain, format: .fixed(precision: 2)), \
+                    activeWindows=\(echoAnalysis.activeWindows)).
+                    """)
+            }
+        } else {
+            echoAnalysis = .none
+        }
+
+        var micSegments: [TranscriptSegment] = []
+        if let micURL = audibleMicURL {
+            let (echoMaskedURL, cleanupEcho) = maskEchoIfNeeded(micURL, analysis: echoAnalysis)
+            defer { cleanupEcho() }
+
+            // If pure-echo masking silenced the entire mic track (local user never spoke on
+            // speakerphone), skip transcribing it outright.
+            if AudioProbe.containsAudibleSound(echoMaskedURL) {
+                let (audioURL, cleanup) = conditionAudioIfNeeded(echoMaskedURL)
+                defer { cleanup() }
+
+                onProgress?(Progress(stage: .transcribingMicrophone, fraction: 0.1))
+                let transcribed = try await transcriber.transcribe(
+                    fileURL: audioURL, locale: locale, prompt: prompt)
+                let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
+
+                var spans: [DiarizedSpan] = []
+                if diarizesMicrophoneTrack {
+                    onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.3))
+                    spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "room")
+                }
+
+                micSegments = TranscriptMerger.merge(
+                    words: words, with: spans, track: .microphone,
+                    fallbackSpeakerID: Speaker.localUserID)
+            } else {
+                log.info("Microphone track contained only speakerphone echo; skipping mic transcription.")
+            }
+        }
+
+        var systemSegments: [TranscriptSegment] = []
+        if let systemURL = audibleSystemURL {
             let (audioURL, cleanup) = conditionAudioIfNeeded(systemURL)
             defer { cleanup() }
 
             onProgress?(Progress(stage: .transcribingSystemAudio, fraction: 0.4))
-            let transcribed = try await transcriber.transcribe(fileURL: audioURL, locale: locale, prompt: prompt)
+            let transcribed = try await transcriber.transcribe(
+                fileURL: audioURL, locale: locale, prompt: prompt)
             let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
@@ -207,11 +272,26 @@ public actor MeetingProcessor {
                     Progress(stage: .identifyingSpeakers, fraction: 0.65 + 0.3 * fraction))
             }
 
-            groups.append(
-                TranscriptMerger.merge(
-                    words: words, with: spans, track: .system,
-                    fallbackSpeakerID: "system-1"))
+            systemSegments = TranscriptMerger.merge(
+                words: words, with: spans, track: .system,
+                fallbackSpeakerID: "system-1")
         }
+
+        if echoAnalysis.isEchoPresent, !micSegments.isEmpty, !systemSegments.isEmpty {
+            let before = micSegments.count
+            micSegments = EchoSegmentFilter.filter(
+                microphoneSegments: micSegments,
+                systemSegments: systemSegments,
+                analysis: echoAnalysis)
+            let removed = before - micSegments.count
+            if removed > 0 {
+                log.info("Removed \(removed) residual speakerphone echo segment(s) from mic track.")
+            }
+        }
+
+        var groups: [[TranscriptSegment]] = []
+        if !micSegments.isEmpty { groups.append(micSegments) }
+        if !systemSegments.isEmpty { groups.append(systemSegments) }
 
         onProgress?(Progress(stage: .assembling, fraction: 0.97))
         let output = TranscriptAssembly.combine(groups, localUserName: localUserName)

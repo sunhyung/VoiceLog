@@ -48,12 +48,18 @@ public enum CanonicalAudio {
 /// Audio arrives on real-time-ish callback threads, so every buffer is copied and handed to a
 /// private serial queue; nothing blocks the capture thread and writes stay strictly ordered.
 ///
-/// The two tracks of a meeting rarely start at the same instant — ScreenCaptureKit takes
-/// longer to spin up than `AVAudioEngine`. `append(_:atSessionTime:)` pads the head of the
-/// file with silence for the first buffer's offset, which keeps *file time == session time*
-/// for every track. That invariant is what lets diarization timings (computed from the file)
-/// be compared directly against transcript timings from the other track.
+/// The two tracks of a meeting rarely start at the same instant, and an output device change
+/// (such as AirPods switching between A2DP and HFP) can briefly pause the system-audio tap while
+/// it rebuilds. `append(_:atSessionTime:)` pads the head of the file with silence for the first
+/// buffer's offset and pads any mid-session forward stall exceeding 250 ms, which keeps
+/// *file time == session time* for every track. That invariant is what lets diarization timings
+/// (computed from the file) and echo detection be compared directly against the other track.
 public final class TrackWriter: @unchecked Sendable {
+
+    /// Forward timestamp jumps larger than this (e.g., during a CoreAudio tap rebuild on a
+    /// Bluetooth HFP rate switch) are padded with silence so file time stays aligned to session time.
+    static let gapSilenceThreshold: TimeInterval = 0.25
+    private static let maxGapSilenceSeconds: TimeInterval = 3600
 
     public enum WriterError: Error, LocalizedError {
         case converterUnavailable(from: AVAudioFormat)
@@ -94,7 +100,8 @@ public final class TrackWriter: @unchecked Sendable {
     /// Queues `buffer` for conversion and writing.
     ///
     /// - Parameter sessionTime: When this buffer starts, in seconds since the capture session
-    ///   began. Only the first call's value is used, to size the leading silence.
+    ///   began. Used for leading silence on the first buffer and to pad mid-session stalls
+    ///   (e.g., when a CoreAudio tap rebuilds on an output device or sample-rate change).
     public func append(_ buffer: AVAudioPCMBuffer, atSessionTime sessionTime: TimeInterval) {
         guard let copy = buffer.deepCopy() else {
             log.error("Dropped a capture buffer: could not copy it off the callback thread.")
@@ -134,6 +141,12 @@ public final class TrackWriter: @unchecked Sendable {
             if leadingSilence > 0 {
                 try writeSilence(seconds: leadingSilence, to: file)
             }
+        } else if sessionTime > 0 {
+            let currentFileTime = Double(framesWritten) / CanonicalAudio.sampleRate
+            let gap = sessionTime - currentFileTime
+            if gap > Self.gapSilenceThreshold && gap < Self.maxGapSilenceSeconds {
+                try writeSilence(seconds: gap, to: file)
+            }
         }
 
         guard let converted = try convert(buffer), converted.frameLength > 0 else { return }
@@ -151,15 +164,20 @@ public final class TrackWriter: @unchecked Sendable {
     }
 
     private func writeSilence(seconds: TimeInterval, to file: AVAudioFile) throws {
-        let frames = AVAudioFrameCount(seconds * CanonicalAudio.sampleRate)
-        guard frames > 0,
-            let silence = AVAudioPCMBuffer(
-                pcmFormat: CanonicalAudio.processingFormat, frameCapacity: frames)
-        else { return }
-        silence.frameLength = frames
-        // A freshly allocated buffer is already zeroed, which is exactly silence.
-        try file.write(from: silence)
-        framesWritten += AVAudioFramePosition(frames)
+        var remaining = Int(seconds * CanonicalAudio.sampleRate)
+        let maxChunkFrames = Int(CanonicalAudio.sampleRate * 10)  // 10 s chunks
+        while remaining > 0 {
+            let chunk = AVAudioFrameCount(min(remaining, maxChunkFrames))
+            guard
+                let silence = AVAudioPCMBuffer(
+                    pcmFormat: CanonicalAudio.processingFormat, frameCapacity: chunk)
+            else { return }
+            silence.frameLength = chunk
+            // A freshly allocated buffer is already zeroed, which is exactly silence.
+            try file.write(from: silence)
+            framesWritten += AVAudioFramePosition(chunk)
+            remaining -= Int(chunk)
+        }
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer? {
@@ -221,6 +239,22 @@ extension AVAudioPCMBuffer {
 
         let channels = Int(format.channelCount)
         let frames = Int(frameLength)
+
+        if format.isInterleaved {
+            let srcList = UnsafeMutableAudioBufferListPointer(
+                UnsafeMutablePointer(mutating: audioBufferList))
+            let dstList = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+            guard srcList.count == dstList.count else { return nil }
+            for index in 0..<srcList.count {
+                let bytes = Int(min(srcList[index].mDataByteSize, dstList[index].mDataByteSize))
+                guard let srcData = srcList[index].mData, let dstData = dstList[index].mData else {
+                    return nil
+                }
+                memcpy(dstData, srcData, bytes)
+                dstList[index].mDataByteSize = UInt32(bytes)
+            }
+            return copy
+        }
 
         if let source = floatChannelData, let destination = copy.floatChannelData {
             for channel in 0..<channels {

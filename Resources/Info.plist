@@ -33,10 +33,12 @@
 	<key>NSHumanReadableCopyright</key>
 	<string>VoiceLog</string>
 
-	<!-- TCC prompts. Both are required: without them macOS terminates the app
+	<!-- TCC prompts. Required: without them macOS terminates the app or denies capture
 	     instead of showing a permission dialog. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>회의 중 내 목소리를 녹음하고 전사하기 위해 마이크를 사용합니다. 녹음과 전사는 모두 이 Mac 안에서만 처리됩니다.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>화상 회의의 상대방 음성을 녹음하고 전사하기 위해 시스템 오디오를 캡처합니다. 녹음과 전사는 모두 이 Mac 안에서만 처리됩니다.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>녹음된 회의 음성을 텍스트로 변환하기 위해 온디바이스 음성 인식을 사용합니다. 음성이 외부로 전송되지 않습니다.</string>
 
