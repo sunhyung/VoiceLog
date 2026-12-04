@@ -40,11 +40,10 @@ struct VoiceLogApp: App {
             AppCommands(model: model)
         }
 
-        // AI provider, key, and prompt library. Also reachable from the AI panel's gear
-        // button as a sheet; this is the discoverable front door (⌘,) that macOS users
-        // reach for without needing a recording selected first.
+        // Unified Settings window (⌘,): recording defaults, vocabulary, dictation/watch-folder
+        // automation, and AI provider/prompts. Keeps the main sidebar calm and uncluttered.
         Settings {
-            AISettingsView(intelligence: intelligence, showsDoneButton: false)
+            AppSettingsView(model: model, intelligence: intelligence, dictation: dictation)
         }
     }
 }

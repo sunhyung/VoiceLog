@@ -34,6 +34,7 @@ struct TranscriptView: View {
     @State private var scrollTarget: UUID?
     @State private var findDraft = ""
     @State private var replaceDraft = ""
+    @State private var isManagingSpeakers = false
     @FocusState private var isFindFocused: Bool
 
     var body: some View {
@@ -61,6 +62,10 @@ struct TranscriptView: View {
                     Divider()
                 }
                 transcript
+                if player.track != nil, player.duration > 0 {
+                    Divider()
+                    miniPlayerBar
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if showsAIPanel {
@@ -290,82 +295,127 @@ struct TranscriptView: View {
                     Task { await model.rename(recording, to: trimmed) }
                 }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
                 Text("·")
                 Text(durationText)
+                    .monospacedDigit()
+
+                if recording.speakers.count >= 4 {
+                    Text("·")
+                    Button {
+                        isManagingSpeakers.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "person.2")
+                                .font(.caption)
+                            Text("참석자 \(recording.speakers.count)명")
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.45), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help("참석자 이름 수정 및 합치기")
+                    .popover(isPresented: $isManagingSpeakers, arrowEdge: .bottom) {
+                        speakerManagerPopover
+                    }
+                }
             }
             .font(.callout)
             .foregroundStyle(.secondary)
 
-            if !recording.speakers.isEmpty {
+            if !recording.speakers.isEmpty, recording.speakers.count < 4 {
                 speakerLegend
             }
-
-            transport
         }
         .padding(.horizontal, 24)
-        .padding(.top, 24)
-        .padding(.bottom, 16)
+        .padding(.top, 20)
+        .padding(.bottom, 14)
     }
 
-    /// Play/pause, skip, and a scrubber for the loaded track.
+    /// Docked bottom mini player bar for the loaded track.
     ///
-    /// Only appears once something has been played: with two separate track files there is no
-    /// single thing "play" could mean until the user has picked a line to start from, and a
-    /// disabled transport sitting there permanently would be worse than none.
-    @ViewBuilder
-    private var transport: some View {
-        if player.track != nil, player.duration > 0 {
-            HStack(spacing: 10) {
-                Button {
-                    skip(forward: false)
-                } label: {
-                    Image(systemName: "backward.end.fill")
-                }
-                .help("이전 발언")
-                .accessibilityLabel("이전 발언")
-
-                Button {
-                    player.toggle()
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .frame(width: 14)
-                }
-                .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
-                .help(player.isPlaying ? "일시정지 (스페이스)" : "재생 (스페이스)")
-                .accessibilityLabel(player.isPlaying ? "일시정지" : "재생")
-
-                Button {
-                    skip(forward: true)
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                }
-                .help("다음 발언")
-                .accessibilityLabel("다음 발언")
-
-                Text(timecode(player.currentTime))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                Slider(
-                    value: Binding(
-                        get: { player.currentTime },
-                        set: { player.seek(to: $0) }),
-                    in: 0...max(player.duration, 0.1)
-                )
-                .controlSize(.small)
-
-                Text(timecode(player.duration))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-
-                Text(player.track == .microphone ? "내 마이크" : "상대 오디오")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+    /// Anchored below the transcript rather than inside the header so starting playback never
+    /// shifts the reading position, and includes a playback-speed toggle for scanning long calls.
+    private var miniPlayerBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                skip(forward: false)
+            } label: {
+                Image(systemName: "backward.end.fill")
             }
-            .buttonStyle(.borderless)
+            .help("이전 발언")
+            .accessibilityLabel("이전 발언")
+
+            Button {
+                player.toggle()
+            } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 14)
+            }
+            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
+            .help(player.isPlaying ? "일시정지 (스페이스)" : "재생 (스페이스)")
+            .accessibilityLabel(player.isPlaying ? "일시정지" : "재생")
+
+            Button {
+                skip(forward: true)
+            } label: {
+                Image(systemName: "forward.end.fill")
+            }
+            .help("다음 발언")
+            .accessibilityLabel("다음 발언")
+
+            Text(timecode(player.currentTime))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Slider(
+                value: Binding(
+                    get: { player.currentTime },
+                    set: { player.seek(to: $0) }),
+                in: 0...max(player.duration, 0.1)
+            )
+            .controlSize(.small)
+
+            Text(timecode(player.duration))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+
+            Button {
+                player.cycleRate()
+            } label: {
+                Text(player.rateLabel)
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.quaternary.opacity(0.5), in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .help("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)")
+
+            Text(player.track == .microphone ? "내 마이크" : "상대 오디오")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+
+            Button {
+                player.stop()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help("재생 닫기")
+            .accessibilityLabel("재생 닫기")
         }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     private var isTypingText: Bool {
@@ -481,37 +531,65 @@ struct TranscriptView: View {
     /// the transcript can gain a "나" — the diarizer separates the voices in a shared room but
     /// cannot know which one is the person holding the Mac.
     private var speakerLegend: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SpeakerFlowLayout(horizontalSpacing: 10, verticalSpacing: 6) {
-                ForEach(recording.speakers) { speaker in
-                    // The merge control lives on the chip itself as a visible menu, not a
-                    // right-click: this chip is mostly a TextField, and on macOS a
-                    // right-click there opens the field editor's cut/copy/paste menu —
-                    // a `.contextMenu` attached here never surfaced, which is why the old
-                    // "right-click to merge" hint pointed at nothing clickable.
-                    SpeakerNameField(
-                        speaker: speaker,
-                        mergeTargets: recording.speakers.filter { $0.id != speaker.id },
-                        onCommit: { newName in
-                            Task {
-                                await model.renameSpeaker(
-                                    withID: speaker.id, in: recording, to: newName)
-                            }
-                        },
-                        onMerge: { other in
-                            Task {
-                                await model.mergeSpeaker(
-                                    withID: speaker.id, into: other.id, in: recording)
-                            }
-                        })
-                }
+        SpeakerFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+            ForEach(recording.speakers) { speaker in
+                // The merge control lives on the chip itself as a visible menu, not a
+                // right-click: this chip is mostly a TextField, and on macOS a
+                // right-click there opens the field editor's cut/copy/paste menu.
+                SpeakerNameField(
+                    speaker: speaker,
+                    mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                    onCommit: { newName in
+                        Task {
+                            await model.renameSpeaker(
+                                withID: speaker.id, in: recording, to: newName)
+                        }
+                    },
+                    onMerge: { other in
+                        Task {
+                            await model.mergeSpeaker(
+                                withID: speaker.id, into: other.id, in: recording)
+                        }
+                    })
             }
-            Text(
-                "참석자 이름을 눌러 바꿀 수 있습니다. 본인은 ‘나’로 지정하세요. 한 사람이 둘로 나뉘었다면 이름 옆 … 메뉴에서 합치세요."
-            )
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
         }
+        .help("참석자 이름을 눌러 바꿀 수 있습니다. 한 사람이 둘로 나뉘었다면 이름 옆 … 메뉴에서 합치세요.")
+    }
+
+    private var speakerManagerPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("참석자 관리 (\(recording.speakers.count)명)")
+                .font(.headline)
+            Text("이름을 눌러 바꾸거나, 한 사람이 둘로 나뉘었다면 옆 … 메뉴에서 합치세요.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(recording.speakers) { speaker in
+                        SpeakerNameField(
+                            speaker: speaker,
+                            mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                            onCommit: { newName in
+                                Task {
+                                    await model.renameSpeaker(
+                                        withID: speaker.id, in: recording, to: newName)
+                                }
+                            },
+                            onMerge: { other in
+                                Task {
+                                    await model.mergeSpeaker(
+                                        withID: speaker.id, into: other.id, in: recording)
+                                }
+                            })
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+        }
+        .padding(14)
+        .frame(width: 260)
     }
 
     // MARK: - Transcript
@@ -888,6 +966,7 @@ private struct SegmentRow: View {
     let onMergeWithNext: (() -> Void)?
 
     @State private var isEditing = false
+    @State private var isHovered = false
     @State private var draft = ""
     @State private var isNamingSpeaker = false
     @State private var newSpeakerDraft = ""
@@ -913,6 +992,46 @@ private struct SegmentRow: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .help("이 지점부터 재생")
+
+                Spacer(minLength: 0)
+
+                // Subtle hover quick actions surface editing, playback, and split/merge controls
+                // without cluttering the page at rest or shifting row height.
+                HStack(spacing: 8) {
+                    Button {
+                        onPlay()
+                    } label: {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("이 지점부터 재생")
+
+                    Button {
+                        beginEditing()
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("텍스트 수정")
+
+                    Menu {
+                        segmentActionMenuItems
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("발언 작업")
+                }
+                .opacity(isHovered && !isEditing ? 1 : 0)
+                .allowsHitTesting(isHovered && !isEditing)
             }
 
             if isEditing {
@@ -948,40 +1067,7 @@ private struct SegmentRow: View {
                     // On the line itself, because that is where a misattribution is spotted —
                     // reading a sentence and knowing it was somebody else who said it.
                     .contextMenu {
-                        Button("텍스트 수정") { beginEditing() }
-                        if speakers.count > 1 {
-                            Menu("참석자 지정") {
-                                ForEach(speakers.filter { $0.id != segment.speakerID }) { other in
-                                    Button(other.displayName) { onAssignSpeaker(other.id) }
-                                }
-                            }
-                        }
-                        Button("새 참석자로 지정…") {
-                            newSpeakerDraft = ""
-                            isNamingSpeaker = true
-                        }
-                        Divider()
-                        if let onSplitAtCurrentTime {
-                            Button("현재 재생 위치에서 문장 분할") {
-                                onSplitAtCurrentTime()
-                            }
-                        }
-                        if onSplitAtTextOffset != nil {
-                            Button("특정 단어 위치에서 문장 분할…") {
-                                splitWordDraft = ""
-                                isSplittingByWord = true
-                            }
-                        }
-                        if let onMergeWithPrevious {
-                            Button("이전 문장과 합치기") {
-                                onMergeWithPrevious()
-                            }
-                        }
-                        if let onMergeWithNext {
-                            Button("다음 문장과 합치기") {
-                                onMergeWithNext()
-                            }
-                        }
+                        segmentActionMenuItems
                     }
                     .onTapGesture(count: 2) { beginEditing() }
             }
@@ -991,9 +1077,12 @@ private struct SegmentRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            isPlaying ? Color.accentColor.opacity(0.14) : .clear,
+            isPlaying
+                ? Color.accentColor.opacity(0.14)
+                : (isHovered ? Color.primary.opacity(0.035) : .clear),
             in: .rect(cornerRadius: 8)
         )
+        .onHover { isHovered = $0 }
         .overlay(alignment: .leading) {
             if isPlaying {
                 Capsule()
@@ -1053,6 +1142,44 @@ private struct SegmentRow: View {
         }
     }
 
+    @ViewBuilder
+    private var segmentActionMenuItems: some View {
+        Button("텍스트 수정") { beginEditing() }
+        if speakers.count > 1 {
+            Menu("참석자 지정") {
+                ForEach(speakers.filter { $0.id != segment.speakerID }) { other in
+                    Button(other.displayName) { onAssignSpeaker(other.id) }
+                }
+            }
+        }
+        Button("새 참석자로 지정…") {
+            newSpeakerDraft = ""
+            isNamingSpeaker = true
+        }
+        Divider()
+        if let onSplitAtCurrentTime {
+            Button("현재 재생 위치에서 문장 분할") {
+                onSplitAtCurrentTime()
+            }
+        }
+        if onSplitAtTextOffset != nil {
+            Button("특정 단어 위치에서 문장 분할…") {
+                splitWordDraft = ""
+                isSplittingByWord = true
+            }
+        }
+        if let onMergeWithPrevious {
+            Button("이전 문장과 합치기") {
+                onMergeWithPrevious()
+            }
+        }
+        if let onMergeWithNext {
+            Button("다음 문장과 합치기") {
+                onMergeWithNext()
+            }
+        }
+    }
+
     private func beginEditing() {
         draft = segment.text
         isEditing = true
@@ -1101,6 +1228,14 @@ final class TrackPlayer {
     /// Which of the recording's two files is loaded, so the transcript knows whose lines to
     /// follow. `nil` until something has been played.
     private(set) var track: AudioTrack?
+    /// Playback speed multiplier (`1.0`, `1.25`, `1.5`, `2.0`).
+    private(set) var rate: Float = 1.0
+
+    private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
+
+    var rateLabel: String {
+        rate == floor(rate) ? "\(Int(rate))x" : String(format: "%gx", rate)
+    }
 
     private var player: AVAudioPlayer?
     private var currentURL: URL?
@@ -1110,9 +1245,17 @@ final class TrackPlayer {
     /// that a long meeting is not re-laying-out the transcript sixty times a second.
     private static let tickInterval: TimeInterval = 0.1
 
+    func cycleRate() {
+        let idx = Self.supportedRates.firstIndex(of: rate) ?? 0
+        let next = Self.supportedRates[(idx + 1) % Self.supportedRates.count]
+        rate = next
+        player?.rate = next
+    }
+
     func play(url: URL, track: AudioTrack, from offset: TimeInterval) {
         load(url: url, track: track)
         guard let player else { return }
+        player.rate = rate
         player.currentTime = clamp(offset)
         currentTime = player.currentTime
         player.play()
@@ -1123,6 +1266,7 @@ final class TrackPlayer {
     /// Resumes where playback left off.
     func resume() {
         guard let player else { return }
+        player.rate = rate
         player.play()
         isPlaying = true
         startTicking()
@@ -1162,6 +1306,8 @@ final class TrackPlayer {
     private func load(url: URL, track: AudioTrack) {
         guard currentURL != url || player == nil else { return }
         player = try? AVAudioPlayer(contentsOf: url)
+        player?.enableRate = true
+        player?.rate = rate
         player?.prepareToPlay()
         currentURL = url
         self.track = track

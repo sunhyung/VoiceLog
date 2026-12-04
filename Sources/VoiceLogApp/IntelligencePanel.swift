@@ -14,6 +14,7 @@ struct IntelligencePanel: View {
 
     @State private var question = ""
     @State private var isShowingSettings = false
+    @State private var copiedNoteID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -67,7 +68,7 @@ struct IntelligencePanel: View {
             .accessibilityLabel("AI 설정")
         }
         .padding(.horizontal, 16)
-        .padding(.top, 24)
+        .padding(.top, 20)
         .padding(.bottom, 12)
     }
 
@@ -129,10 +130,7 @@ struct IntelligencePanel: View {
                         (recording.translations ?? []).isEmpty,
                         !(isCurrentRecordingActive && intelligence.isRunning)
                     {
-                        Text("위에서 프롬프트를 골라 실행하거나, 아래에 질문을 입력하세요.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        quickStartChips
                     }
                 }
                 .padding(14)
@@ -217,6 +215,43 @@ struct IntelligencePanel: View {
         .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8))
     }
 
+    private var quickStartChips: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(recording.segments.isEmpty ? "전사된 내용이 있어야 AI를 실행할 수 있습니다." : "빠른 실행")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if !recording.segments.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(intelligence.prompts.prefix(4))) { prompt in
+                        Button {
+                            run(prompt)
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sparkles")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.accentColor)
+                                Text(prompt.title)
+                                    .font(.callout)
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(intelligence.isRunning)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// The answer as it arrives. Unsaved until the run finishes — a half-written summary is
     /// not worth persisting, and saving it would clutter the list with fragments.
     private var liveAnswer: some View {
@@ -234,18 +269,15 @@ struct IntelligencePanel: View {
                         .font(.caption)
                 }
             }
-            Text(intelligence.streamedText)
-                .font(.callout)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownNoteView(text: intelligence.streamedText)
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
     }
 
     private func savedNote(_ note: IntelligenceNote) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(note.promptTitle)
                     .font(.caption.weight(.semibold))
@@ -254,6 +286,23 @@ struct IntelligencePanel: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(note.text, forType: .string)
+                    copiedNoteID = note.id
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        if copiedNoteID == note.id { copiedNoteID = nil }
+                    }
+                } label: {
+                    Image(systemName: copiedNoteID == note.id ? "checkmark" : "doc.on.doc")
+                        .font(.caption)
+                        .foregroundStyle(copiedNoteID == note.id ? Color.green : Color.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("복사")
+                .accessibilityLabel("노트 복사")
+
                 Menu {
                     Button("복사") {
                         NSPasteboard.general.clearContents()
@@ -264,23 +313,21 @@ struct IntelligencePanel: View {
                     }
                 } label: {
                     Image(systemName: "ellipsis")
+                        .foregroundStyle(.secondary)
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .accessibilityLabel("노트 작업")
             }
-            Text(note.text)
-                .font(.callout)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+            MarkdownNoteView(text: note.text)
             // The model is recorded because answers are not reproducible across models, and it
             // is the first thing worth knowing when one looks wrong.
             Text(note.model)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
-        .padding(10)
+        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8))
     }
@@ -339,5 +386,94 @@ struct IntelligencePanel: View {
                 intelligence.clearOutput()
             }
         }
+    }
+}
+
+// MARK: - Lightweight Markdown Renderer
+
+/// Renders LLM-generated Markdown notes (headings, bullet/numbered lists, inline emphasis/code)
+/// without pulling in a web view or third-party parser.
+private struct MarkdownNoteView: View {
+    let text: String
+
+    private enum Block: Identifiable {
+        case heading(id: Int, level: Int, text: String)
+        case bullet(id: Int, marker: String, text: String)
+        case paragraph(id: Int, text: String)
+
+        var id: Int {
+            switch self {
+            case .heading(let id, _, _), .bullet(let id, _, _), .paragraph(let id, _): return id
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(parsedBlocks) { block in
+                switch block {
+                case .heading(_, let level, let content):
+                    inlineText(content)
+                        .font(level <= 2 ? .callout.weight(.semibold) : .callout.weight(.medium))
+                        .padding(.top, 4)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .bullet(_, let marker, let content):
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(marker)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        inlineText(content)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, 4)
+                case .paragraph(_, let content):
+                    inlineText(content)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func inlineText(_ raw: String) -> Text {
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        if let attributed = try? AttributedString(markdown: raw, options: options) {
+            return Text(attributed)
+        }
+        return Text(raw)
+    }
+
+    private var parsedBlocks: [Block] {
+        var blocks: [Block] = []
+        let lines = text.components(separatedBy: .newlines)
+        var nextID = 0
+
+        for rawLine in lines {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+
+            if trimmed.hasPrefix("### ") {
+                blocks.append(.heading(id: nextID, level: 3, text: String(trimmed.dropFirst(4))))
+            } else if trimmed.hasPrefix("## ") {
+                blocks.append(.heading(id: nextID, level: 2, text: String(trimmed.dropFirst(3))))
+            } else if trimmed.hasPrefix("# ") {
+                blocks.append(.heading(id: nextID, level: 1, text: String(trimmed.dropFirst(2))))
+            } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
+                blocks.append(.bullet(id: nextID, marker: "•", text: String(trimmed.dropFirst(2))))
+            } else if let dotRange = trimmed.range(of: ". "),
+                let prefix = Int(trimmed[..<dotRange.lowerBound]), prefix > 0, prefix < 100
+            {
+                let content = String(trimmed[dotRange.upperBound...])
+                blocks.append(.bullet(id: nextID, marker: "\(prefix).", text: content))
+            } else {
+                blocks.append(.paragraph(id: nextID, text: trimmed))
+            }
+            nextID += 1
+        }
+        return blocks
     }
 }

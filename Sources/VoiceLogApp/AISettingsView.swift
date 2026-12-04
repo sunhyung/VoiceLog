@@ -3,22 +3,20 @@ import VoiceLogCore
 
 /// Provider, model, key, and the prompt library.
 ///
-/// Shown in two places: the app `Settings` scene (⌘,) and a sheet from the AI panel's gear
-/// button. The only difference is the Done button — a Settings window closes itself, a sheet
-/// needs dismissing.
+/// Opened as a sheet from the AI panel's gear button; the app's unified Settings window (⌘,)
+/// embeds ``AIProviderSettingsView`` and ``AIPromptsSettingsView`` directly as top-level tabs.
 struct AISettingsView: View {
     @Bindable var intelligence: IntelligenceViewModel
     var showsDoneButton = true
     @Environment(\.dismiss) private var dismiss
 
-    @State private var keyDraft = ""
-    @State private var editingPrompt: IntelligencePrompt?
-
     var body: some View {
         VStack(spacing: 0) {
             TabView {
-                providerTab.tabItem { Label("제공자", systemImage: "server.rack") }
-                promptTab.tabItem { Label("프롬프트", systemImage: "text.badge.star") }
+                AIProviderSettingsView(intelligence: intelligence)
+                    .tabItem { Label("제공자", systemImage: "server.rack") }
+                AIPromptsSettingsView(intelligence: intelligence)
+                    .tabItem { Label("프롬프트", systemImage: "text.badge.star") }
             }
             .padding(.top, 10)
 
@@ -33,16 +31,15 @@ struct AISettingsView: View {
             }
         }
         .frame(minWidth: 520, minHeight: 460)
-        .sheet(item: $editingPrompt) { prompt in
-            PromptEditor(prompt: prompt) { edited in
-                intelligence.update(edited)
-            }
-        }
     }
+}
 
-    // MARK: - Provider
+/// LLM provider, endpoint, API key / CLI command, and output token settings.
+struct AIProviderSettingsView: View {
+    @Bindable var intelligence: IntelligenceViewModel
+    @State private var keyDraft = ""
 
-    private var providerTab: some View {
+    var body: some View {
         Form {
             Section {
                 Picker("제공자", selection: $intelligence.configuration.provider) {
@@ -70,10 +67,12 @@ struct AISettingsView: View {
                     intelligence.configuration.provider.isLocal ? Color.secondary : Color.orange)
 
                 TextField("모델", text: $intelligence.configuration.model)
-                TextField(
-                    "엔드포인트 (비우면 기본값)",
-                    text: $intelligence.configuration.baseURLOverride,
-                    prompt: Text(intelligence.configuration.provider.defaultBaseURL))
+                if !intelligence.configuration.provider.usesHeadlessCLI {
+                    TextField(
+                        "엔드포인트 (비우면 기본값)",
+                        text: $intelligence.configuration.baseURLOverride,
+                        prompt: Text(intelligence.configuration.provider.defaultBaseURL))
+                }
             }
 
             if intelligence.configuration.provider.usesHeadlessCLI {
@@ -111,7 +110,8 @@ struct AISettingsView: View {
 
             if intelligence.configuration.provider.requiresAPIKey
                 || intelligence.configuration.provider == .custom
-            {                Section("API 키") {
+            {
+                Section("API 키") {
                     HStack {
                         SecureField(
                             intelligence.hasAPIKey ? "저장됨 — 바꾸려면 새 키 입력" : "API 키",
@@ -153,10 +153,14 @@ struct AISettingsView: View {
         // was built.
         .onAppear { intelligence.refreshKeyPresence() }
     }
+}
 
-    // MARK: - Prompts
+/// Built-in and user-defined prompt library.
+struct AIPromptsSettingsView: View {
+    @Bindable var intelligence: IntelligenceViewModel
+    @State private var editingPrompt: IntelligencePrompt?
 
-    private var promptTab: some View {
+    var body: some View {
         VStack(spacing: 0) {
             List {
                 Section("기본 제공") {
@@ -202,6 +206,11 @@ struct AISettingsView: View {
                 Spacer()
             }
             .padding(12)
+        }
+        .sheet(item: $editingPrompt) { prompt in
+            PromptEditor(prompt: prompt) { edited in
+                intelligence.update(edited)
+            }
         }
     }
 }
