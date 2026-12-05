@@ -531,12 +531,11 @@ private struct SidebarView: View {
     private var quickSummaryText: String {
         let mode = model.meetingMode == .remote ? "화상" : "대면"
         let lang = RecorderViewModel.displayName(for: Locale(identifier: model.localeIdentifier))
-        let engine: String = switch model.transcriptionEngine {
-        case .apple: "Apple"
-        case .whisperLargeV3: "Whisper"
-        case .parakeetV3: "Parakeet"
-        case .nemotron35Asr: "Nemotron"
-        }
+        let engine =
+            model.transcriptionEngine.displayName
+            .split(separator: " ")
+            .first
+            .map(String.init) ?? model.transcriptionEngine.displayName
         return "\(mode) · \(lang) · \(engine)"
     }
 
