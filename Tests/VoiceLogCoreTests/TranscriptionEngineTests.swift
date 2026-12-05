@@ -9,7 +9,7 @@ struct TranscriptionEngineTests {
 
     @Test("every engine is selectable and describes itself")
     func enginesAreDescribed() {
-        #expect(TranscriptionEngine.allCases.count == 3)
+        #expect(TranscriptionEngine.allCases.count == 4)
         for engine in TranscriptionEngine.allCases {
             #expect(!engine.displayName.isEmpty)
             #expect(!engine.summary.isEmpty)
@@ -21,6 +21,7 @@ struct TranscriptionEngineTests {
         #expect(TranscriptionEngine.apple.rawValue == "apple")
         #expect(TranscriptionEngine.whisperLargeV3.rawValue == "whisperLargeV3")
         #expect(TranscriptionEngine.parakeetV3.rawValue == "parakeetV3")
+        #expect(TranscriptionEngine.nemotron35Asr.rawValue == "nemotron35Asr")
         #expect(TranscriptionEngine(rawValue: "apple") == .apple)
         #expect(TranscriptionEngine(rawValue: "nonsense") == nil)
     }
@@ -194,6 +195,45 @@ struct ParakeetTranscriberTests {
         ])
 
         #expect(words.map(\.text) == ["안녕"])
+    }
+}
+
+@Suite("NemotronTranscriber")
+struct NemotronTranscriberTests {
+
+    @Test("Korean, Japanese, Chinese, Turkish and Norwegian are supported")
+    func supportsLanguagesMissingFromParakeetV3() {
+        let offered = Set(NemotronTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
+
+        #expect(offered.contains("ko"))
+        #expect(offered.contains("ja"))
+        #expect(offered.contains("zh"))
+        #expect(offered.contains("tr"))
+        #expect(offered.contains("nb"))
+    }
+
+    @Test("adaptation-only locales requiring fine-tuning are not offered")
+    func excludesAdaptationOnlyLocales() {
+        let offered = Set(NemotronTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
+
+        #expect(!offered.contains("el"))
+        #expect(!offered.contains("he"))
+        #expect(!offered.contains("lt"))
+        #expect(!offered.contains("lv"))
+        #expect(!offered.contains("mt"))
+        #expect(!offered.contains("sl"))
+        #expect(!offered.contains("th"))
+    }
+
+    @Test("maps regional and bare locales to canonical prompt-dictionary keys")
+    func mapsLocaleToPromptCode() {
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "ko-KR")) == "ko-KR")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "ko")) == "ko-KR")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "ja")) == "ja-JP")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "zh-TW")) == "zh-TW")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "zh")) == "zh-CN")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "en-GB")) == "en-GB")
+        #expect(NemotronTranscriber.languageCode(for: Locale(identifier: "tlh")) == nil)
     }
 }
 

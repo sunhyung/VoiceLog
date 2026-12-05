@@ -14,7 +14,7 @@ func usage() -> Never {
     print(
         """
         usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
-                             [--engine apple|whisperLargeV3|parakeetV3]
+                             [--engine apple|whisperLargeV3|parakeetV3|nemotron35Asr]
                voicelog-eval --url <링크> [locale] [나머지 플래그 동일]
 
           --url         파일 대신 yt-dlp 로 링크에서 받아 그대로 처리한다. 앱의

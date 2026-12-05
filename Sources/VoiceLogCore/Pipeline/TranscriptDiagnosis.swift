@@ -121,6 +121,7 @@ extension TranscriptionEngine {
         // Not measured but declared: this one is the library's own stated floor, so it is read
         // from there rather than copied, and cannot drift away from the check that enforces it.
         case .parakeetV3: return ParakeetTranscriber.minimumAudioDuration
+        case .nemotron35Asr: return NemotronTranscriber.minimumAudioDuration
         }
     }
 }

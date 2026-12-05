@@ -36,6 +36,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
     case whisperLargeV3
     /// NVIDIA Parakeet TDT v3 on the Neural Engine, via FluidAudio.
     case parakeetV3
+    /// NVIDIA Nemotron 3.5 ASR Streaming Multilingual 0.6B on the Neural Engine, via FluidAudio.
+    case nemotron35Asr
 
     public var id: String { rawValue }
 
@@ -44,6 +46,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return "Apple 음성 인식"
         case .whisperLargeV3: return "Whisper large-v3"
         case .parakeetV3: return "Parakeet v3 (빠름)"
+        case .nemotron35Asr: return "Nemotron 3.5 ASR"
         }
     }
 
@@ -55,6 +58,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
             return "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다."
         case .parakeetV3:
             return "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만 유럽 언어 전용이라 한국어·일본어·중국어는 지원하지 않습니다."
+        case .nemotron35Asr:
+            return "NVIDIA Nemotron 3.5 다국어 스트리밍 모델(0.6B)을 Neural Engine에서 실행합니다. 한국어를 포함한 다국어를 빠르게 처리합니다."
         }
     }
 
@@ -67,6 +72,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return AppleTranscriber()
         case .whisperLargeV3: return WhisperTranscriber()
         case .parakeetV3: return ParakeetTranscriber()
+        case .nemotron35Asr: return NemotronTranscriber()
         }
     }
 
@@ -76,6 +82,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return await AppleTranscriber.supportedLocales()
         case .whisperLargeV3: return WhisperTranscriber.supportedLocales
         case .parakeetV3: return ParakeetTranscriber.supportedLocales
+        case .nemotron35Asr: return NemotronTranscriber.supportedLocales
         }
     }
 }
