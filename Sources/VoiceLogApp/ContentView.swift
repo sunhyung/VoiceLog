@@ -203,8 +203,20 @@ private struct SidebarView: View {
     private var actionHeader: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                primaryRecordButton
-                importMenuButton
+                if model.phase.isRecordingOrPaused {
+                    pauseResumeButton
+                    primaryRecordButton
+                } else {
+                    primaryRecordButton
+                    importMenuButton
+                }
+            }
+
+            if model.phase.isRecordingOrPaused {
+                AudioLevelMetersView(
+                    levels: model.audioLevels,
+                    showsSystemMeter: model.capturesSystemAudio,
+                    isPaused: model.phase == .paused)
             }
 
             if let fraction = progressFraction {
@@ -217,12 +229,29 @@ private struct SidebarView: View {
         .padding(.bottom, 8)
     }
 
+    private var pauseResumeButton: some View {
+        Button {
+            Task { await model.togglePause() }
+        } label: {
+            Image(systemName: model.phase == .paused ? "play.fill" : "pause.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(model.phase == .paused ? Color.white : Color.primary)
+                .frame(width: 36, height: 34)
+                .background(
+                    model.phase == .paused ? Color.orange : Color.secondary.opacity(0.22),
+                    in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .help(model.phase == .paused ? "녹음 재개 (⌥⌘R)" : "녹음 일시정지 (⌥⌘R)")
+        .accessibilityLabel(model.phase == .paused ? "녹음 재개" : "녹음 일시정지")
+    }
+
     private var primaryRecordButton: some View {
         Button {
             Task {
                 switch model.phase {
                 case .idle: await model.startRecording()
-                case .recording: await model.stopRecording()
+                case .recording, .paused: await model.stopRecording()
                 case .importing, .processing: break
                 }
             }
@@ -241,6 +270,13 @@ private struct SidebarView: View {
                         .font(.callout.weight(.semibold).monospacedDigit())
                     Text("· 중지")
                         .font(.callout.weight(.medium))
+                case .paused:
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(timecode(model.elapsed))
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                    Text("· 일시정지")
+                        .font(.caption.weight(.medium))
                 case .importing(_, let fraction):
                     ProgressView()
                         .controlSize(.small)
@@ -262,14 +298,15 @@ private struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .disabled(isBusyNonRecording)
-        .accessibilityLabel(model.phase == .recording ? "녹음 중지" : "녹음 시작")
-        .help(model.phase == .recording ? "녹음 중지 (⌘R)" : "녹음 시작 (⌘R)")
+        .accessibilityLabel(model.phase.isRecordingOrPaused ? "녹음 중지" : "녹음 시작")
+        .help(model.phase.isRecordingOrPaused ? "녹음 중지 (⌘R)" : "녹음 시작 (⌘R)")
     }
 
     private var recordButtonBackground: Color {
         switch model.phase {
         case .idle: return Color.accentColor
         case .recording: return Color.red
+        case .paused: return Color.red.opacity(0.72)
         case .importing, .processing: return Color.secondary.opacity(0.18)
         }
     }
@@ -277,7 +314,7 @@ private struct SidebarView: View {
     private var isBusyNonRecording: Bool {
         switch model.phase {
         case .importing, .processing: return true
-        case .idle, .recording: return false
+        case .idle, .recording, .paused: return false
         }
     }
 
@@ -542,7 +579,7 @@ private struct SidebarView: View {
     private var progressFraction: Double? {
         switch model.phase {
         case .importing(_, let fraction), .processing(_, let fraction): return fraction
-        case .idle, .recording: return nil
+        case .idle, .recording, .paused: return nil
         }
     }
 
@@ -575,6 +612,19 @@ private struct QuickRecordingSettingsPopover: View {
                     Picker("회의 유형", selection: $model.meetingMode) {
                         ForEach(MeetingMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+
+                GridRow {
+                    Text("마이크")
+                        .foregroundStyle(.secondary)
+                    Picker("마이크", selection: $model.selectedMicrophoneUID) {
+                        Text("시스템 기본값").tag("")
+                        ForEach(model.availableMicrophones) { device in
+                            Text(device.name).tag(device.uid)
                         }
                     }
                     .labelsHidden()
@@ -653,6 +703,50 @@ private struct QuickRecordingSettingsPopover: View {
         }
         .padding(14)
         .frame(width: 280)
+        .onAppear { model.refreshMicrophones() }
+    }
+}
+
+// MARK: - Live 2-Channel Audio Level Meter
+
+/// Compact dual-channel level bars shown beneath the record button while capturing so the user
+/// can verify at a glance that both microphone and system audio are live.
+private struct AudioLevelMetersView: View {
+    let levels: AudioLevels
+    let showsSystemMeter: Bool
+    let isPaused: Bool
+
+    var body: some View {
+        VStack(spacing: 4) {
+            meterRow(label: "마이크", level: isPaused ? 0 : levels.microphone, tint: .accentColor)
+            if showsSystemMeter {
+                meterRow(label: "시스템", level: isPaused ? 0 : levels.system, tint: .green)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.32), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func meterRow(label: String, level: Float, tint: Color) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(width: 34, alignment: .leading)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.quaternary)
+                    Capsule()
+                        .fill(level > 0.85 ? Color.orange : tint)
+                        .frame(width: max(2, geo.size.width * CGFloat(level)))
+                        .animation(.linear(duration: 0.08), value: level)
+                }
+            }
+            .frame(height: 5)
+        }
     }
 }
 

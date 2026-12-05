@@ -1,4 +1,6 @@
 import AVFoundation
+import AudioToolbox
+import CoreAudio
 import Foundation
 import OSLog
 
@@ -54,13 +56,17 @@ public actor CaptureSession {
     private let directory: URL
     private let capturesMicrophone: Bool
     private let capturesSystemAudio: Bool
+    private let microphoneUID: String?
     private let log = Logger(subsystem: "app.voicelog", category: "CaptureSession")
+    private let levelMonitor = AudioLevelMonitor()
 
     private var microphone: MicrophoneCapture?
     private var systemAudio: SystemAudioCapture?
     private var microphoneWriter: TrackWriter?
     private var systemWriter: TrackWriter?
     private var startHostSeconds: TimeInterval?
+    private var pausedAtHostSeconds: TimeInterval?
+    private var accumulatedPauseSeconds: TimeInterval = 0
 
     /// Sees every microphone buffer as it is captured. Used for live captions; `nil` when the
     /// caller does not want them, which costs the capture path nothing.
@@ -70,20 +76,29 @@ public actor CaptureSession {
         directory: URL,
         capturesMicrophone: Bool = true,
         capturesSystemAudio: Bool = true,
+        microphoneUID: String? = nil,
         onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)? = nil
     ) {
         self.directory = directory
         self.capturesMicrophone = capturesMicrophone
         self.capturesSystemAudio = capturesSystemAudio
+        self.microphoneUID = microphoneUID
         self.onMicrophoneBuffer = onMicrophoneBuffer
     }
 
     public var isRunning: Bool { startHostSeconds != nil }
+    public var isPaused: Bool { pausedAtHostSeconds != nil }
 
-    /// Elapsed recording time in seconds, or 0 when not running.
+    /// Instantaneous audio levels (`0…1`) for the microphone and system-audio tracks.
+    public var currentLevels: AudioLevels {
+        isPaused ? .zero : levelMonitor.snapshot()
+    }
+
+    /// Active recorded time in seconds (excluding paused intervals), or 0 when not running.
     public var elapsed: TimeInterval {
         guard let startHostSeconds else { return 0 }
-        return max(0, AVAudioTime.seconds(forHostTime: mach_absolute_time()) - startHostSeconds)
+        let reference = pausedAtHostSeconds ?? AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        return max(0, reference - startHostSeconds - accumulatedPauseSeconds)
     }
 
     public func start() async throws {
@@ -92,36 +107,65 @@ public actor CaptureSession {
 
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
+        if capturesMicrophone {
+            guard await Self.requestMicrophoneAccess() else {
+                throw SessionError.microphonePermissionDenied
+            }
+            microphoneWriter = TrackWriter(
+                url: directory.appendingPathComponent("mic.wav"), label: "mic")
+        }
+        if capturesSystemAudio {
+            systemWriter = TrackWriter(
+                url: directory.appendingPathComponent("system.wav"), label: "system")
+        }
+
         // One clock for both tracks. Each writer pads its own head with silence so that a
         // source which takes longer to start still lines up with session time.
         let start = AVAudioTime.seconds(forHostTime: mach_absolute_time())
         startHostSeconds = start
+        pausedAtHostSeconds = nil
+        accumulatedPauseSeconds = 0
+        levelMonitor.reset()
 
         do {
-            if capturesMicrophone {
-                guard await Self.requestMicrophoneAccess() else {
-                    throw SessionError.microphonePermissionDenied
-                }
-                let writer = TrackWriter(
-                    url: directory.appendingPathComponent("mic.wav"), label: "mic")
-                let capture = MicrophoneCapture(writer: writer, observer: onMicrophoneBuffer)
-                try capture.start(sessionStartHostSeconds: start)
-                microphoneWriter = writer
-                microphone = capture
-            }
-
-            if capturesSystemAudio {
-                let writer = TrackWriter(
-                    url: directory.appendingPathComponent("system.wav"), label: "system")
-                let capture = SystemAudioCapture(writer: writer)
-                try await capture.start(sessionStartHostSeconds: start)
-                systemWriter = writer
-                systemAudio = capture
-            }
+            try await startCaptureSources(effectiveStartHostSeconds: start)
         } catch {
             // Never leave a half-started session behind: a running engine with no writer
             // would keep the mic light on with nowhere to put the audio.
             await teardown()
+            throw error
+        }
+    }
+
+    /// Suspends audio capture without closing the track files, excluding paused time from the
+    /// final recording.
+    public func pause() async {
+        guard startHostSeconds != nil, pausedAtHostSeconds == nil else { return }
+        pausedAtHostSeconds = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        microphone?.stop()
+        await systemAudio?.stop()
+        microphone = nil
+        systemAudio = nil
+        levelMonitor.reset()
+        log.info("Capture paused at \(self.elapsed, format: .fixed(precision: 1))s")
+    }
+
+    /// Resumes a paused capture seamlessly on the same track files.
+    public func resume() async throws {
+        guard let startHostSeconds, let pausedAt = pausedAtHostSeconds else { return }
+        let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        accumulatedPauseSeconds += max(0, now - pausedAt)
+        pausedAtHostSeconds = nil
+        levelMonitor.reset()
+
+        // Shifting the effective session start forward by total pause duration keeps both tracks
+        // aligned at the exact frame offset where they left off, without writing dead air.
+        let effectiveStart = startHostSeconds + accumulatedPauseSeconds
+        do {
+            try await startCaptureSources(effectiveStartHostSeconds: effectiveStart)
+            log.info("Capture resumed at \(self.elapsed, format: .fixed(precision: 1))s")
+        } catch {
+            pausedAtHostSeconds = now
             throw error
         }
     }
@@ -152,6 +196,26 @@ public actor CaptureSession {
             microphoneTrackURL: micURL, systemTrackURL: systemURL, duration: duration)
     }
 
+    private func startCaptureSources(effectiveStartHostSeconds: TimeInterval) async throws {
+        let monitor = self.levelMonitor
+        if let microphoneWriter {
+            let capture = MicrophoneCapture(
+                writer: microphoneWriter,
+                deviceUID: microphoneUID,
+                observer: onMicrophoneBuffer,
+                onLevel: { level in monitor.updateMicrophone(level) })
+            try capture.start(sessionStartHostSeconds: effectiveStartHostSeconds)
+            microphone = capture
+        }
+        if let systemWriter {
+            let capture = SystemAudioCapture(
+                writer: systemWriter,
+                onLevel: { level in monitor.updateSystem(level) })
+            try await capture.start(sessionStartHostSeconds: effectiveStartHostSeconds)
+            systemAudio = capture
+        }
+    }
+
     private func teardown() async {
         microphone?.stop()
         await systemAudio?.stop()
@@ -160,6 +224,9 @@ public actor CaptureSession {
         microphoneWriter = nil
         systemWriter = nil
         startHostSeconds = nil
+        pausedAtHostSeconds = nil
+        accumulatedPauseSeconds = 0
+        levelMonitor.reset()
     }
 
     private static func requestMicrophoneAccess() async -> Bool {
@@ -208,29 +275,63 @@ public struct CapturedAudio: @unchecked Sendable {
     }
 }
 
-/// Taps the default input device and appends it to a track file.
+/// Taps the selected (or default) input device and appends it to a track file.
 final class MicrophoneCapture: @unchecked Sendable {
 
     private let engine = AVAudioEngine()
     private let writer: TrackWriter
+    private let deviceUID: String?
     private let log = Logger(subsystem: "app.voicelog", category: "MicrophoneCapture")
     private var isTapped = false
 
     /// Sees each buffer after it has been written, for live captions.
     private let observer: (@Sendable (CapturedAudio) -> Void)?
+    private let onLevel: (@Sendable (Float) -> Void)?
 
-    init(writer: TrackWriter, observer: (@Sendable (CapturedAudio) -> Void)? = nil) {
+    init(
+        writer: TrackWriter,
+        deviceUID: String? = nil,
+        observer: (@Sendable (CapturedAudio) -> Void)? = nil,
+        onLevel: (@Sendable (Float) -> Void)? = nil
+    ) {
         self.writer = writer
+        self.deviceUID = deviceUID
         self.observer = observer
+        self.onLevel = onLevel
     }
 
     func start(sessionStartHostSeconds: TimeInterval) throws {
         let input = engine.inputNode
+
+        // Bind a specific microphone if requested and currently connected; fall back silently
+        // to the system default if the chosen device was unplugged.
+        if let deviceUID,
+            let deviceID = AudioInputDevice.deviceID(forUID: deviceUID),
+            let audioUnit = input.audioUnit
+        {
+            var dev = deviceID
+            let status = AudioUnitSetProperty(
+                audioUnit,
+                kAudioOutputUnitProperty_CurrentDevice,
+                kAudioUnitScope_Global,
+                0,
+                &dev,
+                UInt32(MemoryLayout<AudioObjectID>.size))
+            if status != noErr {
+                log.warning(
+                    "Could not select microphone UID \(deviceUID, privacy: .public) (status \(status)); using default."
+                )
+            }
+        }
+
         // The tap format must match the hardware; resampling to 16 kHz happens in TrackWriter.
         let format = input.outputFormat(forBus: 0)
 
         input.installTap(onBus: 0, bufferSize: 4096, format: format) {
-            [writer, observer] buffer, time in
+            [writer, observer, onLevel] buffer, time in
+            if let onLevel {
+                onLevel(AudioLevels.normalizedLevel(from: buffer))
+            }
             let sessionTime =
                 time.isHostTimeValid
                 ? AVAudioTime.seconds(forHostTime: time.hostTime) - sessionStartHostSeconds

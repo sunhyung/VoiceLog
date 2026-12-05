@@ -12,6 +12,8 @@ struct AppSettingsView: View {
     @Bindable var intelligence: IntelligenceViewModel
     @Bindable var dictation: DictationController
 
+    @State private var mcpCopyConfirmation: String?
+
     var body: some View {
         TabView {
             recordingTab
@@ -45,6 +47,13 @@ struct AppSettingsView: View {
                 Text(model.meetingMode.summary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                Picker("마이크", selection: $model.selectedMicrophoneUID) {
+                    Text("시스템 기본값").tag("")
+                    ForEach(model.availableMicrophones) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                }
 
                 if model.availableLocales.isEmpty {
                     LabeledContent("언어", value: "불러오는 중…")
@@ -100,15 +109,84 @@ struct AppSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section("저장 공간") {
+                Toggle("전사 완료 후 오디오 자동 압축 (.m4a)", isOn: $model.compressesAudioAfterTranscription)
+                Text("전사가 끝난 WAV 녹음을 32 kbps AAC(.m4a)로 변환해 저장 공간을 약 88% 절약합니다. 다시 처리 기능도 그대로 동작합니다.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .disabled(model.phase.isBusy)
+        .onAppear { model.refreshMicrophones() }
     }
 
     // MARK: - Dictation & Watch Folder
 
     private var automationTab: some View {
         Form {
+            Section("전사 완료 후 AI 자동 실행") {
+                Toggle("AI 자동 제목 생성", isOn: $intelligence.autoGenerateTitle)
+                Toggle("AI 자동 요약 실행", isOn: $intelligence.autoSummarize)
+
+                if intelligence.autoSummarize {
+                    Picker("요약 프롬프트", selection: $intelligence.autoSummaryPromptID) {
+                        ForEach(intelligence.prompts) { prompt in
+                            Text(prompt.title).tag(prompt.id)
+                        }
+                    }
+                }
+
+                Text(
+                    intelligence.isReady
+                        ? "전사가 끝나면 설정된 AI 제공자(\(intelligence.configuration.provider.displayName))로 자동 실행됩니다."
+                        : "AI 제공자가 아직 설정되지 않았습니다. 'AI 제공자' 탭에서 설정하면 동작합니다."
+                )
+                .font(.caption)
+                .foregroundStyle(intelligence.isReady ? Color.secondary : Color.orange)
+            }
+
+            Section("로컬 MCP 서버 (Claude · Cursor 연동)") {
+                let binaryPath = mcpBinaryPath
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(binaryPath)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+
+                    HStack(spacing: 8) {
+                        Button("Claude Code 명령어 복사") {
+                            copyMCPConfig("claude mcp add voicelog -- \"\(binaryPath)\"", label: "명령어 복사됨")
+                        }
+                        .controlSize(.small)
+
+                        Button("MCP JSON 복사") {
+                            let json = """
+                                {
+                                  "mcpServers": {
+                                    "voicelog": {
+                                      "command": "\(binaryPath)"
+                                    }
+                                  }
+                                }
+                                """
+                            copyMCPConfig(json, label: "JSON 복사됨")
+                        }
+                        .controlSize(.small)
+
+                        if let confirmation = mcpCopyConfirmation {
+                            Label(confirmation, systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+                Text("읽기 전용 로컬 stdio MCP 서버입니다. Claude Code, Claude Desktop, Cursor에서 저장된 녹음과 전사문을 검색·조회할 수 있습니다.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("어디서나 받아쓰기 (F5)") {
                 Toggle("F5 단축키로 받아쓰기 사용", isOn: $dictation.isEnabled)
 
@@ -178,6 +256,25 @@ struct AppSettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var mcpBinaryPath: String {
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Helpers/voicelog-mcp").path
+        if FileManager.default.isExecutableFile(atPath: bundled) {
+            return bundled
+        }
+        return "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"
+    }
+
+    private func copyMCPConfig(_ value: String, label: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+        mcpCopyConfirmation = label
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if mcpCopyConfirmation == label { mcpCopyConfirmation = nil }
+        }
     }
 
     private func chooseWatchFolder() {

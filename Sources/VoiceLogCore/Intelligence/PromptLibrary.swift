@@ -157,6 +157,73 @@ public enum PromptLibrary {
             """,
         isBuiltIn: true)
 
+    /// The prompt used for automatic post-transcription meeting title generation.
+    public static let titleGeneration = IntelligencePrompt(
+        id: UUID(uuidString: "00000000-0000-0000-0000-0000000000FE")!,
+        title: "제목 생성",
+        system: """
+            당신은 회의 제목을 짓는 도우미입니다.
+            - 전사 내용의 핵심 주제를 15~30자 이내의 간결한 제목 한 줄로만 출력하세요.
+            - 따옴표, 마크다운 기호(#, **), 번호, 접두사("제목:")를 절대 붙이지 마세요.
+            - 전사와 같은 언어로 작성하세요.
+            """,
+        template: """
+            다음 회의 전사의 핵심 주제를 담은 짧은 제목 한 줄만 출력하세요.
+
+            <transcript>
+            {{transcript}}
+            </transcript>
+            """,
+        isBuiltIn: true)
+
+    /// Sanitizes an LLM-generated title (first non-empty line, stripped of markdown/quotes/prefixes).
+    public static func cleanGeneratedTitle(_ raw: String, maxLength: Int = 60) -> String? {
+        let firstLine =
+            raw.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty }) ?? ""
+        guard !firstLine.isEmpty else { return nil }
+
+        var cleaned = firstLine
+        // Strip leading markdown headings or bullet markers.
+        while cleaned.hasPrefix("#") || cleaned.hasPrefix("-") || cleaned.hasPrefix("*") {
+            cleaned = String(cleaned.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        // Strip common label prefixes.
+        for prefix in ["제목:", "제목 :", "Title:", "Title :"] {
+            if cleaned.lowercased().hasPrefix(prefix.lowercased()) {
+                cleaned = String(cleaned.dropFirst(prefix.count))
+                    .trimmingCharacters(in: .whitespaces)
+            }
+        }
+        // Strip surrounding quotes and bold markers.
+        let wrappers: [(String, String)] = [
+            ("**", "**"), ("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’"), ("「", "」"),
+        ]
+        var didStrip = true
+        while didStrip {
+            didStrip = false
+            for (open, close) in wrappers {
+                if cleaned.hasPrefix(open), cleaned.hasSuffix(close),
+                    cleaned.count > open.count + close.count
+                {
+                    cleaned = String(cleaned.dropFirst(open.count).dropLast(close.count))
+                        .trimmingCharacters(in: .whitespaces)
+                    didStrip = true
+                }
+            }
+        }
+        if cleaned.hasSuffix(".") && !cleaned.hasSuffix("...") {
+            cleaned = String(cleaned.dropLast()).trimmingCharacters(in: .whitespaces)
+        }
+
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.count > maxLength {
+            cleaned = String(cleaned.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
+        }
+        return cleaned
+    }
+
     /// Merges the built-ins with the user's own, built-ins first, dropping any custom prompt
     /// that collides with a built-in identifier.
     public static func all(customPrompts: [IntelligencePrompt]) -> [IntelligencePrompt] {

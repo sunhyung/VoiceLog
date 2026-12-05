@@ -11,6 +11,8 @@ let package = Package(
         .executable(name: "VoiceLog", targets: ["VoiceLogApp"]),
         // Runs both transcription engines over the same file so their output can be compared.
         .executable(name: "voicelog-eval", targets: ["VoiceLogEval"]),
+        // Local read-only MCP stdio server exposing saved recordings to Claude / Cursor.
+        .executable(name: "voicelog-mcp", targets: ["VoiceLogMCP"]),
     ],
     dependencies: [
         // Diarization, and the Parakeet engine alongside it.
@@ -44,6 +46,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "VoiceLogEval",
+            dependencies: ["VoiceLogCore"]
+        ),
+        .executableTarget(
+            name: "VoiceLogMCP",
             dependencies: ["VoiceLogCore"]
         ),
         .testTarget(

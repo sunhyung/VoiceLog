@@ -34,6 +34,32 @@ final class IntelligenceViewModel {
         didSet { persistCustomPrompts() }
     }
 
+    /// Automatically generates a short descriptive meeting title once a live recording finishes
+    /// transcribing (opt-in so transcripts are never sent to an LLM unexpectedly).
+    var autoGenerateTitle: Bool = false {
+        didSet {
+            guard autoGenerateTitle != oldValue else { return }
+            UserDefaults.standard.set(autoGenerateTitle, forKey: Self.autoTitleKey)
+        }
+    }
+
+    /// Automatically runs the chosen summary prompt once transcription finishes.
+    var autoSummarize: Bool = false {
+        didSet {
+            guard autoSummarize != oldValue else { return }
+            UserDefaults.standard.set(autoSummarize, forKey: Self.autoSummarizeKey)
+        }
+    }
+
+    /// Which prompt `autoSummarize` runs (defaults to built-in "회의 요약").
+    var autoSummaryPromptID: UUID = PromptLibrary.builtIns[0].id {
+        didSet {
+            guard autoSummaryPromptID != oldValue else { return }
+            UserDefaults.standard.set(
+                autoSummaryPromptID.uuidString, forKey: Self.autoSummaryPromptKey)
+        }
+    }
+
     /// Whether a key for the current provider is in the Keychain.
     ///
     /// The key itself is never read back into the UI. There is no reason for it to sit in an
@@ -77,6 +103,9 @@ final class IntelligenceViewModel {
 
     private static let configurationKey = "VoiceLog.llmConfiguration"
     private static let promptsKey = "VoiceLog.customPrompts"
+    private static let autoTitleKey = "VoiceLog.autoGenerateTitle"
+    private static let autoSummarizeKey = "VoiceLog.autoSummarize"
+    private static let autoSummaryPromptKey = "VoiceLog.autoSummaryPromptID"
 
     init() {
         let defaults = UserDefaults.standard
@@ -98,6 +127,14 @@ final class IntelligenceViewModel {
             customPrompts = saved
         } else {
             customPrompts = []
+        }
+
+        autoGenerateTitle = defaults.bool(forKey: Self.autoTitleKey)
+        autoSummarize = defaults.bool(forKey: Self.autoSummarizeKey)
+        if let rawID = defaults.string(forKey: Self.autoSummaryPromptKey),
+            let parsed = UUID(uuidString: rawID)
+        {
+            autoSummaryPromptID = parsed
         }
 
         refreshKeyPresence()
@@ -210,6 +247,64 @@ final class IntelligenceViewModel {
         let text = streamedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, errorMessage == nil else { return nil }
         return IntelligenceNote(promptTitle: prompt.title, text: text, model: configuration.model)
+    }
+
+    // MARK: - Post-Transcription Automation
+
+    /// Generates a short descriptive title for `recording` in the background without disturbing
+    /// the AI panel's live stream state.
+    func generateTitle(for recording: Recording) async -> String? {
+        guard isReady, !recording.segments.isEmpty else { return nil }
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        var titleConfig = configuration
+        titleConfig.maxOutputTokens = min(titleConfig.maxOutputTokens, 128)
+
+        var raw = ""
+        do {
+            for try await event in service.run(
+                prompt: PromptLibrary.titleGeneration,
+                on: recording,
+                configuration: titleConfig,
+                apiKey: apiKey)
+            {
+                if case .text(let piece) = event { raw += piece }
+            }
+        } catch {
+            log.warning("Auto-title failed: \(error.localizedDescription)")
+            return nil
+        }
+        return PromptLibrary.cleanGeneratedTitle(raw)
+    }
+
+    /// Runs configured post-transcription AI automations (title generation and/or summary).
+    func runPostTranscriptionAutomation(
+        for recording: Recording,
+        hasDefaultTitle: Bool,
+        model: RecorderViewModel
+    ) async {
+        guard isReady, !recording.segments.isEmpty else { return }
+
+        var current = recording
+        if autoGenerateTitle && hasDefaultTitle {
+            if let generated = await generateTitle(for: current),
+                generated != current.title
+            {
+                await model.rename(current, to: generated)
+                if let refreshed = model.recordings.first(where: { $0.id == current.id }) {
+                    current = refreshed
+                }
+            }
+        }
+
+        if autoSummarize, (current.notes ?? []).isEmpty, !isRunning {
+            let prompt =
+                prompts.first(where: { $0.id == autoSummaryPromptID })
+                ?? PromptLibrary.builtIns[0]
+            if let note = await run(prompt, on: current) {
+                await model.addNote(note, to: current)
+                clearOutput()
+            }
+        }
     }
 
     // MARK: - Translation

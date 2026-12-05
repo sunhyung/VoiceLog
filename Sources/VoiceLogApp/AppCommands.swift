@@ -48,9 +48,9 @@ struct AppCommands: Commands {
         }
 
         CommandMenu("녹음") {
-            Button(model.phase == .recording ? "녹음 중지" : "녹음 시작") {
+            Button(model.phase.isRecordingOrPaused ? "녹음 중지" : "녹음 시작") {
                 Task {
-                    if model.phase == .recording {
+                    if model.phase.isRecordingOrPaused {
                         await model.stopRecording()
                     } else {
                         await model.startRecording()
@@ -59,7 +59,13 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("r", modifiers: .command)
             // Busy means transcribing, which is neither recording nor ready to start.
-            .disabled(model.phase.isBusy && model.phase != .recording)
+            .disabled(model.phase.isBusy && !model.phase.isRecordingOrPaused)
+
+            Button(model.phase == .paused ? "녹음 재개" : "녹음 일시정지") {
+                Task { await model.togglePause() }
+            }
+            .keyboardShortcut("r", modifiers: [.option, .command])
+            .disabled(!model.phase.isRecordingOrPaused)
 
             Divider()
 

@@ -12,11 +12,13 @@ final class RecorderViewModel {
     enum Phase: Equatable {
         case idle
         case recording
+        case paused
         /// Decoding an imported file into the canonical track, before transcription starts.
         case importing(filename: String, fraction: Double)
         case processing(stage: MeetingProcessor.Stage, fraction: Double)
 
         var isBusy: Bool { self != .idle }
+        var isRecordingOrPaused: Bool { self == .recording || self == .paused }
     }
 
     // MARK: - Observable state
@@ -24,7 +26,9 @@ final class RecorderViewModel {
     private(set) var recordings: [Recording] = []
     private(set) var phase: Phase = .idle
     private(set) var elapsed: TimeInterval = 0
+    private(set) var audioLevels: AudioLevels = .zero
     private(set) var availableLocales: [Locale] = []
+    private(set) var availableMicrophones: [AudioInputDevice] = []
     private(set) var modelsReady = false
     /// Why the models are not ready, when they are not. `nil` while a download is genuinely
     /// in flight or has never been attempted — the sidebar distinguishes "downloading" from
@@ -154,6 +158,28 @@ final class RecorderViewModel {
         }
     }
 
+    /// UID of the preferred input microphone, or empty string for macOS's default input.
+    var selectedMicrophoneUID: String = "" {
+        didSet {
+            guard selectedMicrophoneUID != oldValue else { return }
+            UserDefaults.standard.set(selectedMicrophoneUID, forKey: Self.microphoneUIDDefaultsKey)
+        }
+    }
+
+    /// When enabled, finished WAV tracks are encoded to compact 32 kbps AAC (`.m4a`) once
+    /// transcription completes, saving ~88% disk space.
+    var compressesAudioAfterTranscription: Bool = false {
+        didSet {
+            guard compressesAudioAfterTranscription != oldValue else { return }
+            UserDefaults.standard.set(
+                compressesAudioAfterTranscription, forKey: Self.compressAudioDefaultsKey)
+        }
+    }
+
+    /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
+    /// The second parameter is `true` when the recording still carries the generated date title.
+    var onTranscriptionCompleted: (@MainActor (Recording, Bool) async -> Void)?
+
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
@@ -190,6 +216,8 @@ final class RecorderViewModel {
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
     private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
     private static let textSizeDefaultsKey = "VoiceLog.transcriptTextSize"
+    private static let microphoneUIDDefaultsKey = "VoiceLog.selectedMicrophoneUID"
+    private static let compressAudioDefaultsKey = "VoiceLog.compressAudioAfterTranscription"
 
     private let captioner = LiveCaptioner()
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
@@ -246,14 +274,28 @@ final class RecorderViewModel {
         {
             ledger = saved
         }
+        selectedMicrophoneUID =
+            UserDefaults.standard.string(forKey: Self.microphoneUIDDefaultsKey) ?? ""
+        compressesAudioAfterTranscription =
+            UserDefaults.standard.bool(forKey: Self.compressAudioDefaultsKey)
     }
 
     // MARK: - Lifecycle
 
     func load() async {
+        refreshMicrophones()
         await refreshRecordings()
         await refreshLocales()
         startWatching()
+    }
+
+    func refreshMicrophones() {
+        availableMicrophones = AudioInputDevice.availableDevices()
+        if !selectedMicrophoneUID.isEmpty,
+            !availableMicrophones.contains(where: { $0.uid == selectedMicrophoneUID })
+        {
+            // Keep persisted UID intact in case the mic is reconnected later; UI falls back gracefully.
+        }
     }
 
     private func refreshLocales() async {
@@ -316,6 +358,7 @@ final class RecorderViewModel {
                 directory: directory,
                 capturesMicrophone: capturesMicrophone,
                 capturesSystemAudio: capturesSystemAudio,
+                microphoneUID: selectedMicrophoneUID.isEmpty ? nil : selectedMicrophoneUID,
                 onMicrophoneBuffer: observer)
             try await session.start()
 
@@ -331,6 +374,7 @@ final class RecorderViewModel {
             self.session = session
             self.activeRecordingID = id
             self.elapsed = 0
+            self.audioLevels = .zero
             self.liveCaption = ""
             self.phase = .recording
             startTicking(session)
@@ -341,12 +385,46 @@ final class RecorderViewModel {
         }
     }
 
+    func pauseRecording() async {
+        guard phase == .recording, let session else { return }
+        await session.pause()
+        await captioner.stop()
+        audioLevels = .zero
+        phase = .paused
+    }
+
+    func resumeRecording() async {
+        guard phase == .paused, let session else { return }
+        do {
+            try await session.resume()
+            if showsLiveCaptions {
+                await captioner.start(locale: Locale(identifier: localeIdentifier)) {
+                    [weak self] buffer in
+                    Task { @MainActor in self?.liveCaption = buffer.tail(limit: 220) }
+                }
+            }
+            phase = .recording
+        } catch {
+            errorMessage = error.localizedDescription
+            log.error("Failed to resume recording: \(error.localizedDescription)")
+        }
+    }
+
+    func togglePause() async {
+        switch phase {
+        case .recording: await pauseRecording()
+        case .paused: await resumeRecording()
+        default: break
+        }
+    }
+
     func stopRecording() async {
-        guard phase == .recording, let session, let id = activeRecordingID else { return }
+        guard phase.isRecordingOrPaused, let session, let id = activeRecordingID else { return }
 
         stopTicking()
         await captioner.stop()
         self.liveCaption = ""
+        self.audioLevels = .zero
         self.session = nil
         self.activeRecordingID = nil
 
@@ -406,6 +484,10 @@ final class RecorderViewModel {
                 output.segments, capture: capture)
             recording.speakerSeparationNote = await processor.speakerSeparationNote
             try await store.save(recording)
+
+            if compressesAudioAfterTranscription {
+                recording = await AudioCompressor.compressTracks(for: recording, in: store)
+            }
         } catch {
             errorMessage = """
                 전사·화자분리에 실패했습니다: \(error.localizedDescription)
@@ -417,6 +499,13 @@ final class RecorderViewModel {
         phase = .idle
         await refreshRecordings()
         selectedRecordingID = recording.id
+
+        if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
+            let completed = recording
+            Task { @MainActor in
+                await hook(completed, true)
+            }
+        }
     }
 
     /// Works out why a recording produced nothing, so the transcript view can say so.
@@ -589,9 +678,9 @@ final class RecorderViewModel {
     func reprocess(_ recording: Recording) async {
         guard phase == .idle else { return }
 
-        let micURL = await store.trackURL(for: recording, track: .microphone)
-        let systemURL = await store.trackURL(for: recording, track: .system)
-        guard micURL != nil || systemURL != nil else {
+        let storedMicURL = await store.trackURL(for: recording, track: .microphone)
+        let storedSystemURL = await store.trackURL(for: recording, track: .system)
+        guard storedMicURL != nil || storedSystemURL != nil else {
             errorMessage = "이 녹음의 오디오 파일을 찾을 수 없어 다시 처리할 수 없습니다."
             return
         }
@@ -599,12 +688,31 @@ final class RecorderViewModel {
         phase = .processing(stage: .preparingModels, fraction: 0)
         defer { phase = .idle }
 
-        // Rebuilt from what is on disk rather than remembered: the duration recorded at capture
-        // time is what the diagnosis should compare against, and it is already on the recording.
-        let capture = CaptureResult(
-            microphoneTrackURL: micURL, systemTrackURL: systemURL, duration: recording.duration)
+        // If tracks were compressed to `.m4a`, decode temporary canonical WAVs so every
+        // transcriber, echo detector, and diarizer receives identical 16 kHz mono PCM.
+        var tempURLs: [URL] = []
+        defer {
+            for temp in tempURLs { try? FileManager.default.removeItem(at: temp) }
+        }
+
+        func canonicalURL(for stored: URL?) async throws -> URL? {
+            guard let stored else { return nil }
+            if stored.pathExtension.lowercased() == "wav" { return stored }
+            let temp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("voicelog_reprocess_\(UUID().uuidString).wav")
+            try await MediaImporter.convertToCanonicalTrack(from: stored, to: temp)
+            tempURLs.append(temp)
+            return temp
+        }
 
         do {
+            let micURL = try await canonicalURL(for: storedMicURL)
+            let systemURL = try await canonicalURL(for: storedSystemURL)
+            // Rebuilt from what is on disk rather than remembered: the duration recorded at capture
+            // time is what the diagnosis should compare against, and it is already on the recording.
+            let capture = CaptureResult(
+                microphoneTrackURL: micURL, systemTrackURL: systemURL, duration: recording.duration)
+
             let processor = MeetingProcessor(
                 engine: transcriptionEngine,
                 // A recording made in one meeting mode is re-run under the mode selected now,
@@ -848,6 +956,17 @@ final class RecorderViewModel {
                     output.segments, capture: capture)
                 recording.speakerSeparationNote = await processor.speakerSeparationNote
                 try await store.save(recording)
+
+                if compressesAudioAfterTranscription {
+                    recording = await AudioCompressor.compressTracks(for: recording, in: store)
+                }
+
+                if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
+                    let completed = recording
+                    Task { @MainActor in
+                        await hook(completed, false)
+                    }
+                }
             } catch {
                 errorMessage = "\(filename): \(error.localizedDescription)"
                 log.error("Import failed for \(filename): \(error.localizedDescription)")
@@ -968,8 +1087,12 @@ final class RecorderViewModel {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
                 let seconds = await session.elapsed
-                await MainActor.run { self?.elapsed = seconds }
-                try? await Task.sleep(for: .milliseconds(200))
+                let levels = await session.currentLevels
+                await MainActor.run {
+                    self?.elapsed = seconds
+                    self?.audioLevels = levels
+                }
+                try? await Task.sleep(for: .milliseconds(100))
             }
         }
     }

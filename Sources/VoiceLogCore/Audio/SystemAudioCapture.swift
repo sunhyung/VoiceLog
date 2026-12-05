@@ -50,6 +50,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
     }
 
     private let writer: TrackWriter
+    private let onLevel: (@Sendable (Float) -> Void)?
     private let log = Logger(subsystem: "app.voicelog", category: "SystemAudioCapture")
     private let controlQueue = DispatchQueue(
         label: "app.voicelog.systemaudio.control", qos: .userInitiated)
@@ -68,8 +69,9 @@ public final class SystemAudioCapture: @unchecked Sendable {
 
     private static let rebuildDebounceSeconds: TimeInterval = 0.3
 
-    public init(writer: TrackWriter) {
+    public init(writer: TrackWriter, onLevel: (@Sendable (Float) -> Void)? = nil) {
         self.writer = writer
+        self.onLevel = onLevel
     }
 
     deinit {
@@ -216,6 +218,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
         }
 
         let writer = self.writer
+        let onLevel = self.onLevel
         let startHostSeconds = self.sessionStartHostSeconds
         let tapChannels = Int(max(1, asbd.mChannelsPerFrame))
         let isInterleaved = (asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0
@@ -233,6 +236,10 @@ public final class SystemAudioCapture: @unchecked Sendable {
                     monoFormat: monoFormat),
                 monoBuffer.frameLength > 0
             else { return }
+
+            if let onLevel {
+                onLevel(AudioLevels.normalizedLevel(from: monoBuffer))
+            }
 
             let hostTime =
                 inInputTime.pointee.mFlags.contains(.hostTimeValid)

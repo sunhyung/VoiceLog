@@ -13,7 +13,14 @@ struct VoiceLogApp: App {
 
     init() {
         let model = RecorderViewModel()
+        let intelligence = IntelligenceViewModel()
+        model.onTranscriptionCompleted = { [weak model, weak intelligence] recording, hasDefaultTitle in
+            guard let model, let intelligence else { return }
+            await intelligence.runPostTranscriptionAutomation(
+                for: recording, hasDefaultTitle: hasDefaultTitle, model: model)
+        }
         _model = State(initialValue: model)
+        _intelligence = State(initialValue: intelligence)
         _dictation = State(
             initialValue: DictationController {
                 (model.transcriptionEngine, model.localeIdentifier, model.vocabulary)
