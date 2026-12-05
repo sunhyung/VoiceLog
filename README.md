@@ -6,13 +6,14 @@
 
 | | |
 |---|---|
-| **녹음** | 마이크와 시스템 오디오를 분리된 두 트랙으로. 녹음 중 실시간 캡션 |
-| **전사** | 엔진 3종 선택. 용어사전으로 고유명사·전문어 후처리 교정 |
+| **녹음** | 마이크와 시스템 오디오를 분리된 두 트랙으로. 일시정지·마이크 선택·2채널 레벨 미터·실시간 캡션 |
+| **전사** | 엔진 3종 선택. 2단계 용어사전(1:1 치환·유사도 교정), 비파괴 전처리, 스피커폰 에코 제거 |
 | **화자** | 자동 분리 + 병합·발언별 재지정·의심 지점 이동 (아래 한계 참조) |
 | **가져오기** | 오디오·영상 파일, 링크(yt-dlp), 감시 폴더 자동 처리 |
-| **읽기** | 재생 위치를 전사문이 따라감, 찾아 바꾸기 |
-| **내보내기** | Markdown · 텍스트 · SRT · VTT · HTML · JSON · CSV · PDF · Word, Obsidian 볼트, 웹훅 |
-| **AI** (옵트인) | 요약·질의응답·번역. 로컬 모델(Ollama·LM Studio) 또는 클라우드 |
+| **읽기·편집** | 하단 미니 플레이어(배속 1x~2x), 문장 수정·분할·병합, 찾아 바꾸기 |
+| **내보내기** | Markdown · 텍스트 · SRT · VTT · FCPXML · HTML · JSON · CSV · PDF · Word, Obsidian 볼트, 웹훅 |
+| **AI** (옵트인) | 요약·질의응답·번역·자동 제목/요약. 로컬 모델(Ollama·LM Studio), Claude Code CLI, 클라우드 |
+| **MCP 서버** | 로컬 읽기 전용 stdio MCP(`voicelog-mcp`)로 Claude Code·Claude Desktop·Cursor 연동 |
 | **받아쓰기** | 단축키로 어디서나 (옵션) |
 
 녹음·전사·화자분리는 **전부 오프라인**입니다. AI 기능만 예외이고, 로컬 모델을 쓰면 그것도 오프라인입니다. 클라우드를 고르면 전사문이 그 업체로 전송된다고 화면에 경고합니다.
@@ -49,8 +50,8 @@
 |---|---|---|
 | 전사 | Whisper large-v3 · Apple `SpeechAnalyzer` · Parakeet v3 — 설정에서 선택 | 아래 참조 |
 | 화자분리 | [FluidAudio](https://github.com/FluidInference/FluidAudio) 오프라인 파이프라인 | pyannote 세그멘테이션 + WeSpeaker 임베딩 + VBx 클러스터링, Neural Engine 실행 |
-| 시스템 오디오 | ScreenCaptureKit | `excludesCurrentProcessAudio`로 자기 소리 되먹임을 원천 차단 |
-| 마이크 | AVAudioEngine | 별도 트랙 확보 |
+| 시스템 오디오 | CoreAudio Process Tap (`AudioHardwareCreateProcessTap`) | 화면 기록 권한 없이 자체 오디오만 제외하고 캡처, 블루투스 HFP 전환 대응 |
+| 마이크 | AVAudioEngine | 입력 장치 선택 및 별도 트랙 확보 |
 
 전사와 화자분리는 **녹음이 끝난 뒤** 전체 파일에 대해 실행합니다. 실시간 슬라이딩 윈도우보다 화자 분리 품질이 뚜렷하게 좋습니다.
 
@@ -116,28 +117,73 @@ Whisper 쪽은 흔히 쓰이는 `mlx-whisper` 파이썬 구성과 **같은 모�
 ## 빌드 및 실행
 
 ```bash
+# 빌드 후 바로 실행
 ./Scripts/build-app.sh release
-open .build/arm64-apple-macosx/release/VoiceLog.app
+open .build/out/Products/Release/VoiceLog.app
+
+# 또는 /Applications/VoiceLog.app 으로 바로 설치
+./Scripts/build-app.sh release --install
+open /Applications/VoiceLog.app
 ```
 
-`.app` 번들로 감싸는 이유: macOS는 마이크·화면 기록 권한을 **서명된 번들 아이덴티티**에 붙이고 `Info.plist`의 사용 설명 문구를 읽습니다. SwiftPM이 만든 맨 실행 파일은 권한을 받을 수 없습니다.
+빌드 스크립트는 `VoiceLog`와 로컬 MCP 서버(`voicelog-mcp`)를 함께 빌드해 `.app` 번들 안에 묶고 서명합니다.
 
-> 스크립트는 애드혹(ad-hoc) 서명을 사용합니다. 바이너리가 바뀌면 서명 아이덴티티도 바뀌므로 **재빌드할 때마다 권한을 다시 물어봅니다.** 권한을 고정하려면 Developer ID로 서명하세요.
+`.app` 번들로 감싸는 이유: macOS는 마이크·시스템 오디오 녹음 권한을 **서명된 번들 아이덴티티**에 붙이고 `Info.plist`의 사용 설명 문구를 읽습니다. SwiftPM이 만든 맨 실행 파일은 권한을 받을 수 없습니다.
+
+> `Scripts/create-signing-identity.sh`로 로컬 자체 서명 인증서(`VoiceLog Local Signing`)를 한 번 만들어 두면 재빌드해도 권한을 다시 묻지 않습니다. 인증서가 없으면 애드혹(ad-hoc) 서명으로 폴백합니다.
 
 ### 필요한 권한
 
 | 권한 | 용도 | 시점 |
 |---|---|---|
 | 마이크 | 내 목소리 녹음 | 첫 녹음 시 프롬프트 |
-| 화면 기록 | 시스템 오디오 캡처 (ScreenCaptureKit) | 첫 녹음 시 프롬프트 |
+| 시스템 오디오 녹음 | 상대방 회의 음성 캡처 (CoreAudio Process Tap) | 첫 녹음 시 프롬프트 |
 
-화면 기록 권한은 오디오 캡처에만 쓰입니다. 앱은 화면 출력(`.screen`)을 등록하지 않으므로 **화면 픽셀을 읽지 않습니다.**
+화면 픽셀은 읽지 않으며, **시스템 오디오 녹음 전용 권한**(`NSAudioCaptureUsageDescription`)만 사용합니다.
+
+## 로컬 MCP 서버 (`voicelog-mcp`)
+
+VoiceLog는 저장된 녹음·전사문·AI 노트를 외부 AI 앱에서 바로 검색하고 읽을 수 있도록 **읽기 전용 로컬 stdio MCP 서버**(`voicelog-mcp`)를 앱 번들에 함께 포함합니다(`VoiceLog.app/Contents/Helpers/voicelog-mcp`).
+
+- **프라이버시**: 네트워크 포트를 열지 않고 로컬 stdin/stdout(JSON-RPC 2.0)으로만 통신하며, 쓰기·삭제 없이 읽기 전용으로 동작합니다. (연동한 AI 앱이 읽어간 내용을 자체 모델로 보낼 수 있으므로 연동 여부는 사용자가 직접 설정합니다.)
+- 앱 내 **`⌘, → 자동화`** 탭에서 현재 설치 경로에 맞는 Claude Code 명령어와 MCP JSON을 한 번에 복사할 수 있습니다.
+
+### Claude Code에 등록
+
+```bash
+claude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"
+```
+
+### Claude Desktop / Cursor 설정 (`mcpServers`)
+
+```json
+{
+  "mcpServers": {
+    "voicelog": {
+      "command": "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"
+    }
+  }
+}
+```
+
+> 기본으로 `~/Library/Application Support/VoiceLog`를 읽습니다. 다른 저장소를 지정하려면 `"args": ["--store", "/path/to/VoiceLog"]`를 추가하세요.
+
+### 제공 툴 (읽기 전용 6종)
+
+| 툴 | 설명 |
+|---|---|
+| `list_recordings` | 저장된 녹음 목록 조회 (최신순, 키워드 필터·개수 제한 지원) |
+| `search_recordings` | 전체 회의 제목·화자·전사문·AI 노트 통합 검색 및 일치 발췌 반환 |
+| `get_recording` | 녹음 1건의 메타데이터, 참석자, 저장된 AI 노트, 번역 목록, 오디오 파일 경로 조회 |
+| `get_transcript` | 전사문 전체 조회 (`markdown`, `text`, `json`, `srt`, `vtt`, `csv` 및 저장된 번역본 지정 가능) |
+| `get_notes` | 해당 녹음에 저장된 모든 AI 요약·질의응답 노트 조회 |
+| `get_recent_summary` | 최근 N개 회의의 제목·날짜·참석자·최신 요약(또는 도입부) 다이제스트 조회 |
 
 ## 개발
 
 ```bash
-swift build          # 라이브러리 + 앱 빌드
-swift test           # 431개 단위 테스트
+swift build          # 라이브러리 + 앱 + CLI/MCP 빌드
+swift test           # 485개 단위 테스트
 ```
 
 ### voicelog-eval — 자기 녹음으로 직접 재보기
@@ -168,7 +214,7 @@ swift run voicelog-eval <오디오> ko-KR --speakers 7 --attribution
 └── system.wav    시스템 오디오 트랙
 ```
 
-WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화자분리 모델의 네이티브 입력 레이트와 일치해 재샘플링 손실이 없고, 1시간 2트랙이 약 230 MB입니다.
+WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화자분리 모델의 네이티브 입력 레이트와 일치해 재샘플링 손실이 없고, 1시간 2트랙이 약 230 MB입니다. `⌘, → 녹음·전사`에서 **전사 완료 후 오디오 자동 압축(.m4a)**을 켜면 전사 후 32 kbps AAC(`.m4a`, 약 28 MB/시간)로 자동 변환되어 저장 공간을 약 88% 줄일 수 있습니다.
 
 `meta.json`의 날짜 필드는 `createdAt` 하나이며 ISO 8601 UTC입니다. 아래는 필수 필드만 보인 것이고, 기능을 쓰면 선택 필드가 더 붙습니다 — `importedFilename`(가져온 파일), `notes`(AI 노트), `translations`(번역), `emptyTranscriptReason`·`speakerSeparationNote`(전사·화자분리가 왜 비었거나 미심쩍은지). 전부 선택 사항이라 **그 기능이 생기기 전에 저장된 녹음도 그대로 읽힙니다.**
 
@@ -202,26 +248,28 @@ WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화�
 
 ```
 Sources/VoiceLogCore/
-├── Audio/          캡처와 16 kHz WAV 기록 (두 트랙의 시각을 세션 시각에 맞춤)
-├── Transcription/  전사 엔진 3종 → 단어별 타임스탬프, 사용자 사전 후처리
+├── Audio/          캡처(Process Tap/AVAudioEngine), 에코 감지·마스킹, 전처리, AAC 압축
+├── Transcription/  전사 엔진 3종 → 단어별 타임스탬프, 2단계 사용자 사전 후처리
 ├── Diarization/    FluidAudio 화자 스팬 + 단어↔화자 병합
-├── Pipeline/       처리 오케스트레이션, 시간순 결합, 전사문 진단·화자 배정 점검
+├── Pipeline/       처리 오케스트레이션, 에코 필터, 시간순 결합, 전사문 진단·화자 배정 점검
 ├── Import/         파일·링크(yt-dlp) 가져오기, 감시 폴더
-├── Intelligence/   LLM 요약·질의응답·번역 (로컬 또는 클라우드, 옵트인)
-├── Store/          JSON 영속화, 내보내기 9종, Obsidian·웹훅 연동, 검색·치환
+├── Intelligence/   LLM 요약·질의응답·번역·자동 제목 (로컬·CLI·클라우드, 옵트인)
+├── MCP/            로컬 읽기 전용 MCP JSON-RPC 2.0 서버
+├── Store/          JSON 영속화, 내보내기 10종(FCPXML 포함), Obsidian·웹훅 연동, 검색·치환
 ├── Playback/       재생 위치와 전사문 동기화
 ├── Dictation/      전역 받아쓰기
 └── Models/         값 타입
 
 Sources/VoiceLogApp/   SwiftUI 화면
+Sources/VoiceLogMCP/   로컬 MCP stdio 실행 파일 (`voicelog-mcp`)
 Sources/VoiceLogEval/  측정 도구 (위 "voicelog-eval" 참조)
 ```
 
 ### 두 트랙의 시각을 맞추는 방법
 
-ScreenCaptureKit은 `AVAudioEngine`보다 늦게 시작합니다. 두 트랙이 어긋나면 화자분리 시각(시스템 트랙 파일 기준)과 전사 시각(마이크 트랙 기준)을 비교할 수 없게 됩니다.
+시스템 오디오 프로세스 탭과 `AVAudioEngine`은 시작 시점이 미세하게 다르고, 블루투스 HFP 전환 등으로 탭이 재연결될 때 짧은 공백이 생길 수 있습니다. 두 트랙이 어긋나면 화자분리 시각·에코 감지·전사 시각을 비교할 수 없게 됩니다.
 
-그래서 `TrackWriter`가 **첫 버퍼의 오프셋만큼 파일 앞을 무음으로 채웁니다.** 그 결과 모든 트랙에서 *파일 시각 == 세션 시각*이 성립하고, 두 파이프라인의 결과를 직접 비교할 수 있습니다.
+그래서 `TrackWriter`가 **첫 버퍼의 오프셋과 중간 재연결 갭(>250 ms)만큼 무음으로 채웁니다.** 그 결과 모든 트랙에서 *파일 시각 == 세션 시각*이 성립하고, 두 파이프라인의 결과를 직접 비교할 수 있습니다.
 
 ### 실패해도 녹음은 남습니다
 
