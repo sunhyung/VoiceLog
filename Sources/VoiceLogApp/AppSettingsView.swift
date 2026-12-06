@@ -67,6 +67,31 @@ struct AppSettingsView: View {
                     }
                 }
 
+                if model.meetingMode.capturesSystemAudio {
+                    Picker(L10n.tr("시스템 오디오"), selection: $model.selectedSystemAudioAppBundleID) {
+                        Text(L10n.tr("전체 시스템 오디오")).tag("")
+                        if !model.selectedSystemAudioAppBundleID.isEmpty,
+                            !model.availableAudioApps.contains(where: {
+                                $0.bundleID == model.selectedSystemAudioAppBundleID
+                            })
+                        {
+                            Text(
+                                L10n.tr(
+                                    "%@ (실행 중 아님)", model.selectedSystemAudioAppBundleID)
+                            ).tag(model.selectedSystemAudioAppBundleID)
+                        }
+                        ForEach(model.availableAudioApps) { app in
+                            Text(
+                                app.isPlayingAudio
+                                    ? L10n.tr("%@ (재생 중)", app.name) : app.name
+                            ).tag(app.bundleID)
+                        }
+                    }
+                    Text(L10n.tr("settings.systemAudioApp.hint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 if model.availableLocales.isEmpty {
                     LabeledContent(L10n.tr("언어"), value: L10n.tr("불러오는 중…"))
                 } else {
@@ -144,7 +169,10 @@ struct AppSettingsView: View {
         }
         .formStyle(.grouped)
         .disabled(model.phase.isBusy)
-        .onAppear { model.refreshMicrophones() }
+        .onAppear {
+            model.refreshMicrophones()
+            model.refreshAudioApps()
+        }
     }
 
     // MARK: - Dictation & Watch Folder

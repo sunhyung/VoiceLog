@@ -46,6 +46,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
     }
 
     private let writer: TrackWriter
+    private let targetAppBundleID: String?
     private let onLevel: (@Sendable (Float) -> Void)?
     private let log = Logger(subsystem: "app.voicelog", category: "SystemAudioCapture")
     private let controlQueue = DispatchQueue(
@@ -59,14 +60,21 @@ public final class SystemAudioCapture: @unchecked Sendable {
         [(AudioObjectID, AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
     private var activeSampleRate: Float64 = 0
     private var activeOutputUID: String?
+    private var activeTargetProcessObjects: Set<AudioObjectID> = []
     private var sessionStartHostSeconds: TimeInterval = 0
     private var isRunning = false
     private var rebuildWorkItem: DispatchWorkItem?
 
     private static let rebuildDebounceSeconds: TimeInterval = 0.3
 
-    public init(writer: TrackWriter, onLevel: (@Sendable (Float) -> Void)? = nil) {
+    public init(
+        writer: TrackWriter,
+        targetAppBundleID: String? = nil,
+        onLevel: (@Sendable (Float) -> Void)? = nil
+    ) {
         self.writer = writer
+        let trimmed = targetAppBundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.targetAppBundleID = trimmed.isEmpty ? nil : trimmed
         self.onLevel = onLevel
     }
 
@@ -107,10 +115,38 @@ public final class SystemAudioCapture: @unchecked Sendable {
     // MARK: - CoreAudio Tap Lifecycle (`controlQueue` only)
 
     private func buildAndStartTapLocked() throws {
-        let excludedProcesses = Self.currentProcessAudioObjects()
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedProcesses)
+        let description: CATapDescription
+        if let targetBundleID = self.targetAppBundleID {
+            // Watch CoreAudio's process list so helper processes spawned mid-call (e.g. a browser
+            // tab joining a meeting after Record was pressed) are picked up automatically.
+            addListenerLocked(
+                AudioObjectID(kAudioObjectSystemObject),
+                kAudioHardwarePropertyProcessObjectList
+            ) { [weak self] in
+                guard let self, self.isRunning, let bundleID = self.targetAppBundleID else { return }
+                let updated = Set(AudioTargetAppDiscovery.processObjects(matchingBundleID: bundleID))
+                guard updated != self.activeTargetProcessObjects else { return }
+                self.scheduleRebuildLocked(reason: "target app audio process list changed")
+            }
+
+            let targetObjects = AudioTargetAppDiscovery.processObjects(matchingBundleID: targetBundleID)
+            self.activeTargetProcessObjects = Set(targetObjects)
+            guard !targetObjects.isEmpty else {
+                // Stay armed until the selected app begins outputting audio; TrackWriter pads
+                // any leading silence automatically so session timeline alignment stays intact.
+                log.info(
+                    "Target app \(targetBundleID, privacy: .public) has no active audio processes yet; waiting for audio."
+                )
+                return
+            }
+            description = CATapDescription(stereoMixdownOfProcesses: targetObjects)
+            description.name = "VoiceLog App Audio (\(targetBundleID))"
+        } else {
+            let excludedProcesses = Self.currentProcessAudioObjects()
+            description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedProcesses)
+            description.name = "VoiceLog System Audio"
+        }
         description.uuid = UUID()
-        description.name = "VoiceLog System Audio"
         description.isPrivate = true
         description.muteBehavior = .unmuted
 
@@ -315,6 +351,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
         tapID = AudioObjectID(kAudioObjectUnknown)
         activeSampleRate = 0
         activeOutputUID = nil
+        activeTargetProcessObjects.removeAll()
     }
 
     // MARK: - PCM Downmix (Audio Thread Safe)

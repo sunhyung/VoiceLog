@@ -436,4 +436,14 @@
 "DMG 다운로드" = "Download DMG";
 "정보" = "About";
 "버전" = "Version";
+"시스템 오디오" = "System Audio";
+"전체 시스템 오디오" = "All System Audio";
+"%@ (재생 중)" = "%@ (Playing)";
+"%@ (실행 중 아님)" = "%@ (Not Running)";
+"settings.systemAudioApp.hint" = "Select a specific app to capture only its audio without background music or notification chimes. If the call starts after you hit Record, VoiceLog attaches automatically.";
+"5초 뒤로" = "Back 5 seconds";
+"5초 뒤로 (←)" = "Back 5 seconds (←)";
+"5초 앞으로" = "Forward 5 seconds";
+"5초 앞으로 (→)" = "Forward 5 seconds (→)";
+"재생 위치" = "Playback position";
 "후속 이메일 초안" = "Follow-Up Email Draft";

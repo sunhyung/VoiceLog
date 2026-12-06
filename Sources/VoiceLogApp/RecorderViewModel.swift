@@ -29,6 +29,7 @@ final class RecorderViewModel {
     private(set) var audioLevels: AudioLevels = .zero
     private(set) var availableLocales: [Locale] = []
     private(set) var availableMicrophones: [AudioInputDevice] = []
+    private(set) var availableAudioApps: [AudioTargetApp] = []
     private(set) var modelsReady = false
     /// Why the models are not ready, when they are not. `nil` while a download is genuinely
     /// in flight or has never been attempted — the sidebar distinguishes "downloading" from
@@ -177,6 +178,16 @@ final class RecorderViewModel {
         }
     }
 
+    /// Bundle ID of a specific app to capture via CoreAudio Process Tap, or empty string for all
+    /// system audio (excluding VoiceLog itself).
+    var selectedSystemAudioAppBundleID: String = "" {
+        didSet {
+            guard selectedSystemAudioAppBundleID != oldValue else { return }
+            UserDefaults.standard.set(
+                selectedSystemAudioAppBundleID, forKey: Self.systemAudioAppDefaultsKey)
+        }
+    }
+
     /// When enabled, finished WAV tracks are encoded to compact 32 kbps AAC (`.m4a`) once
     /// transcription completes, saving ~88% disk space.
     var compressesAudioAfterTranscription: Bool = false {
@@ -250,6 +261,7 @@ final class RecorderViewModel {
     private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
     private static let textSizeDefaultsKey = "VoiceLog.transcriptTextSize"
     private static let microphoneUIDDefaultsKey = "VoiceLog.selectedMicrophoneUID"
+    private static let systemAudioAppDefaultsKey = "VoiceLog.selectedSystemAudioAppBundleID"
     private static let compressAudioDefaultsKey = "VoiceLog.compressAudioAfterTranscription"
 
     private let captioner = LiveCaptioner()
@@ -309,6 +321,8 @@ final class RecorderViewModel {
         }
         selectedMicrophoneUID =
             UserDefaults.standard.string(forKey: Self.microphoneUIDDefaultsKey) ?? ""
+        selectedSystemAudioAppBundleID =
+            UserDefaults.standard.string(forKey: Self.systemAudioAppDefaultsKey) ?? ""
         compressesAudioAfterTranscription =
             UserDefaults.standard.bool(forKey: Self.compressAudioDefaultsKey)
     }
@@ -317,6 +331,7 @@ final class RecorderViewModel {
 
     func load() async {
         refreshMicrophones()
+        refreshAudioApps()
         await refreshRecordings()
         await refreshLocales()
         startWatching()
@@ -329,6 +344,10 @@ final class RecorderViewModel {
         {
             // Keep persisted UID intact in case the mic is reconnected later; UI falls back gracefully.
         }
+    }
+
+    func refreshAudioApps() {
+        availableAudioApps = AudioTargetAppDiscovery.runningApps()
     }
 
     private func refreshLocales() async {
@@ -392,6 +411,8 @@ final class RecorderViewModel {
                 capturesMicrophone: capturesMicrophone,
                 capturesSystemAudio: capturesSystemAudio,
                 microphoneUID: selectedMicrophoneUID.isEmpty ? nil : selectedMicrophoneUID,
+                systemAudioTargetBundleID: selectedSystemAudioAppBundleID.isEmpty
+                    ? nil : selectedSystemAudioAppBundleID,
                 onMicrophoneBuffer: observer)
             try await session.start()
 

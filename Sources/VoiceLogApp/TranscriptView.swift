@@ -465,7 +465,7 @@ struct TranscriptView: View {
     /// Anchored below the transcript rather than inside the header so starting playback never
     /// shifts the reading position, and includes a playback-speed toggle for scanning long calls.
     private var miniPlayerBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 9) {
             Button {
                 skip(forward: false)
             } label: {
@@ -473,6 +473,15 @@ struct TranscriptView: View {
             }
             .help(L10n.tr("이전 발언"))
             .accessibilityLabel(L10n.tr("이전 발언"))
+
+            Button {
+                player.seekRelative(-5)
+            } label: {
+                Image(systemName: "gobackward.5")
+            }
+            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.leftArrow, modifiers: []))
+            .help(L10n.tr("5초 뒤로 (←)"))
+            .accessibilityLabel(L10n.tr("5초 뒤로"))
 
             Button {
                 player.toggle()
@@ -483,6 +492,15 @@ struct TranscriptView: View {
             .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
             .help(player.isPlaying ? L10n.tr("일시정지 (스페이스)") : L10n.tr("재생 (스페이스)"))
             .accessibilityLabel(player.isPlaying ? L10n.tr("일시정지") : L10n.tr("재생"))
+
+            Button {
+                player.seekRelative(5)
+            } label: {
+                Image(systemName: "goforward.5")
+            }
+            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.rightArrow, modifiers: []))
+            .help(L10n.tr("5초 앞으로 (→)"))
+            .accessibilityLabel(L10n.tr("5초 앞으로"))
 
             Button {
                 skip(forward: true)
@@ -496,13 +514,12 @@ struct TranscriptView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
 
-            Slider(
-                value: Binding(
-                    get: { player.currentTime },
-                    set: { player.seek(to: $0) }),
-                in: 0...max(player.duration, 0.1)
-            )
-            .controlSize(.small)
+            WaveformSeekBar(
+                samples: player.waveform,
+                progress: player.duration > 0 ? player.currentTime / player.duration : 0,
+                onSeek: { fraction in
+                    player.seek(to: fraction * player.duration)
+                })
 
             Text(timecode(player.duration))
                 .font(.caption.monospacedDigit())
@@ -1407,6 +1424,8 @@ final class TrackPlayer {
     private(set) var track: AudioTrack?
     /// Playback speed multiplier (`1.0`, `1.25`, `1.5`, `2.0`).
     private(set) var rate: Float = 1.0
+    /// Normalized RMS waveform bars (`0…1`) for the currently loaded track.
+    private(set) var waveform: [Float] = []
 
     private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
 
@@ -1417,6 +1436,7 @@ final class TrackPlayer {
     private var player: AVAudioPlayer?
     private var currentURL: URL?
     private var ticker: Timer?
+    private var waveformTask: Task<Void, Never>?
 
     /// Fine enough that the highlight lands on the right line as it is spoken, coarse enough
     /// that a long meeting is not re-laying-out the transcript sixty times a second.
@@ -1467,11 +1487,19 @@ final class TrackPlayer {
         currentTime = player.currentTime
     }
 
+    /// Jumps backward or forward by `delta` seconds (e.g. `-5` / `+5`).
+    func seekRelative(_ delta: TimeInterval) {
+        seek(to: currentTime + delta)
+    }
+
     func stop() {
+        waveformTask?.cancel()
+        waveformTask = nil
         player?.stop()
         player = nil
         currentURL = nil
         track = nil
+        waveform = []
         isPlaying = false
         currentTime = 0
         duration = 0
@@ -1482,6 +1510,7 @@ final class TrackPlayer {
 
     private func load(url: URL, track: AudioTrack) {
         guard currentURL != url || player == nil else { return }
+        waveformTask?.cancel()
         player = try? AVAudioPlayer(contentsOf: url)
         player?.enableRate = true
         player?.rate = rate
@@ -1490,6 +1519,15 @@ final class TrackPlayer {
         self.track = track
         duration = player?.duration ?? 0
         currentTime = 0
+        waveform = []
+        waveformTask = Task { [weak self] in
+            let bins = await AudioWaveform.samples(from: url, binCount: 96)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self, self.currentURL == url else { return }
+                self.waveform = bins
+            }
+        }
     }
 
     private func clamp(_ time: TimeInterval) -> TimeInterval {
@@ -1517,6 +1555,86 @@ final class TrackPlayer {
         ticker?.invalidate()
         ticker = nil
     }
+}
+
+// MARK: - Waveform Seek Bar
+
+/// Click-and-drag audio waveform scrub bar showing speech energy across the loaded track so
+/// the user can spot spoken passages and silent gaps at a glance.
+private struct WaveformSeekBar: View {
+    let samples: [Float]
+    let progress: Double
+    let onSeek: (Double) -> Void
+
+    @State private var dragFraction: Double?
+
+    private var displayedProgress: Double {
+        min(max(dragFraction ?? progress, 0), 1)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(1, geo.size.width)
+            let height = geo.size.height
+            let bars = samples.isEmpty ? Self.placeholderBars : samples
+            let count = bars.count
+            let gap: CGFloat = 1.5
+            let barWidth = max(1.5, (width - gap * CGFloat(max(0, count - 1))) / CGFloat(max(1, count)))
+            let playheadX = width * displayedProgress
+
+            Canvas { ctx, size in
+                let midY = size.height / 2
+                for (index, rawAmplitude) in bars.enumerated() {
+                    let x = CGFloat(index) * (barWidth + gap)
+                    let fraction = (CGFloat(index) + 0.5) / CGFloat(count)
+                    let barHeight = max(2.5, CGFloat(rawAmplitude) * (size.height - 4))
+                    let rect = CGRect(
+                        x: x,
+                        y: midY - barHeight / 2,
+                        width: barWidth,
+                        height: barHeight)
+                    let path = Path(roundedRect: rect, cornerRadius: barWidth / 2)
+                    let isPlayed = fraction <= displayedProgress
+                    ctx.fill(
+                        path,
+                        with: .color(
+                            isPlayed
+                                ? Color.accentColor
+                                : Color.secondary.opacity(samples.isEmpty ? 0.18 : 0.34)))
+                }
+
+                // Crisp playhead marker
+                let cursorRect = CGRect(
+                    x: min(max(0, playheadX - 1), size.width - 2),
+                    y: 1,
+                    width: 2,
+                    height: size.height - 2)
+                ctx.fill(
+                    Path(roundedRect: cursorRect, cornerRadius: 1),
+                    with: .color(Color.primary.opacity(0.85)))
+            }
+            .frame(height: height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let frac = min(max(Double(value.location.x / width), 0), 1)
+                        dragFraction = frac
+                        onSeek(frac)
+                    }
+                    .onEnded { value in
+                        let frac = min(max(Double(value.location.x / width), 0), 1)
+                        onSeek(frac)
+                        dragFraction = nil
+                    })
+        }
+        .frame(height: 24)
+        .accessibilityElement()
+        .accessibilityLabel(L10n.tr("재생 위치"))
+        .accessibilityValue("\(Int(displayedProgress * 100))%")
+    }
+
+    private static let placeholderBars: [Float] = Array(repeating: 0.14, count: 64)
 }
 
 // MARK: - Speaker flow layout

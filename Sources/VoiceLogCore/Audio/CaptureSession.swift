@@ -57,6 +57,7 @@ public actor CaptureSession {
     private let capturesMicrophone: Bool
     private let capturesSystemAudio: Bool
     private let microphoneUID: String?
+    private let systemAudioTargetBundleID: String?
     private let log = Logger(subsystem: "app.voicelog", category: "CaptureSession")
     private let levelMonitor = AudioLevelMonitor()
 
@@ -77,12 +78,14 @@ public actor CaptureSession {
         capturesMicrophone: Bool = true,
         capturesSystemAudio: Bool = true,
         microphoneUID: String? = nil,
+        systemAudioTargetBundleID: String? = nil,
         onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)? = nil
     ) {
         self.directory = directory
         self.capturesMicrophone = capturesMicrophone
         self.capturesSystemAudio = capturesSystemAudio
         self.microphoneUID = microphoneUID
+        self.systemAudioTargetBundleID = systemAudioTargetBundleID
         self.onMicrophoneBuffer = onMicrophoneBuffer
     }
 
@@ -210,6 +213,7 @@ public actor CaptureSession {
         if let systemWriter {
             let capture = SystemAudioCapture(
                 writer: systemWriter,
+                targetAppBundleID: systemAudioTargetBundleID,
                 onLevel: { level in monitor.updateSystem(level) })
             try await capture.start(sessionStartHostSeconds: effectiveStartHostSeconds)
             systemAudio = capture

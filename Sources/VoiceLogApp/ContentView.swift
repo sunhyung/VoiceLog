@@ -710,6 +710,36 @@ private struct QuickRecordingSettingsPopover: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 }
 
+                if model.meetingMode.capturesSystemAudio {
+                    GridRow {
+                        Text(L10n.tr("시스템 오디오"))
+                            .foregroundStyle(.secondary)
+                        Picker(
+                            L10n.tr("시스템 오디오"), selection: $model.selectedSystemAudioAppBundleID
+                        ) {
+                            Text(L10n.tr("전체 시스템 오디오")).tag("")
+                            if !model.selectedSystemAudioAppBundleID.isEmpty,
+                                !model.availableAudioApps.contains(where: {
+                                    $0.bundleID == model.selectedSystemAudioAppBundleID
+                                })
+                            {
+                                Text(
+                                    L10n.tr(
+                                        "%@ (실행 중 아님)", model.selectedSystemAudioAppBundleID)
+                                ).tag(model.selectedSystemAudioAppBundleID)
+                            }
+                            ForEach(model.availableAudioApps) { app in
+                                Text(
+                                    app.isPlayingAudio
+                                        ? L10n.tr("%@ (재생 중)", app.name) : app.name
+                                ).tag(app.bundleID)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+
                 GridRow {
                     Text(L10n.tr("언어"))
                         .foregroundStyle(.secondary)
@@ -783,7 +813,10 @@ private struct QuickRecordingSettingsPopover: View {
         }
         .padding(14)
         .frame(width: 280)
-        .onAppear { model.refreshMicrophones() }
+        .onAppear {
+            model.refreshMicrophones()
+            model.refreshAudioApps()
+        }
     }
 }
 

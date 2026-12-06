@@ -8,11 +8,11 @@ A native macOS meeting recorder, transcriber, and speaker diarization app. Every
 
 | | |
 |---|---|
-| **Recording** | Dual-track microphone + system audio capture, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
+| **Recording** | Dual-track microphone + system audio (or per-app audio) capture, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
 | **Transcription** | 3 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
 | **Speakers** | Automatic diarization + speaker merging, per-segment reassignment, mid-sentence split detector (see real-world limits below) |
 | **Import** | Audio/video files, video URLs via `yt-dlp`, automatic watch-folder ingestion |
-| **Review & Edit** | Docked mini player (1x–2x speed), tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
+| **Review & Edit** | Docked mini player with waveform seek bar (1x–2x speed, `←/→` 5s jump), tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
 | **Export** | Markdown, Plain Text, SRT, VTT, FCPXML, HTML, JSON, CSV, PDF, Word (`.docx`), Obsidian vault (with tags), generic webhooks |
 | **AI** (Opt-in) | Summaries, Q&A, translation, auto-title/auto-summary, clickable `[03:12]` timestamp citations that jump to audio. Local (Ollama, LM Studio), Claude Code CLI, or cloud APIs |
 | **MCP Server** | Built-in read-only local stdio MCP server (`voicelog-mcp`) with tag/pin filtering for Claude Code, Claude Desktop, and Cursor |
@@ -190,7 +190,7 @@ claude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog
 
 ```bash
 swift build          # Build core library, macOS app, eval CLI, and MCP server
-swift test           # Run all 495 unit tests
+swift test           # Run all 503 unit tests
 ```
 
 ### `voicelog-eval` — Benchmark on Your Own Audio
