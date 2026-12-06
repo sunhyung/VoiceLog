@@ -20,6 +20,7 @@ import VoiceLogCore
 /// change.
 struct AppCommands: Commands {
     @Bindable var model: RecorderViewModel
+    @Bindable var updater: UpdateController
     @FocusedValue(\.windowState) private var windowState: WindowState?
 
     /// The same key `TranscriptView` uses, so the menu item and the toolbar button stay in
@@ -27,6 +28,12 @@ struct AppCommands: Commands {
     @AppStorage("VoiceLog.showAIPanel") private var showsAIPanel = true
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button(L10n.tr("업데이트 확인…")) {
+                updater.checkForUpdates()
+            }
+        }
+
         // Nothing to create, so the stock "New" would only ever be dead weight.
         CommandGroup(replacing: .newItem) {}
 

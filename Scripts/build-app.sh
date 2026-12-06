@@ -78,6 +78,11 @@ chmod +x "$APP/Contents/Helpers/voicelog-mcp"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then
+    echo "    bundling AppIcon.icns"
+    cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
+
 if [[ -n "$APP_VERSION" ]]; then
     echo "    stamping version $APP_VERSION"
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$APP/Contents/Info.plist"

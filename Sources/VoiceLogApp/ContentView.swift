@@ -5,6 +5,7 @@ struct ContentView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
     @Bindable var dictation: DictationController
+    @Bindable var updater: UpdateController
 
     @State private var isDropTargeted = false
     /// Sidebar and sheet state. Owned per-window here and read by the menu bar through
@@ -63,6 +64,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $windowState.isShowingURLPrompt) {
             urlPrompt
+        }
+        .sheet(isPresented: $updater.isPresentingSheet) {
+            UpdateCheckSheet(updater: updater)
         }
         // Confirmed rather than done outright: the existing transcript is replaced, and any
         // corrections typed into it or speaker names given to it go with it. Presented here

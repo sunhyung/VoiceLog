@@ -11,6 +11,7 @@ struct AppSettingsView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
     @Bindable var dictation: DictationController
+    @Bindable var updater: UpdateController
 
     @State private var mcpCopyConfirmation: String?
 
@@ -128,6 +129,17 @@ struct AppSettingsView: View {
                 Text(L10n.tr("settings.compressAudio.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+
+            Section(L10n.tr("정보")) {
+                HStack {
+                    LabeledContent(L10n.tr("버전"), value: "v\(updater.currentVersionString)")
+                    Spacer()
+                    Button(L10n.tr("업데이트 확인…")) {
+                        updater.checkForUpdates()
+                    }
+                    .controlSize(.small)
+                }
             }
         }
         .formStyle(.grouped)

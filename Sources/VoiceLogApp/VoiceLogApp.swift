@@ -10,6 +10,7 @@ struct VoiceLogApp: App {
     /// Built from the recorder so dictation uses whatever engine and language the app is set
     /// to, rather than keeping a second copy of those settings that can drift out of step.
     @State private var dictation: DictationController
+    @State private var updater = UpdateController()
 
     init() {
         let model = RecorderViewModel()
@@ -29,7 +30,9 @@ struct VoiceLogApp: App {
 
     var body: some Scene {
         WindowGroup("VoiceLog", id: "main") {
-            ContentView(model: model, intelligence: intelligence, dictation: dictation)
+            ContentView(
+                model: model, intelligence: intelligence, dictation: dictation, updater: updater
+            )
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)
                 .frame(minWidth: 860, minHeight: 560)
@@ -46,7 +49,7 @@ struct VoiceLogApp: App {
         .defaultSize(width: 1100, height: 700)
         .windowResizability(.contentSize)
         .commands {
-            AppCommands(model: model)
+            AppCommands(model: model, updater: updater)
         }
 
         // Menu bar quick controls so the user can monitor elapsed time and start/pause/stop
@@ -64,7 +67,9 @@ struct VoiceLogApp: App {
         // Unified Settings window (⌘,): recording defaults, vocabulary, dictation/watch-folder
         // automation, and AI provider/prompts. Keeps the main sidebar calm and uncluttered.
         Settings {
-            AppSettingsView(model: model, intelligence: intelligence, dictation: dictation)
+            AppSettingsView(
+                model: model, intelligence: intelligence, dictation: dictation, updater: updater
+            )
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)
         }
