@@ -1,161 +1,155 @@
 # VoiceLog
 
-맥용 미팅 녹음 · 전사 · 화자분리 앱. 모든 처리가 **이 Mac 안에서만** 일어나며, 음성이 외부로 전송되지 않습니다.
+**English** | [한국어](README.ko.md)
 
-## 할 수 있는 것
+A native macOS meeting recorder, transcriber, and speaker diarization app. Everything runs **100% locally on your Mac** — audio never leaves your machine.
+
+## Features
 
 | | |
 |---|---|
-| **녹음** | 마이크와 시스템 오디오를 분리된 두 트랙으로. 메뉴바 퀵 컨트롤·일시정지·마이크 선택·2채널 레벨 미터·실시간 캡션 |
-| **전사** | 엔진 3종 선택. 2단계 용어사전(1:1 치환·유사도 교정), 비파괴 전처리, 스피커폰 에코 제거 |
-| **화자** | 자동 분리 + 병합·발언별 재지정·의심 지점 이동 (아래 한계 참조) |
-| **가져오기** | 오디오·영상 파일, 링크(yt-dlp), 감시 폴더 자동 처리 |
-| **읽기·편집** | 하단 미니 플레이어(배속 1x~2x), 태그·상단 고정 필터, 문장 수정·분할·병합, 찾아 바꾸기 |
-| **내보내기** | Markdown · 텍스트 · SRT · VTT · FCPXML · HTML · JSON · CSV · PDF · Word, Obsidian 볼트(태그 포함), 웹훅 |
-| **AI** (옵트인) | 요약·질의응답·번역·자동 제목/요약·클릭 가능한 타임스탬프 인용(`[03:12]` 점프). 로컬(Ollama·LM Studio), Claude Code CLI, 클라우드 |
-| **MCP 서버** | 로컬 읽기 전용 stdio MCP(`voicelog-mcp`, 태그·고정 필터 지원)로 Claude Code·Claude Desktop·Cursor 연동 |
-| **받아쓰기** | 단축키로 어디서나 (옵션) |
-| **다국어** | 한국어 · English 완전 지원 (시스템 언어 자동 추종 + 설정에서 즉시 전환) |
+| **Recording** | Dual-track microphone + system audio capture, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
+| **Transcription** | 3 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
+| **Speakers** | Automatic diarization + speaker merging, per-segment reassignment, mid-sentence split detector (see real-world limits below) |
+| **Import** | Audio/video files, video URLs via `yt-dlp`, automatic watch-folder ingestion |
+| **Review & Edit** | Docked mini player (1x–2x speed), tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
+| **Export** | Markdown, Plain Text, SRT, VTT, FCPXML, HTML, JSON, CSV, PDF, Word (`.docx`), Obsidian vault (with tags), generic webhooks |
+| **AI** (Opt-in) | Summaries, Q&A, translation, auto-title/auto-summary, clickable `[03:12]` timestamp citations that jump to audio. Local (Ollama, LM Studio), Claude Code CLI, or cloud APIs |
+| **MCP Server** | Built-in read-only local stdio MCP server (`voicelog-mcp`) with tag/pin filtering for Claude Code, Claude Desktop, and Cursor |
+| **Dictation** | System-wide hotkey dictation anywhere on macOS (optional) |
+| **Localization** | Full English & Korean UI + prompts (follows macOS language or switches live in Settings) |
 
-녹음·전사·화자분리는 **전부 오프라인**입니다. AI 기능만 예외이고, 로컬 모델을 쓰면 그것도 오프라인입니다. 클라우드를 고르면 전사문이 그 업체로 전송된다고 화면에 경고합니다.
+Recording, transcription, and speaker diarization are **completely offline**. AI features are opt-in and stay offline too when using a local model; selecting a cloud provider shows an explicit notice before sending transcripts.
 
-## 핵심 설계: 2트랙 녹음
+## Core Design: Dual-Track Recording
 
-내 마이크와 시스템 오디오(상대방 음성)를 **분리된 두 파일로** 녹음합니다. 이것이 화자 정확도를 결정하는 설계입니다.
+VoiceLog records your microphone and system audio (remote call participants) into **two separate files**. This single architectural choice drives speaker accuracy:
 
-- 내 목소리는 물리적으로 시스템 트랙에 나타날 수 없습니다 → **"나" vs "상대" 구분에 모델이 전혀 필요 없습니다.**
-- 화자분리 모델은 *상대방들끼리* 구분하는 더 쉬운 문제만 풀면 됩니다.
-- 마이크 트랙에는 화자분리를 돌리지 않습니다. 한 사람뿐인 트랙에 화자분리를 돌리면 한 명을 둘로 쪼개는 오류가 가장 흔하기 때문입니다. (한 공간에 여러 명이면 옵션으로 켤 수 있습니다.)
+- Your voice physically cannot appear on the system audio track → **separating "Me" from remote participants requires no model at all.**
+- The diarization model only has to solve the much easier problem of telling *remote speakers apart from each other*.
+- The microphone track is not diarized by default — running diarization on a single-speaker track frequently splits one person into two. (For in-person meetings sharing one mic, choose **In-Person** mode.)
 
-## 회의 유형
+## Meeting Modes
 
-사이드바에서 하나를 고르면 녹음 방식과 화자 분리 방식이 함께 결정됩니다.
+Pick one mode in the sidebar and VoiceLog configures both capture tracks and diarization automatically:
 
-| 유형 | 녹음 트랙 | 화자 분리 |
+| Mode | Recorded Tracks | Speaker Diarization |
 |---|---|---|
-| **원격 회의** | 마이크 + 시스템 오디오 | 트랙 분리로 "나" 자동 · 상대는 pyannote |
-| **대면 회의** | 마이크만 | 마이크 트랙을 pyannote가 분리 |
-| **내 목소리만** | 마이크만 | 없음 (가장 빠름) |
+| **Remote Call** | Microphone + System Audio | Track separation identifies "Me"; pyannote separates remote speakers |
+| **In-Person** | Microphone only | pyannote separates speakers on the microphone track |
+| **Solo Note** | Microphone only | None (fastest) |
 
-체크박스 세 개(마이크 / 시스템 오디오 / 한 공간에 여러 명) 대신 유형 하나를 고르게 바꿨습니다. 체크박스로는 조합이 8가지인데 그중 3가지만 말이 되고, 잘못 고른 조합이 **오류 없이 조용히 틀리기** 때문입니다 — 대면 회의를 원격 설정으로 녹음하면 모든 발화가 "나"로 귀속됩니다.
+Instead of three independent checkboxes (microphone / system audio / room diarization) that allow 8 combinations where 5 silently do the wrong thing — e.g., recording an in-person meeting with remote settings attributes every word to "Me" — a single mode prevents silent misconfiguration.
 
-### 대면 회의의 한계
+### Limits of In-Person Meetings
 
-**"나"를 자동으로 알 수 없습니다.** 원격 회의에서는 트랙이 물리적으로 분리되어 "나 vs 상대"가 공짜지만, 한 공간에서는 어느 목소리가 Mac을 든 사람인지 앱이 알 방법이 없습니다. 전사가 끝나면 **화자 이름을 눌러 직접 바꾸세요** — 본인을 "나"로 지정하면 됩니다. 이름은 `meta.json`의 `speakers[].displayName`만 바뀌고 전사 내용은 그대로입니다.
+**"Me" cannot be identified automatically.** Without separate physical tracks, the app has no way to know which voice belongs to the person holding the Mac. After transcription finishes, click a speaker name and rename yourself to "Me" — only `speakers[].displayName` in `meta.json` changes.
 
-**정확도도 떨어집니다.** 노트북 마이크 하나에 여러 명이 원거리로 들어오면 말겹침과 거리별 음량 차 때문에, 각자 마이크로 깨끗이 녹음된 원격 회의 믹스보다 어렵습니다. 얼마나 떨어지는지는 아래 [화자 분리의 실제 한계](#화자-분리의-실제-한계)에 실측으로 적었습니다.
+**Accuracy is also lower.** Overlapping speech and varying distances to a single laptop microphone make diarization harder than clean remote call mixes. See [Real-World Diarization Limits](#real-world-diarization-limits) below for measured numbers.
 
-## 기술 선택
+## Technical Choices
 
-| 영역 | 선택 | 이유 |
+| Area | Choice | Why |
 |---|---|---|
-| 전사 | Whisper large-v3 · Apple `SpeechAnalyzer` · Parakeet v3 — 설정에서 선택 | 아래 참조 |
-| 화자분리 | [FluidAudio](https://github.com/FluidInference/FluidAudio) 오프라인 파이프라인 | pyannote 세그멘테이션 + WeSpeaker 임베딩 + VBx 클러스터링, Neural Engine 실행 |
-| 시스템 오디오 | CoreAudio Process Tap (`AudioHardwareCreateProcessTap`) | 화면 기록 권한 없이 자체 오디오만 제외하고 캡처, 블루투스 HFP 전환 대응 |
-| 마이크 | AVAudioEngine | 입력 장치 선택 및 별도 트랙 확보 |
+| Transcription | Whisper large-v3 · Apple `SpeechAnalyzer` · Parakeet v3 (selectable) | See comparison below |
+| Diarization | [FluidAudio](https://github.com/FluidInference/FluidAudio) offline pipeline | pyannote segmentation + WeSpeaker embeddings + VBx clustering on the Neural Engine |
+| System Audio | CoreAudio Process Tap (`AudioHardwareCreateProcessTap`) | Captures system audio excluding VoiceLog itself with System Audio Recording permission only (no Screen Recording permission), resilient to Bluetooth HFP sample-rate switches |
+| Microphone | `AVAudioEngine` | Input device selection and dedicated local track |
 
-전사와 화자분리는 **녹음이 끝난 뒤** 전체 파일에 대해 실행합니다. 실시간 슬라이딩 윈도우보다 화자 분리 품질이 뚜렷하게 좋습니다.
+Transcription and diarization run **offline on the complete recording after you stop**, which produces substantially cleaner speaker separation than real-time sliding windows.
 
-### 전사 엔진 세 가지
+### Three Transcription Engines
 
-어느 쪽이 나은지는 회의마다 다르므로 선택은 사용자 몫입니다. 사이드바에서 바꿀 수 있고, 각 녹음은 어떤 엔진으로 전사됐는지 `meta.json`에 기록합니다.
+Each engine has real tradeoffs, so you can choose per workflow in Settings or the sidebar. Every recording stores which engine produced its transcript in `meta.json`.
 
-| | Whisper large-v3 (기본) | Apple `SpeechAnalyzer` | Parakeet v3 |
+| | Whisper large-v3 (Default) | Apple `SpeechAnalyzer` | Parakeet v3 |
 |---|---|---|---|
-| 구현 | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) Core ML | macOS 26 내장 | [FluidAudio](https://github.com/FluidInference/FluidAudio) Core ML |
-| 속도 | 실시간의 약 9배 | 실시간의 약 143배 | 매우 빠름 |
-| 추가 다운로드 | 약 630MB | 거의 없음 | 중간 |
-| 강점 | **한국어 정확도**, 한영 혼용 | 즉시 시작, 가벼움 | 긴 회의 처리 속도 |
-| 한국어 | ✅ | ✅ | ❌ **지원 안 함** |
+| Implementation | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) Core ML | Built into macOS 26 | [FluidAudio](https://github.com/FluidInference/FluidAudio) Core ML |
+| Speed | ~9x real time | ~143x real time | Very fast |
+| Extra Download | ~630 MB | Minimal | Moderate |
+| Strengths | **Accuracy & code-switching** | Instant start, lightweight | Long European-language meetings |
+| Korean / CJK | ✅ | ✅ | ❌ **Not supported** |
 
-Parakeet은 유럽 언어 전용입니다. 한국어·일본어·중국어는 해당 문자의 토큰이 없어 음차해 버립니다 — `안녕하세요 반갑습니다` → `AnjongaSayoPangapsNida`. 한국어 회의라면 실질적으로 Whisper와 Apple 중 하나입니다.
+Parakeet v3 targets European languages only — it has no CJK tokens and transliterates Korean phonetically (`안녕하세요 반갑습니다` → `AnjongaSayoPangapsNida`). For Korean/CJK meetings, Whisper large-v3 and Apple `SpeechAnalyzer` are the practical options.
 
-기본값이 Whisper인 것은 측정 결과입니다. **실제 63.7분 한국어 스프린트 회의**(7명)를 60초씩 5구간 발췌해, 문맥상 정답이 확정되는 도메인 용어 29개로 채점했습니다:
+Whisper is the default based on real measurements. On **five 60-second excerpts from a real 63.7-minute 7-speaker Korean sprint meeting**, scored across 29 unambiguous domain terms:
 
-| | 맞은 용어 | 실시간 배속 |
+| Engine | Domain Terms Correct | Real-Time Speed |
 |---|---|---|
-| Whisper large-v3 | **23 / 29 (79%)** | 9배 |
-| Apple | 14 / 29 (48%) | 143배 |
+| Whisper large-v3 | **23 / 29 (79%)** | 9x |
+| Apple `SpeechAnalyzer` | 14 / 29 (48%) | 143x |
 
-Apple은 `GitHub`→`기톱`, `클로드`→`클론`, `개선사항`→`개선상`, `DB 스키마`→`TV 스키마`로 냈고 `백엔드`는 나올 때마다 `백앤드`였습니다.
+Whisper shines especially on **Korean/English code-switching**: where speakers said `"What can be improved"` and `"PR"`, Whisper kept them verbatim while Apple rendered phonetic Hangul (`왓캔비 인프로브도`, `피아을`), and turned `GitHub` → `기톱` and `DB 스키마` → `TV 스키마`. Apple is still competitive on uninterrupted single-speaker speech and runs ~16x faster with no model download.
 
-**한영 혼용이 Whisper의 가장 뚜렷한 우위입니다.** 예전 이 문서는 그걸 "검증하지 못했다"고 적어 두었습니다 — 한국어 TTS가 영어 단어를 철자로 읽어 합성 오디오에 코드스위칭이 담기지 않았기 때문입니다. 사람 목소리로 확인됐습니다. 화자가 "What can be improved"와 "PR"이라고 말한 자리에서 Whisper는 둘 다 그대로 썼고, Apple은 `왓캔비 인프로브도`와 `피아을`로 썼습니다.
+> **Whisper is not strictly deterministic on every clip.** Repeated filler words can trigger Whisper's repetition-compression fallback, raising temperature and making sampling stochastic. Running the same 60-second clip three times produced slight phrasing variations — so reprocessing can yield minor differences.
 
-Apple이 일방적으로 뒤지지는 않습니다. 한 사람이 끊김 없이 말한 발췌에서는 Apple이 이겼고, 이 비교에서 **의미가 뒤집힌 유일한 오류**를 Whisper가 냈습니다 — `부스트업 하는 걸로 했거든요`가 `부스팅업 하는 것도 모르거든요`로 돌아왔습니다.
+Whisper runs the same model family as Python `mlx-whisper` setups, and diarization runs Core ML–converted pyannote, all natively inside a signed `.app` bundle with no Python runtime, `ffmpeg`, or Hugging Face token required. All three engines emit **word-level timestamps** so speaker transitions mid-sentence align accurately with diarization spans.
 
-> **Whisper는 모든 녹음에서 결정적이지 않습니다.** 감탄사나 말더듬이 반복되면 반복 판정 임계값에 걸려 온도를 올려 재시도하는데, 그때부터 샘플링이 확률적이 됩니다. 그런 구간이 있는 60초 발췌를 세 번 돌려 세 가지 결과가 나왔습니다. 「다시 처리」를 눌러도 전사문이 조금 달라질 수 있다는 뜻입니다.
+### Real-World Diarization Limits
 
-Whisper 쪽은 흔히 쓰이는 `mlx-whisper` 파이썬 구성과 **같은 모델 계열**이지만, 파이썬 런타임·`ffmpeg`·Hugging Face 토큰 없이 서명된 `.app` 안에서 돕니다. 화자분리도 pyannote를 Core ML로 변환한 것이므로, 결과적으로 파이썬 파이프라인과 동일한 모델을 네이티브로 쓰는 셈입니다.
+Speaker diarization is weaker than speech recognition. Here is what we actually measured on real meetings so there are no surprises:
 
-세 엔진 모두 **단어 단위 타임스탬프**를 사용합니다. Whisper는 기본이 구간 단위이지만 `wordTimestamps`를 켜서 화자 배정 정밀도를 유지합니다 — 한 구간이 화자 전환을 걸치는 일이 흔하기 때문입니다. Parakeet은 토큰 타임스탬프가 없으면 전사를 아예 버립니다. 시각 없는 단어는 화자에게 배정할 수 없고, 배정된 텍스트가 이 앱의 산출물 전부이기 때문입니다.
+- **Set the speaker count when you know it.** Left on Auto, the 63.7-minute 7-speaker meeting collapsed into **one speaker** (458 segments detected, all merged into a single cluster). Naming the expected speaker count recovered the conversation. When Auto collapses everything to one speaker, VoiceLog displays a banner above the transcript so you can set the count and reprocess in one click.
+- **Speaker count is a hard target.** If the diarizer can only distinguish 6 voices and you ask for 7, it splits the most talkative speaker in two rather than surfacing the quietest one. That is why speaker merging is built in.
+- **Expect ~30 mid-sentence speaker handoffs per hour.** Across speaker counts (5/7/9), minimum segment lengths (0.5–3.0s), and library versions, the count stayed between 27 and 36 per hour.
 
-### 화자 분리의 실제 한계
+VoiceLog includes dedicated cleanup tools for these exact cases:
 
-전사보다 화자 분리가 약합니다. 실제 회의로 측정한 것을 그대로 적습니다 — 처음 쓸 때 당황하지 않으시라고요.
-
-**참석자 수를 꼭 넣으세요.** 자동에 두면 63.7분 7인 회의가 **한 명**으로 나왔습니다. 세그멘테이션은 458개 구간을 제대로 잘라냈는데 클러스터링이 전부 한 사람에게 몰아준 것입니다. 사이드바의 **참석자 수**를 지정하면 그 수대로 갈립니다. 자동 판정이 한 명으로 나오면 전사문 위에 그렇다고 알려주고, 거기서 바로 수를 지정해 다시 처리할 수 있습니다.
-
-**다만 참석자 수는 "강제"입니다.** 지정한 수를 반드시 만들어 냅니다. 이 회의에서 화자분리가 실제로 구분해 내는 목소리는 여섯이었고, 일곱을 요구하자 **가장 많이 말한 사람을 둘로 쪼갰습니다.** 말수 적은 참석자가 살아나는 게 아닙니다. 그래서 화자 병합이 필요합니다.
-
-**시간당 30곳쯤은 손으로 고쳐야 합니다.** 문장 한가운데서 화자가 바뀌는 지점이 그만큼 나옵니다. 설정으로는 줄지 않습니다 — 참석자 수(5·7·9), 최소 구간 길이(0.5~3.0초), 라이브러리 버전을 바꿔 가며 재도 27~36건에서 움직이지 않았습니다.
-
-그래서 고치는 도구를 갖췄습니다:
-
-| 도구 | 하는 일 |
+| Tool | Purpose |
 |---|---|
-| **참석자 수** | 화자 수를 고정 |
-| **화자 병합** | 잘못 쪼개진 두 화자를 하나로 (화자 이름 우클릭) |
-| **발언별 화자 지정** | 발언 하나를 다른 참석자에게 (발언 우클릭) |
-| **의심 전환 이동** | 문장이 잘린 자리로 바로 스크롤 — 눈으로 찾지 않아도 됨 |
-| **다시 처리** | 설정을 바꿔 보관된 오디오로 재실행 |
+| **Expected Speakers** | Pins the target cluster count |
+| **Merge Speakers** | Combines a mistakenly split speaker into one (via speaker menu) |
+| **Reassign Segment** | Assigns a single line to another (or new) speaker |
+| **Suspect Transition Walker** | Jumps straight to speaker changes that cut a sentence mid-phrase |
+| **Reprocess** | Re-runs transcription and diarization on the preserved audio tracks |
 
-## 요구 사항
+## Requirements
 
-- macOS 26 이상 (`SpeechAnalyzer` 요구사항)
-- Apple Silicon 권장 (모델이 Neural Engine에서 실행)
-- 첫 실행 시 음성 모델과 화자분리 모델(~100 MB)을 자동으로 내려받습니다
+- macOS 26 or later (required by `SpeechAnalyzer` and CoreAudio Process Taps)
+- Apple Silicon recommended (models run on the Neural Engine)
+- First launch automatically downloads the speech and diarization models
 
-## 빌드 및 실행
+## Build & Run
 
 ```bash
-# 빌드 후 바로 실행
+# Build and launch from the build folder
 ./Scripts/build-app.sh release
 open .build/out/Products/Release/VoiceLog.app
 
-# 또는 /Applications/VoiceLog.app 으로 바로 설치
+# Or build and install directly to /Applications/VoiceLog.app
 ./Scripts/build-app.sh release --install
 open /Applications/VoiceLog.app
 ```
 
-빌드 스크립트는 `VoiceLog`와 로컬 MCP 서버(`voicelog-mcp`)를 함께 빌드해 `.app` 번들 안에 묶고 서명합니다.
+The build script compiles both `VoiceLog` and the local MCP helper (`voicelog-mcp`), bundles localizations and SwiftPM resource bundles into `VoiceLog.app`, and signs the app.
 
-`.app` 번들로 감싸는 이유: macOS는 마이크·시스템 오디오 녹음 권한을 **서명된 번들 아이덴티티**에 붙이고 `Info.plist`의 사용 설명 문구를 읽습니다. SwiftPM이 만든 맨 실행 파일은 권한을 받을 수 없습니다.
+Wrapping the executable in a signed `.app` bundle is required because macOS binds Microphone and System Audio Recording permissions to a signed bundle identity and reads TCC usage descriptions from `Info.plist`.
 
-> `Scripts/create-signing-identity.sh`로 로컬 자체 서명 인증서(`VoiceLog Local Signing`)를 한 번 만들어 두면 재빌드해도 권한을 다시 묻지 않습니다. 인증서가 없으면 애드혹(ad-hoc) 서명으로 폴백합니다.
+> Run `Scripts/create-signing-identity.sh` once to create a local self-signed certificate (`VoiceLog Local Signing`) so macOS preserves permissions across rebuilds instead of re-prompting. Without it, the script falls back to ad-hoc signing.
 
-### 필요한 권한
+### Permissions
 
-| 권한 | 용도 | 시점 |
+| Permission | Purpose | When Requested |
 |---|---|---|
-| 마이크 | 내 목소리 녹음 | 첫 녹음 시 프롬프트 |
-| 시스템 오디오 녹음 | 상대방 회의 음성 캡처 (CoreAudio Process Tap) | 첫 녹음 시 프롬프트 |
+| Microphone | Record your voice | First recording |
+| System Audio Recording | Capture remote call audio via CoreAudio Process Tap | First recording |
 
-화면 픽셀은 읽지 않으며, **시스템 오디오 녹음 전용 권한**(`NSAudioCaptureUsageDescription`)만 사용합니다.
+VoiceLog never reads screen pixels — it uses **System Audio Recording** (`NSAudioCaptureUsageDescription`) only.
 
-## 로컬 MCP 서버 (`voicelog-mcp`)
+## Local MCP Server (`voicelog-mcp`)
 
-VoiceLog는 저장된 녹음·전사문·AI 노트를 외부 AI 앱에서 바로 검색하고 읽을 수 있도록 **읽기 전용 로컬 stdio MCP 서버**(`voicelog-mcp`)를 앱 번들에 함께 포함합니다(`VoiceLog.app/Contents/Helpers/voicelog-mcp`).
+VoiceLog bundles a **read-only local stdio MCP server** (`VoiceLog.app/Contents/Helpers/voicelog-mcp`) so AI assistants such as Claude Code, Claude Desktop, and Cursor can search and read your saved recordings, transcripts, and AI notes.
 
-- **프라이버시**: 네트워크 포트를 열지 않고 로컬 stdin/stdout(JSON-RPC 2.0)으로만 통신하며, 쓰기·삭제 없이 읽기 전용으로 동작합니다. (연동한 AI 앱이 읽어간 내용을 자체 모델로 보낼 수 있으므로 연동 여부는 사용자가 직접 설정합니다.)
-- 앱 내 **`⌘, → 자동화`** 탭에서 현재 설치 경로에 맞는 Claude Code 명령어와 MCP JSON을 한 번에 복사할 수 있습니다.
+- **Privacy**: Opens no network ports, speaks JSON-RPC 2.0 strictly over local stdin/stdout, and exposes read-only tools only. (Once connected, your external AI client may send retrieved text to its own model.)
+- Open **`⌘, → Automation`** inside VoiceLog to copy the exact Claude Code command or MCP JSON snippet for your installed path.
 
-### Claude Code에 등록
+### Register with Claude Code
 
 ```bash
 claude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"
 ```
 
-### Claude Desktop / Cursor 설정 (`mcpServers`)
+### Claude Desktop / Cursor (`mcpServers`)
 
 ```json
 {
@@ -167,70 +161,66 @@ claude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog
 }
 ```
 
-> 기본으로 `~/Library/Application Support/VoiceLog`를 읽습니다. 다른 저장소를 지정하려면 `"args": ["--store", "/path/to/VoiceLog"]`를 추가하세요.
+> Reads `~/Library/Application Support/VoiceLog` by default. Pass `"args": ["--store", "/path/to/VoiceLog"]` to point at a custom store directory.
 
-### 제공 툴 (읽기 전용 6종)
+### Available Tools (6 Read-Only)
 
-| 툴 | 설명 |
+| Tool | Description |
 |---|---|
-| `list_recordings` | 저장된 녹음 목록 조회 (최신순, 키워드 필터·개수 제한 지원) |
-| `search_recordings` | 전체 회의 제목·화자·전사문·AI 노트 통합 검색 및 일치 발췌 반환 |
-| `get_recording` | 녹음 1건의 메타데이터, 참석자, 저장된 AI 노트, 번역 목록, 오디오 파일 경로 조회 |
-| `get_transcript` | 전사문 전체 조회 (`markdown`, `text`, `json`, `srt`, `vtt`, `csv` 및 저장된 번역본 지정 가능) |
-| `get_notes` | 해당 녹음에 저장된 모든 AI 요약·질의응답 노트 조회 |
-| `get_recent_summary` | 최근 N개 회의의 제목·날짜·참석자·최신 요약(또는 도입부) 다이제스트 조회 |
+| `list_recordings` | List saved recordings newest-first with optional `query`, `tag`, `pinned_only`, and `limit` filters |
+| `search_recordings` | Search titles, tags, speakers, transcripts, and AI notes across all meetings and return matching snippets |
+| `get_recording` | Get metadata, tags, pin state, speakers, saved AI notes, available translations, and audio file paths |
+| `get_transcript` | Read a full transcript in `markdown`, `text`, `json`, `srt`, `vtt`, or `csv` (including saved translations) |
+| `get_notes` | Retrieve all saved AI summaries and Q&A notes for a recording |
+| `get_recent_summary` | Get a compact digest of the latest N meetings (titles, dates, speakers, latest summary or opening lines) |
 
-## 개발
-
-```bash
-swift build          # 라이브러리 + 앱 + CLI/MCP 빌드
-swift test           # 485개 단위 테스트
-```
-
-### voicelog-eval — 자기 녹음으로 직접 재보기
-
-이 문서의 수치는 전부 이 도구로 냈습니다. 같은 오디오에 전사 엔진들을 돌려 결과를 나란히 출력하고, 화자분리는 한 번만 실행해 공유하므로 차이는 순수하게 전사 품질에서 옵니다.
+## Development
 
 ```bash
-swift run voicelog-eval <오디오> ko-KR                    # 모든 엔진 비교
-swift run voicelog-eval <오디오> ko-KR --engine apple     # 하나만
-swift run voicelog-eval --url "https://..." ko-KR         # 링크에서 받아 처리 (yt-dlp 필요)
-swift run voicelog-eval <오디오> ko-KR --speakers 7 --attribution
+swift build          # Build core library, macOS app, eval CLI, and MCP server
+swift test           # Run all 495 unit tests
 ```
 
-입력은 16 kHz mono WAV뿐 아니라 mp3·m4a·mp4·mov 등 macOS가 디코딩할 수 있는 것이면 됩니다.
+### `voicelog-eval` — Benchmark on Your Own Audio
 
-`--attribution`은 전사문 대신 **화자 배정 리포트**를 냅니다 — 문장을 자르고 지나간 화자 전환을 세고 그 자리를 보여줍니다. 위의 "시간당 30곳"이 이 숫자이고, 라이브러리를 올린 뒤 실제로 좋아졌는지 확인하는 것도 이걸로 합니다.
+Every measurement in this README was produced with `voicelog-eval`. It runs transcription engines side-by-side on the same audio while sharing a single diarization pass so differences come purely from transcription quality:
 
-화자분리 손잡이(`--speakers`, `--min-seg`, `--diar-threshold` 등)는 `swift run voicelog-eval` 을 인자 없이 실행하면 각각의 **실측 결과와 함께** 나옵니다. 어느 것이 듣고 어느 것이 안 듣는지 적어 두었습니다.
+```bash
+swift run voicelog-eval <audio> ko-KR                    # Compare all engines
+swift run voicelog-eval <audio> ko-KR --engine apple     # Single engine
+swift run voicelog-eval --url "https://..." en-US        # Download & evaluate via yt-dlp
+swift run voicelog-eval <audio> en-US --speakers 7 --attribution
+```
 
-## 저장 구조
+Accepts any format macOS can decode (`.wav`, `.mp3`, `.m4a`, `.mp4`, `.mov`, etc.). `--attribution` outputs a speaker-attribution report counting mid-sentence speaker transitions. Run `swift run voicelog-eval` with no arguments to see all tuning flags along with empirical notes.
 
-녹음 1건 = 폴더 1개. 복사·백업·삭제를 통째로 할 수 있고, `meta.json`은 자기 폴더 밖을 가리키지 않습니다.
+## Storage Format
+
+One recording = one self-contained folder. Copy, back up, or delete folders freely; `meta.json` stores relative track filenames only.
 
 ```
 ~/Library/Application Support/VoiceLog/Recordings/<uuid>/
-├── meta.json     전사 · 화자 · 메타데이터
-├── mic.wav       내 마이크 트랙
-└── system.wav    시스템 오디오 트랙
+├── meta.json     Transcript, speakers, tags, notes, metadata
+├── mic.wav       Local microphone track (or mic.m4a when compressed)
+└── system.wav    System audio track (or system.m4a when compressed)
 ```
 
-WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화자분리 모델의 네이티브 입력 레이트와 일치해 재샘플링 손실이 없고, 1시간 2트랙이 약 230 MB입니다. `⌘, → 녹음·전사`에서 **전사 완료 후 오디오 자동 압축(.m4a)**을 켜면 전사 후 32 kbps AAC(`.m4a`, 약 28 MB/시간)로 자동 변환되어 저장 공간을 약 88% 줄일 수 있습니다.
+Canonical WAV tracks are **16 kHz · mono · 16-bit PCM** (~230 MB/hour for two tracks), matching the native input rate of Apple Speech and FluidAudio with zero resampling loss. Enabling **Auto-compress audio after transcription (.m4a)** in `⌘, → Recording` converts finished WAV tracks to 32 kbps mono AAC (~28 MB/hour, ~88% space savings) while keeping playback and reprocessing fully intact.
 
-`meta.json`의 날짜 필드는 `createdAt` 하나이며 ISO 8601 UTC입니다. 아래는 필수 필드만 보인 것이고, 기능을 쓰면 선택 필드가 더 붙습니다 — `importedFilename`(가져온 파일), `notes`(AI 노트), `translations`(번역), `emptyTranscriptReason`·`speakerSeparationNote`(전사·화자분리가 왜 비었거나 미심쩍은지). 전부 선택 사항이라 **그 기능이 생기기 전에 저장된 녹음도 그대로 읽힙니다.**
+`meta.json` uses ISO 8601 UTC for `createdAt`. Optional fields (`importedFilename`, `isPinned`, `tags`, `notes`, `translations`, `emptyTranscriptReason`, `speakerSeparationNote`) are decoded leniently so recordings created by older builds always remain readable.
 
 ```json
 {
   "id": "00000000-0000-0000-0000-000000000000",
-  "title": "주간 회의",
+  "title": "Weekly Sync",
   "createdAt": "2026-07-21T13:00:00Z",
   "duration": 1812.5,
-  "localeIdentifier": "ko-KR",
+  "localeIdentifier": "en-US",
   "transcriptionEngine": "whisperLargeV3",
   "microphoneTrackFilename": "mic.wav",
   "systemTrackFilename": "system.wav",
   "speakers": [
-    { "id": "me", "displayName": "나", "track": "microphone", "colorIndex": 0 }
+    { "id": "me", "displayName": "Me", "track": "microphone", "colorIndex": 0 }
   ],
   "segments": [
     {
@@ -238,40 +228,39 @@ WAV 트랙은 **16 kHz · mono · 16-bit**입니다. Apple 음성 모델과 화�
       "track": "system",
       "speakerID": "system-1",
       "range": { "start": 12.5, "end": 15.2 },
-      "text": "안녕하세요",
+      "text": "Good morning everyone.",
       "isFinal": true
     }
   ]
 }
 ```
 
-## 구조
+## Architecture
 
 ```
 Sources/VoiceLogCore/
-├── Audio/          캡처(Process Tap/AVAudioEngine), 에코 감지·마스킹, 전처리, AAC 압축
-├── Transcription/  전사 엔진 3종 → 단어별 타임스탬프, 2단계 사용자 사전 후처리
-├── Diarization/    FluidAudio 화자 스팬 + 단어↔화자 병합
-├── Pipeline/       처리 오케스트레이션, 에코 필터, 시간순 결합, 전사문 진단·화자 배정 점검
-├── Import/         파일·링크(yt-dlp) 가져오기, 감시 폴더
-├── Intelligence/   LLM 요약·질의응답·번역·자동 제목 (로컬·CLI·클라우드, 옵트인)
-├── MCP/            로컬 읽기 전용 MCP JSON-RPC 2.0 서버
-├── Store/          JSON 영속화, 내보내기 10종(FCPXML 포함), Obsidian·웹훅 연동, 검색·치환
-├── Playback/       재생 위치와 전사문 동기화
-├── Dictation/      전역 받아쓰기
-└── Models/         값 타입
+├── Audio/          Capture (Process Tap / AVAudioEngine), echo detection & masking, preprocessing, AAC compression
+├── Transcription/  3 transcription engines → word timestamps, 2-stage vocabulary correction
+├── Diarization/    FluidAudio speaker spans + word-to-speaker alignment
+├── Pipeline/       Orchestration, echo filtering, chronological assembly, diagnosis & attribution audit
+├── Import/         File & URL (yt-dlp) import, watch folder scanner
+├── Intelligence/   LLM summaries, Q&A, translation, auto-title, clickable timestamp citations (local / CLI / cloud)
+├── Localization/   English & Korean localization (`L10n`, `AppLanguage`) + `.strings` resources
+├── MCP/            Local read-only MCP JSON-RPC 2.0 server
+├── Store/          JSON persistence, 10 export formats (incl. FCPXML), Obsidian & webhook integrations, search/replace
+├── Playback/       Playhead-to-transcript synchronization
+├── Dictation/      System-wide dictation state machine
+└── Models/         Value types
 
-Sources/VoiceLogApp/   SwiftUI 화면
-Sources/VoiceLogMCP/   로컬 MCP stdio 실행 파일 (`voicelog-mcp`)
-Sources/VoiceLogEval/  측정 도구 (위 "voicelog-eval" 참조)
+Sources/VoiceLogApp/   SwiftUI app (main window, menu bar quick controls, unified Settings)
+Sources/VoiceLogMCP/   Local MCP stdio executable (`voicelog-mcp`)
+Sources/VoiceLogEval/  Evaluation & benchmark CLI (`voicelog-eval`)
 ```
 
-### 두 트랙의 시각을 맞추는 방법
+### Keeping Both Tracks Aligned
 
-시스템 오디오 프로세스 탭과 `AVAudioEngine`은 시작 시점이 미세하게 다르고, 블루투스 HFP 전환 등으로 탭이 재연결될 때 짧은 공백이 생길 수 있습니다. 두 트랙이 어긋나면 화자분리 시각·에코 감지·전사 시각을 비교할 수 없게 됩니다.
+CoreAudio Process Taps and `AVAudioEngine` start at slightly different instants, and Bluetooth HFP sample-rate switches can introduce brief gaps while the tap rebuilds. `TrackWriter` pads the initial offset and any reconnection gap (>250 ms) with silence so *file time == session time* holds across both tracks for accurate diarization, echo detection, and playback.
 
-그래서 `TrackWriter`가 **첫 버퍼의 오프셋과 중간 재연결 갭(>250 ms)만큼 무음으로 채웁니다.** 그 결과 모든 트랙에서 *파일 시각 == 세션 시각*이 성립하고, 두 파이프라인의 결과를 직접 비교할 수 있습니다.
+### Audio Is Saved Before Post-Processing
 
-### 실패해도 녹음은 남습니다
-
-녹음을 멈추면 전사·화자분리를 **시작하기 전에** 먼저 저장합니다. 후처리는 실패할 수 있지만 대체 불가능한 것은 녹음 자체이기 때문입니다. 전사가 실패해도 오디오와 메타데이터는 그대로 남고, 목록에 "전사 없음"으로 표시됩니다.
+When you stop recording, VoiceLog saves the audio tracks and metadata **before** running transcription or diarization. Post-processing can always be retried; your raw recording is irreplaceable.
