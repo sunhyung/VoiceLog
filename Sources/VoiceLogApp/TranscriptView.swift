@@ -737,71 +737,11 @@ struct TranscriptView: View {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(Array(recording.segments.enumerated()), id: \.element.id) {
                             index, segment in
-                            SegmentRow(
+                            segmentRow(
+                                at: index,
                                 segment: segment,
-                                speaker: recording.speaker(withID: segment.speakerID),
-                                fallbackName: recording.displayName(
-                                    forSpeakerID: segment.speakerID),
-                                showsSpeaker: TranscriptGrouping.showsSpeaker(
-                                    at: index, in: recording.segments),
-                                speakers: recording.speakers,
-                                isSearchHit: highlighted.contains(segment.id),
-                                isPlaying: active == segment.id,
-                                bodyFont: transcriptBodyFont,
-                                onAssignSpeaker: { speakerID in
-                                    Task {
-                                        await model.assignSpeaker(
-                                            withID: speakerID, toSegmentWithID: segment.id,
-                                            in: recording)
-                                    }
-                                },
-                                onAssignNewSpeaker: { name in
-                                    Task {
-                                        await model.assignNewSpeaker(
-                                            named: name, toSegmentWithID: segment.id,
-                                            in: recording)
-                                    }
-                                },
-                                onEditingChanged: { editing in
-                                    editingSegmentID = editing ? segment.id : nil
-                                },
-                                onPlay: { Task { await play(segment) } },
-                                onEdit: { newText in
-                                    Task {
-                                        await model.updateSegment(
-                                            withID: segment.id, in: recording, to: newText)
-                                    }
-                                },
-                                onSplitAtCurrentTime: (player.isPlaying && player.track == segment.track && player.currentTime > segment.range.start && player.currentTime < segment.range.end && segment.text.count >= 2) ? {
-                                    let splitTime = player.currentTime
-                                    let fraction = (splitTime - segment.range.start) / (segment.range.end - segment.range.start)
-                                    let charIndex = max(1, min(segment.text.count - 1, Int(round(Double(segment.text.count) * fraction))))
-                                    let splitIdx = segment.text.index(segment.text.startIndex, offsetBy: charIndex)
-                                    let prefix = String(segment.text[..<splitIdx])
-                                    let suffix = String(segment.text[splitIdx...])
-                                    Task {
-                                        await model.splitSegment(
-                                            withID: segment.id, in: recording,
-                                            atTime: splitTime, prefixText: prefix, suffixText: suffix)
-                                    }
-                                } : nil,
-                                onSplitAtTextOffset: { offset in
-                                    Task {
-                                        await model.splitSegment(withID: segment.id, in: recording, atCharacterOffset: offset)
-                                    }
-                                },
-                                onMergeWithPrevious: (index > 0 && recording.segments[index - 1].track == segment.track) ? {
-                                    let prevID = recording.segments[index - 1].id
-                                    Task {
-                                        await model.mergeSegments(firstID: prevID, secondID: segment.id, in: recording)
-                                    }
-                                } : nil,
-                                onMergeWithNext: (index + 1 < recording.segments.count && recording.segments[index + 1].track == segment.track) ? {
-                                    let nextID = recording.segments[index + 1].id
-                                    Task {
-                                        await model.mergeSegments(firstID: segment.id, secondID: nextID, in: recording)
-                                    }
-                                } : nil)
+                                highlighted: highlighted,
+                                active: active)
                                 .id(segment.id)
                         }
                     }
@@ -832,6 +772,100 @@ struct TranscriptView: View {
     private func play(_ segment: TranscriptSegment) async {
         guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
         player.play(url: url, track: segment.track, from: segment.range.start)
+    }
+
+    private func segmentRow(
+        at index: Int,
+        segment: TranscriptSegment,
+        highlighted: Set<UUID>,
+        active: UUID?
+    ) -> some View {
+        let canSplitAtPlayhead =
+            player.isPlaying
+            && player.track == segment.track
+            && player.currentTime > segment.range.start
+            && player.currentTime < segment.range.end
+            && segment.text.count >= 2
+
+        let splitAtCurrentTime: (() -> Void)? = canSplitAtPlayhead ? {
+            let splitTime = player.currentTime
+            let fraction =
+                (splitTime - segment.range.start) / (segment.range.end - segment.range.start)
+            let charIndex = max(
+                1,
+                min(segment.text.count - 1, Int(round(Double(segment.text.count) * fraction))))
+            let splitIdx = segment.text.index(segment.text.startIndex, offsetBy: charIndex)
+            let prefix = String(segment.text[..<splitIdx])
+            let suffix = String(segment.text[splitIdx...])
+            Task {
+                await model.splitSegment(
+                    withID: segment.id, in: recording,
+                    atTime: splitTime, prefixText: prefix, suffixText: suffix)
+            }
+        } : nil
+
+        let mergeWithPrevious: (() -> Void)? =
+            (index > 0 && recording.segments[index - 1].track == segment.track)
+            ? {
+                let prevID = recording.segments[index - 1].id
+                Task {
+                    await model.mergeSegments(
+                        firstID: prevID, secondID: segment.id, in: recording)
+                }
+            }
+            : nil
+
+        let mergeWithNext: (() -> Void)? =
+            (index + 1 < recording.segments.count
+                && recording.segments[index + 1].track == segment.track)
+            ? {
+                let nextID = recording.segments[index + 1].id
+                Task {
+                    await model.mergeSegments(
+                        firstID: segment.id, secondID: nextID, in: recording)
+                }
+            }
+            : nil
+
+        return SegmentRow(
+            segment: segment,
+            speaker: recording.speaker(withID: segment.speakerID),
+            fallbackName: recording.displayName(forSpeakerID: segment.speakerID),
+            showsSpeaker: TranscriptGrouping.showsSpeaker(at: index, in: recording.segments),
+            speakers: recording.speakers,
+            isSearchHit: highlighted.contains(segment.id),
+            isPlaying: active == segment.id,
+            bodyFont: transcriptBodyFont,
+            onAssignSpeaker: { speakerID in
+                Task {
+                    await model.assignSpeaker(
+                        withID: speakerID, toSegmentWithID: segment.id, in: recording)
+                }
+            },
+            onAssignNewSpeaker: { name in
+                Task {
+                    await model.assignNewSpeaker(
+                        named: name, toSegmentWithID: segment.id, in: recording)
+                }
+            },
+            onEditingChanged: { editing in
+                editingSegmentID = editing ? segment.id : nil
+            },
+            onPlay: { Task { await play(segment) } },
+            onEdit: { newText in
+                Task {
+                    await model.updateSegment(withID: segment.id, in: recording, to: newText)
+                }
+            },
+            onSplitAtCurrentTime: splitAtCurrentTime,
+            onSplitAtTextOffset: { offset in
+                Task {
+                    await model.splitSegment(
+                        withID: segment.id, in: recording, atCharacterOffset: offset)
+                }
+            },
+            onMergeWithPrevious: mergeWithPrevious,
+            onMergeWithNext: mergeWithNext)
     }
 
     /// Scrolls the transcript to the segment matching an AI citation timestamp and starts
