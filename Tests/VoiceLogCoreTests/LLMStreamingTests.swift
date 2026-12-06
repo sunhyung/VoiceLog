@@ -169,9 +169,9 @@ struct LLMStreamingTests {
                 configuration: LLMConfiguration(provider: .anthropic), apiKey: "k")
             Issue.record("a 401 should not produce a successful completion")
         } catch let error as LLMError {
-            let message = try? #require(error.errorDescription)
-            #expect(message?.contains("invalid x-api-key") == true)
-            #expect(message?.contains("401") == true)
+            let message = error.errorDescription ?? ""
+            #expect(message.contains("invalid x-api-key"))
+            #expect(message.contains("401"))
         } catch {
             Issue.record("expected an LLMError, got \(error)")
         }

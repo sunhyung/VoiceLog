@@ -56,6 +56,7 @@ public enum PromptLibrary {
         - 전사에 없는 내용을 물으면 "전사 내용에 없습니다"라고 답하세요.
         - 전사와 같은 언어로 답하세요.
         - 화자 이름은 전사에 적힌 그대로 사용하세요.
+        - 주요 발언이나 결정의 근거 시점이 있으면 전사의 타임코드 형식([mm:ss] 또는 [h:mm:ss])으로 함께 표기하세요.
         """
 
     public static let builtIns: [IntelligencePrompt] = [

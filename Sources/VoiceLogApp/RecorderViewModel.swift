@@ -183,9 +183,31 @@ final class RecorderViewModel {
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
+    /// Optional tag filter applied on top of `searchQuery`.
+    var selectedTagFilter: String? = nil
+    /// When true, narrows the sidebar list to pinned recordings.
+    var showsPinnedOnly: Bool = false
 
     var filteredRecordings: [Recording] {
-        RecordingSearch.filter(recordings, query: searchQuery)
+        RecordingSearch.filter(
+            recordings,
+            query: searchQuery,
+            tag: selectedTagFilter,
+            pinnedOnly: showsPinnedOnly)
+    }
+
+    var allTags: [String] {
+        RecordingSearch.allTags(in: recordings)
+    }
+
+    var hasPinnedRecordings: Bool {
+        recordings.contains(where: \.pinned)
+    }
+
+    var hasActiveFilter: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || selectedTagFilter != nil
+            || showsPinnedOnly
     }
 
     var selectedRecording: Recording? {
@@ -826,6 +848,46 @@ final class RecorderViewModel {
         do {
             try await store.save(updated)
             await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func togglePinned(_ recording: Recording) async {
+        let updated = recording.togglingPinned()
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+            if showsPinnedOnly && !hasPinnedRecordings {
+                showsPinnedOnly = false
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func addTag(_ raw: String, to recording: Recording) async {
+        let updated = recording.addingTag(raw)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func removeTag(_ tag: String, from recording: Recording) async {
+        let updated = recording.removingTag(tag)
+        guard updated != recording else { return }
+        do {
+            try await store.save(updated)
+            await refreshRecordings()
+            if let filter = selectedTagFilter,
+                !allTags.contains(where: { $0.localizedCaseInsensitiveCompare(filter) == .orderedSame })
+            {
+                selectedTagFilter = nil
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

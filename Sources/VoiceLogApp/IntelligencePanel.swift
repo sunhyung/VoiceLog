@@ -11,6 +11,8 @@ struct IntelligencePanel: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
     let recording: Recording
+    /// Invoked when the user clicks a `[mm:ss]` timestamp citation inside an AI note.
+    var onSeekToTimestamp: ((TimeInterval) -> Void)? = nil
 
     @State private var question = ""
     @State private var isShowingSettings = false
@@ -269,7 +271,8 @@ struct IntelligencePanel: View {
                         .font(.caption)
                 }
             }
-            MarkdownNoteView(text: intelligence.streamedText)
+            MarkdownNoteView(
+                text: intelligence.streamedText, onSeekToTimestamp: onSeekToTimestamp)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -320,7 +323,7 @@ struct IntelligencePanel: View {
                 .fixedSize()
                 .accessibilityLabel("노트 작업")
             }
-            MarkdownNoteView(text: note.text)
+            MarkdownNoteView(text: note.text, onSeekToTimestamp: onSeekToTimestamp)
             // The model is recorded because answers are not reproducible across models, and it
             // is the first thing worth knowing when one looks wrong.
             Text(note.model)
@@ -395,6 +398,7 @@ struct IntelligencePanel: View {
 /// without pulling in a web view or third-party parser.
 private struct MarkdownNoteView: View {
     let text: String
+    var onSeekToTimestamp: ((TimeInterval) -> Void)? = nil
 
     private enum Block: Identifiable {
         case heading(id: Int, level: Int, text: String)
@@ -436,12 +440,22 @@ private struct MarkdownNoteView: View {
         }
         .textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(
+            \.openURL,
+            OpenURLAction { url in
+                if let seconds = NoteTimestamps.seconds(from: url), let onSeekToTimestamp {
+                    onSeekToTimestamp(seconds)
+                    return .handled
+                }
+                return .systemAction
+            })
     }
 
     private func inlineText(_ raw: String) -> Text {
+        let prepared = onSeekToTimestamp != nil ? NoteTimestamps.linkify(raw) : raw
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        if let attributed = try? AttributedString(markdown: raw, options: options) {
+        if let attributed = try? AttributedString(markdown: prepared, options: options) {
             return Text(attributed)
         }
         return Text(raw)

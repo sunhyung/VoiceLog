@@ -186,6 +186,9 @@ private struct SidebarView: View {
             actionHeader
             statusBanners
             searchField
+            if model.hasPinnedRecordings || !model.allTags.isEmpty {
+                filterChipsStrip
+            }
             recordingsList
             Divider()
             bottomSettingsBar
@@ -472,17 +475,75 @@ private struct SidebarView: View {
         .padding(.bottom, 6)
     }
 
+    private var filterChipsStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                if model.hasPinnedRecordings {
+                    Button {
+                        model.showsPinnedOnly.toggle()
+                    } label: {
+                        Label("고정됨", systemImage: model.showsPinnedOnly ? "pin.fill" : "pin")
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .foregroundStyle(
+                                model.showsPinnedOnly ? Color.white : Color.secondary
+                            )
+                            .background(
+                                model.showsPinnedOnly
+                                    ? AnyShapeStyle(Color.orange)
+                                    : AnyShapeStyle(.quaternary.opacity(0.45)),
+                                in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help("고정된 녹음만 보기")
+                }
+
+                ForEach(model.allTags, id: \.self) { tag in
+                    let isSelected =
+                        model.selectedTagFilter?.localizedCaseInsensitiveCompare(tag)
+                        == .orderedSame
+                    Button {
+                        model.selectedTagFilter = isSelected ? nil : tag
+                    } label: {
+                        Text("#\(tag)")
+                            .font(.caption2.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                            .background(
+                                isSelected
+                                    ? AnyShapeStyle(Color.accentColor)
+                                    : AnyShapeStyle(.quaternary.opacity(0.45)),
+                                in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(.bottom, 6)
+    }
+
     @ViewBuilder
     private var recordingsList: some View {
         if groupedSections.isEmpty {
             VStack(spacing: 8) {
                 Spacer()
-                Image(systemName: model.searchQuery.isEmpty ? "waveform" : "magnifyingglass")
+                Image(systemName: model.hasActiveFilter ? "magnifyingglass" : "waveform")
                     .font(.title2)
                     .foregroundStyle(.tertiary)
-                Text(model.searchQuery.isEmpty ? "저장된 녹음이 없습니다" : "검색 결과가 없습니다")
+                Text(model.hasActiveFilter ? "일치하는 녹음이 없습니다" : "저장된 녹음이 없습니다")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if model.hasActiveFilter {
+                    Button("필터 초기화") {
+                        model.searchQuery = ""
+                        model.selectedTagFilter = nil
+                        model.showsPinnedOnly = false
+                    }
+                    .controlSize(.small)
+                }
                 Spacer()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -495,6 +556,9 @@ private struct SidebarView: View {
                             RecordingRow(recording: recording)
                                 .tag(recording.id)
                                 .contextMenu {
+                                    Button(recording.pinned ? "고정 해제" : "상단에 고정") {
+                                        Task { await model.togglePinned(recording) }
+                                    }
                                     Button("이름 바꾸기…") {
                                         renaming = recording
                                     }
@@ -761,6 +825,7 @@ private struct RecordingSection: Identifiable {
         let sorted = recordings.sorted { $0.createdAt > $1.createdAt }
         let calendar = Calendar.current
 
+        var pinned: [Recording] = []
         var today: [Recording] = []
         var yesterday: [Recording] = []
         var thisWeek: [Recording] = []
@@ -768,7 +833,9 @@ private struct RecordingSection: Identifiable {
         var older: [Recording] = []
 
         for item in sorted {
-            if calendar.isDateInToday(item.createdAt) {
+            if item.pinned {
+                pinned.append(item)
+            } else if calendar.isDateInToday(item.createdAt) {
                 today.append(item)
             } else if calendar.isDateInYesterday(item.createdAt) {
                 yesterday.append(item)
@@ -782,6 +849,7 @@ private struct RecordingSection: Identifiable {
         }
 
         let buckets: [(String, String, [Recording])] = [
+            ("pinned", "고정됨", pinned),
             ("today", "오늘", today),
             ("yesterday", "어제", yesterday),
             ("week", "이번 주", thisWeek),
@@ -801,6 +869,11 @@ private struct RecordingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
+                if recording.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange)
+                }
                 Text(recording.title)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
@@ -831,6 +904,14 @@ private struct RecordingRow: View {
                     .monospacedDigit()
                 if !recording.speakers.isEmpty {
                     Text("· \(recording.speakers.count)명")
+                }
+                if !recording.tagList.isEmpty {
+                    Text("·")
+                    Text(
+                        recording.tagList.prefix(2).map { "#\($0)" }.joined(separator: " ")
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 }
             }
             .font(.caption2)

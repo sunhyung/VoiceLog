@@ -109,10 +109,13 @@ public actor MCPServer {
 
     private func toolListRecordings(arguments: [String: Any]) async throws -> [String: Any] {
         let query = (arguments["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let tag = (arguments["tag"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pinnedOnly = boolArg(arguments["pinned_only"]) ?? false
         let limit = min(max(intArg(arguments["limit"]) ?? 20, 1), 100)
 
         let all = try await store.list()
-        let filtered = query.isEmpty ? all : RecordingSearch.filter(all, query: query)
+        let filtered = RecordingSearch.filter(
+            all, query: query, tag: tag, pinnedOnly: pinnedOnly)
         let slice = Array(filtered.prefix(limit))
 
         let items: [[String: Any]] = slice.map { rec in
@@ -123,6 +126,8 @@ public actor MCPServer {
                 "duration_seconds": Int(rec.duration.rounded()),
                 "locale": rec.localeIdentifier,
                 "speakers": rec.speakers.map(\.displayName),
+                "is_pinned": rec.pinned,
+                "tags": rec.tagList,
                 "segment_count": rec.segments.count,
                 "note_count": (rec.notes ?? []).count,
                 "translations": (rec.translations ?? []).map(\.languageIdentifier),
@@ -143,10 +148,13 @@ public actor MCPServer {
         guard !query.isEmpty else {
             return toolError("Missing required argument: query")
         }
+        let tag = (arguments["tag"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pinnedOnly = boolArg(arguments["pinned_only"]) ?? false
         let limit = min(max(intArg(arguments["limit"]) ?? 10, 1), 50)
 
         let all = try await store.list()
-        let matches = RecordingSearch.filter(all, query: query)
+        let matches = RecordingSearch.filter(
+            all, query: query, tag: tag, pinnedOnly: pinnedOnly)
         let slice = Array(matches.prefix(limit))
 
         let results: [[String: Any]] = slice.map { rec in
@@ -179,6 +187,8 @@ public actor MCPServer {
                 "created_at": isoDate(rec.createdAt),
                 "duration_seconds": Int(rec.duration.rounded()),
                 "speakers": rec.speakers.map(\.displayName),
+                "is_pinned": rec.pinned,
+                "tags": rec.tagList,
                 "matching_segments": snippets,
                 "matching_notes": matchingNotes,
             ]
@@ -216,6 +226,8 @@ public actor MCPServer {
             "duration_seconds": Int(rec.duration.rounded()),
             "locale": rec.localeIdentifier,
             "speakers": rec.speakers.map { ["id": $0.id, "name": $0.displayName] },
+            "is_pinned": rec.pinned,
+            "tags": rec.tagList,
             "segment_count": rec.segments.count,
             "notes": notes,
             "translations": (rec.translations ?? []).map(\.languageIdentifier),
@@ -285,6 +297,8 @@ public actor MCPServer {
                 "created_at": isoDate(rec.createdAt),
                 "duration_seconds": Int(rec.duration.rounded()),
                 "speakers": rec.speakers.map(\.displayName),
+                "is_pinned": rec.pinned,
+                "tags": rec.tagList,
             ]
             if let latestNote = (rec.notes ?? []).first {
                 entry["latest_note_title"] = latestNote.promptTitle
@@ -310,13 +324,21 @@ public actor MCPServer {
         [
             [
                 "name": "list_recordings",
-                "description": "List saved VoiceLog recordings newest-first, with optional keyword filtering.",
+                "description": "List saved VoiceLog recordings newest-first, with optional keyword, tag, or pinned filtering.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
                         "query": [
                             "type": "string",
-                            "description": "Optional search query matching title, speakers, transcript, or notes.",
+                            "description": "Optional search query matching title, tags, speakers, transcript, or notes.",
+                        ],
+                        "tag": [
+                            "type": "string",
+                            "description": "Optional tag filter (with or without leading '#').",
+                        ],
+                        "pinned_only": [
+                            "type": "boolean",
+                            "description": "When true, return only pinned recordings.",
                         ],
                         "limit": [
                             "type": "integer",
@@ -334,6 +356,14 @@ public actor MCPServer {
                         "query": [
                             "type": "string",
                             "description": "Keyword or phrase to search across all recordings.",
+                        ],
+                        "tag": [
+                            "type": "string",
+                            "description": "Optional tag filter (with or without leading '#').",
+                        ],
+                        "pinned_only": [
+                            "type": "boolean",
+                            "description": "When true, search only within pinned recordings.",
                         ],
                         "limit": [
                             "type": "integer",
@@ -425,6 +455,12 @@ public actor MCPServer {
     private func intArg(_ value: Any?) -> Int? {
         if let int = value as? Int { return int }
         if let num = value as? NSNumber { return num.intValue }
+        return nil
+    }
+
+    private func boolArg(_ value: Any?) -> Bool? {
+        if let bool = value as? Bool { return bool }
+        if let num = value as? NSNumber { return num.boolValue }
         return nil
     }
 

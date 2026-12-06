@@ -28,7 +28,7 @@ struct VoiceLogApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("VoiceLog", id: "main") {
             ContentView(model: model, intelligence: intelligence, dictation: dictation)
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
@@ -46,6 +46,15 @@ struct VoiceLogApp: App {
         .commands {
             AppCommands(model: model)
         }
+
+        // Menu bar quick controls so the user can monitor elapsed time and start/pause/stop
+        // recordings without bringing the main window to the front.
+        MenuBarExtra {
+            MenuBarPopoverView(model: model)
+        } label: {
+            MenuBarLabelView(model: model)
+        }
+        .menuBarExtraStyle(.window)
 
         // Unified Settings window (⌘,): recording defaults, vocabulary, dictation/watch-folder
         // automation, and AI provider/prompts. Keeps the main sidebar calm and uncluttered.

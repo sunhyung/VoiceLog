@@ -35,6 +35,8 @@ struct TranscriptView: View {
     @State private var findDraft = ""
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
+    @State private var isAddingTag = false
+    @State private var newTagDraft = ""
     @FocusState private var isFindFocused: Bool
 
     var body: some View {
@@ -71,7 +73,12 @@ struct TranscriptView: View {
             if showsAIPanel {
                 Divider()
                 IntelligencePanel(
-                    model: model, intelligence: intelligence, recording: recording)
+                    model: model,
+                    intelligence: intelligence,
+                    recording: recording,
+                    onSeekToTimestamp: { seconds in
+                        Task { await jumpToTimestamp(seconds) }
+                    })
             }
         }
         .toolbar {
@@ -285,15 +292,28 @@ struct TranscriptView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("제목", text: $draftTitle)
-                .textFieldStyle(.plain)
-                .font(.title2.weight(.semibold))
-                .focused($isTitleFocused)
-                .onSubmit {
-                    let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !trimmed.isEmpty, trimmed != recording.title else { return }
-                    Task { await model.rename(recording, to: trimmed) }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                TextField("제목", text: $draftTitle)
+                    .textFieldStyle(.plain)
+                    .font(.title2.weight(.semibold))
+                    .focused($isTitleFocused)
+                    .onSubmit {
+                        let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty, trimmed != recording.title else { return }
+                        Task { await model.rename(recording, to: trimmed) }
+                    }
+
+                Button {
+                    Task { await model.togglePinned(recording) }
+                } label: {
+                    Image(systemName: recording.pinned ? "pin.fill" : "pin")
+                        .font(.callout)
+                        .foregroundStyle(recording.pinned ? Color.orange : Color.secondary)
                 }
+                .buttonStyle(.plain)
+                .help(recording.pinned ? "고정 해제" : "상단에 고정")
+                .accessibilityLabel(recording.pinned ? "고정 해제" : "상단에 고정")
+            }
 
             HStack(spacing: 8) {
                 Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
@@ -328,6 +348,8 @@ struct TranscriptView: View {
             .font(.callout)
             .foregroundStyle(.secondary)
 
+            tagStrip
+
             if !recording.speakers.isEmpty, recording.speakers.count < 4 {
                 speakerLegend
             }
@@ -335,6 +357,103 @@ struct TranscriptView: View {
         .padding(.horizontal, 24)
         .padding(.top, 20)
         .padding(.bottom, 14)
+    }
+
+    private var tagStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(recording.tagList, id: \.self) { tag in
+                    HStack(spacing: 4) {
+                        Text("#\(tag)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            Task { await model.removeTag(tag, from: recording) }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(tag) 태그 제거")
+                        .accessibilityLabel("\(tag) 태그 제거")
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.quaternary.opacity(0.45), in: .capsule)
+                }
+
+                Button {
+                    newTagDraft = ""
+                    isAddingTag.toggle()
+                } label: {
+                    Label(recording.tagList.isEmpty ? "태그 추가" : "추가", systemImage: "tag")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.quaternary.opacity(0.28), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .help("이 녹음에 태그 추가")
+                .popover(isPresented: $isAddingTag, arrowEdge: .bottom) {
+                    tagEditorPopover
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private var tagEditorPopover: some View {
+        let suggestions = model.allTags.filter { candidate in
+            !recording.tagList.contains {
+                $0.localizedCaseInsensitiveCompare(candidate) == .orderedSame
+            }
+        }
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("태그 추가")
+                .font(.headline)
+
+            HStack(spacing: 6) {
+                TextField("예: 스프린트, 1on1", text: $newTagDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(commitNewTag)
+                Button("추가", action: commitNewTag)
+                    .disabled(Recording.normalizedTag(newTagDraft) == nil)
+            }
+
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("기존 태그")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    SpeakerFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                        ForEach(suggestions.prefix(12), id: \.self) { tag in
+                            Button {
+                                Task { await model.addTag(tag, to: recording) }
+                                isAddingTag = false
+                            } label: {
+                                Text("#\(tag)")
+                                    .font(.caption)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(.quaternary.opacity(0.5), in: .capsule)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 250)
+    }
+
+    private func commitNewTag() {
+        guard let clean = Recording.normalizedTag(newTagDraft) else { return }
+        newTagDraft = ""
+        isAddingTag = false
+        Task { await model.addTag(clean, to: recording) }
     }
 
     /// Docked bottom mini player bar for the loaded track.
@@ -419,7 +538,7 @@ struct TranscriptView: View {
     }
 
     private var isTypingText: Bool {
-        isTitleFocused || editingSegmentID != nil || isReplacing
+        isTitleFocused || editingSegmentID != nil || isReplacing || isAddingTag
     }
 
     /// Replaces a term everywhere it appears in this transcript.
@@ -709,6 +828,26 @@ struct TranscriptView: View {
     private func play(_ segment: TranscriptSegment) async {
         guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
         player.play(url: url, track: segment.track, from: segment.range.start)
+    }
+
+    /// Scrolls the transcript to the segment matching an AI citation timestamp and starts
+    /// playback from that moment when the corresponding audio track is available.
+    private func jumpToTimestamp(_ seconds: TimeInterval) async {
+        let clamped = max(0, min(seconds, recording.duration > 0 ? recording.duration : seconds))
+        if let segment = NoteTimestamps.targetSegment(in: recording, at: clamped) {
+            scrollTarget = segment.id
+            if let url = await model.trackURL(for: recording, track: segment.track) {
+                player.play(url: url, track: segment.track, from: clamped)
+                return
+            }
+        }
+        // Fallback when the matched segment's track is unavailable (or there are no segments).
+        for track in [AudioTrack.system, AudioTrack.microphone] {
+            if let url = await model.trackURL(for: recording, track: track) {
+                player.play(url: url, track: track, from: clamped)
+                return
+            }
+        }
     }
 
     private var durationText: String {

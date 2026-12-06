@@ -48,6 +48,14 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// Stored for the same reason as `emptyTranscriptReason`: the answer depends on what
     /// happened during that run, and the run cannot be reconstructed from what is kept on disk.
     public var speakerSeparationNote: SpeakerSeparationNote?
+    /// Whether the user pinned this recording to the top of the library.
+    ///
+    /// Optional so recordings written before pinning existed still decode cleanly.
+    public var isPinned: Bool?
+    /// User-assigned organization tags (stored without a leading `#`).
+    ///
+    /// Optional so recordings written before tagging existed still decode cleanly.
+    public var tags: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -64,7 +72,9 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         notes: [IntelligenceNote]? = nil,
         translations: [TranslatedTranscript]? = nil,
         emptyTranscriptReason: EmptyTranscriptReason? = nil,
-        speakerSeparationNote: SpeakerSeparationNote? = nil
+        speakerSeparationNote: SpeakerSeparationNote? = nil,
+        isPinned: Bool? = nil,
+        tags: [String]? = nil
     ) {
         self.id = id
         self.title = title
@@ -81,7 +91,15 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.translations = translations
         self.emptyTranscriptReason = emptyTranscriptReason
         self.speakerSeparationNote = speakerSeparationNote
+        self.isPinned = isPinned
+        self.tags = tags
     }
+
+    /// Convenience accessor treating `nil` as `false`.
+    public var pinned: Bool { isPinned == true }
+
+    /// Convenience accessor treating `nil` as `[]`.
+    public var tagList: [String] { tags ?? [] }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }
 
@@ -474,6 +492,54 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         guard let translations else { return self }
         var copy = self
         copy.translations = translations.filter { $0.languageIdentifier != languageIdentifier }
+        return copy
+    }
+
+    // MARK: - Pinning & Tags
+
+    /// Normalizes a user-entered tag: trims whitespace, strips leading `#`, collapses internal
+    /// runs of whitespace, and returns `nil` for blank input.
+    public static func normalizedTag(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix("#") {
+            trimmed = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let collapsed = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return collapsed.isEmpty ? nil : collapsed
+    }
+
+    /// A copy with `pinned` flipped.
+    public func togglingPinned() -> Recording {
+        var copy = self
+        copy.isPinned = pinned ? nil : true
+        return copy
+    }
+
+    /// A copy with `raw` normalized and appended if not already present (case-insensitive).
+    public func addingTag(_ raw: String) -> Recording {
+        guard let clean = Self.normalizedTag(raw) else { return self }
+        var existing = tagList
+        guard !existing.contains(where: { $0.localizedCaseInsensitiveCompare(clean) == .orderedSame })
+        else { return self }
+        existing.append(clean)
+        var copy = self
+        copy.tags = existing
+        return copy
+    }
+
+    /// A copy with any tag matching `tag` (case-insensitive) removed.
+    public func removingTag(_ tag: String) -> Recording {
+        guard let existing = tags else { return self }
+        let target = Self.normalizedTag(tag) ?? tag
+        let remaining = existing.filter {
+            $0.localizedCaseInsensitiveCompare(target) != .orderedSame
+        }
+        guard remaining.count != existing.count else { return self }
+        var copy = self
+        copy.tags = remaining.isEmpty ? nil : remaining
         return copy
     }
 

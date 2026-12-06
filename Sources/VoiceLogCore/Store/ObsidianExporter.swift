@@ -50,6 +50,15 @@ public enum ObsidianExporter {
         lines.append("tags:")
         lines.append("  - voicelog")
         lines.append("  - transcript")
+        var emittedTags: Set<String> = ["voicelog", "transcript"]
+        for tag in recording.tagList {
+            let obsidianTag = tag
+                .replacingOccurrences(of: " ", with: "-")
+                .replacingOccurrences(of: "#", with: "")
+            let key = obsidianTag.lowercased()
+            guard !obsidianTag.isEmpty, emittedTags.insert(key).inserted else { continue }
+            lines.append("  - \(yamlScalar(obsidianTag))")
+        }
         lines.append("---")
         lines.append("")
 

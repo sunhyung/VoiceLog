@@ -17,12 +17,57 @@ public enum RecordingSearch {
     /// An empty or whitespace-only query matches everything, so clearing the field restores
     /// the full library rather than emptying it.
     public static func filter(_ recordings: [Recording], query: String) -> [Recording] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return recordings }
-        return recordings.filter { matches($0, query: needle) }
+        filter(recordings, query: query, tag: nil, pinnedOnly: false)
     }
 
-    /// Whether the title, the imported filename, any speaker name, or any segment text
+    /// Recordings matching `query`, optional `tag`, and optional `pinnedOnly` flag,
+    /// preserving their original order.
+    public static func filter(
+        _ recordings: [Recording],
+        query: String,
+        tag: String?,
+        pinnedOnly: Bool = false
+    ) -> [Recording] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedTag = tag.flatMap(Recording.normalizedTag)
+
+        return recordings.filter { recording in
+            if pinnedOnly && !recording.pinned { return false }
+            if let normalizedTag {
+                let hasTag = recording.tagList.contains {
+                    $0.localizedCaseInsensitiveCompare(normalizedTag) == .orderedSame
+                }
+                if !hasTag { return false }
+            }
+            if !needle.isEmpty && !matches(recording, query: needle) { return false }
+            return true
+        }
+    }
+
+    /// Unique tags across `recordings`, ordered by usage count descending then alphabetically.
+    public static func allTags(in recordings: [Recording]) -> [String] {
+        var counts: [String: (canonical: String, count: Int)] = [:]
+        for recording in recordings {
+            for tag in recording.tagList {
+                let key = tag.lowercased()
+                if var entry = counts[key] {
+                    entry.count += 1
+                    counts[key] = entry
+                } else {
+                    counts[key] = (tag, 1)
+                }
+            }
+        }
+        return counts.values
+            .sorted { lhs, rhs in
+                if lhs.count != rhs.count { return lhs.count > rhs.count }
+                return lhs.canonical.localizedCaseInsensitiveCompare(rhs.canonical)
+                    == .orderedAscending
+            }
+            .map(\.canonical)
+    }
+
+    /// Whether the title, the imported filename, any tag, any speaker name, or any segment text
     /// contains `query`.
     public static func matches(_ recording: Recording, query: String) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,6 +75,10 @@ public enum RecordingSearch {
 
         if contains(recording.title, needle) { return true }
         if let filename = recording.importedFilename, contains(filename, needle) { return true }
+        let tagNeedle = needle.hasPrefix("#") ? String(needle.dropFirst()) : needle
+        if !tagNeedle.isEmpty, recording.tagList.contains(where: { contains($0, tagNeedle) }) {
+            return true
+        }
         if recording.speakers.contains(where: { contains($0.displayName, needle) }) { return true }
         return recording.segments.contains { contains($0.text, needle) }
     }

@@ -169,7 +169,7 @@ public struct HeadlessCLIRunner: Sendable {
                         try Task.checkCancellation()
                         continuation.yield(line)
                     }
-                    try await feed
+                    await feed
                     stderrText = try await errorText
                     process.waitUntilExit()
                     // A terminate() from cancellation lands here with a failure status;
