@@ -1,0 +1,178 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag name to release (e.g. v1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build & Publish macOS Release (arm64)
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Environment info
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
+      - name: Resolve version & tag metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          IS_PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "build=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $TAG (version=$VERSION, build=${GITHUB_RUN_NUMBER}, prerelease=$IS_PRERELEASE)"
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Import Developer ID certificate (optional)
+        id: cert
+        env:
+          CERT_P12_BASE64: ${{ secrets.DEVELOPER_ID_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          CERT_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+        run: |
+          if [[ -z "$CERT_P12_BASE64" || -z "$CERT_IDENTITY" ]]; then
+            echo "No Developer ID secrets configured — using ad-hoc signing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="$RUNNER_TEMP/voicelog-release.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+
+          echo "$CERT_P12_BASE64" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          rm -f "$CERT_PATH"
+          echo "keychain=$KEYCHAIN_PATH" >> "$GITHUB_OUTPUT"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build & sign VoiceLog.app
+        env:
+          CODESIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+        run: |
+          ./Scripts/build-app.sh release \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build "${{ steps.meta.outputs.build }}"
+
+      - name: Package .dmg, .zip, and .sha256
+        run: |
+          ./Scripts/package-release.sh \
+            --version "${{ steps.meta.outputs.version }}" \
+            --out dist
+
+      - name: Notarize & staple (optional)
+        id: notarize
+        env:
+          IS_SIGNED: ${{ steps.cert.outputs.signed }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ "$IS_SIGNED" != "true" || -z "$APPLE_ID" || -z "$APPLE_APP_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
+            echo "Notarization skipped (Developer ID / Apple ID secrets not configured)."
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          VERSION="${{ steps.meta.outputs.version }}"
+          DMG="dist/VoiceLog-${VERSION}-arm64.dmg"
+          ZIP="dist/VoiceLog-${VERSION}-arm64.zip"
+          SHA="dist/VoiceLog-${VERSION}-arm64.sha256"
+          BIN_PATH="$(swift build -c release --show-bin-path)"
+          APP="$BIN_PATH/VoiceLog.app"
+
+          xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_APP_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait
+
+          xcrun stapler staple "$DMG"
+          xcrun stapler staple "$APP"
+
+          # Re-create ZIP from the stapled .app and refresh checksums
+          rm -f "$ZIP" "$SHA"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          (cd dist && shasum -a 256 "$(basename "$DMG")" "$(basename "$ZIP")" > "$(basename "$SHA")")
+          echo "notarized=true" >> "$GITHUB_OUTPUT"
+
+      - name: Cleanup temporary signing keychain
+        if: always() && steps.cert.outputs.keychain != ''
+        run: security delete-keychain "${{ steps.cert.outputs.keychain }}" || true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          IS_NOTARIZED: ${{ steps.notarize.outputs.notarized }}
+        run: |
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          {
+            printf '### Install (macOS 26+, Apple Silicon)\n\n'
+            printf '1. Download **`VoiceLog-%s-arm64.dmg`** (or **`.zip`**).\n' "$VERSION"
+            printf '2. Open the DMG and drag **VoiceLog.app** into **Applications**.\n'
+            if [[ "$IS_NOTARIZED" != "true" ]]; then
+              printf '\n> **First-launch note (ad-hoc signed build):** macOS Gatekeeper may warn on first open. Run `xattr -dr com.apple.quarantine /Applications/VoiceLog.app` in Terminal, or open via **System Settings › Privacy & Security › Open Anyway**.\n'
+            fi
+            printf '\n### Local MCP Server (`voicelog-mcp`)\n\n'
+            printf '```bash\nclaude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"\n```\n'
+          } > "$NOTES_FILE"
+
+          ARGS=(
+            "$TAG"
+            dist/*
+            --title "VoiceLog ${TAG}"
+            --notes-file "$NOTES_FILE"
+            --generate-notes
+          )
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            ARGS+=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "${ARGS[@]}"
+          fi

@@ -127,6 +127,18 @@ Wrapping the executable in a signed `.app` bundle is required because macOS bind
 
 > Run `Scripts/create-signing-identity.sh` once to create a local self-signed certificate (`VoiceLog Local Signing`) so macOS preserves permissions across rebuilds instead of re-prompting. Without it, the script falls back to ad-hoc signing.
 
+### Releases (Automated via GitHub Actions)
+
+Pushing a version tag (`v*`) automatically runs `swift test` on `macos-26`, builds and signs `VoiceLog.app` (with `voicelog-mcp`), packages `.dmg`, `.zip`, and `.sha256` checksums, and publishes a GitHub Release:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- Tags containing a hyphen (e.g. `v1.0.0-beta.1`) are automatically marked as prereleases.
+- Without signing secrets, releases are ad-hoc signed. To enable Developer ID signing and Apple notarization automatically, configure `DEVELOPER_ID_CERTIFICATE_P12`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `DEVELOPER_ID_IDENTITY`, and optionally `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID` in repository secrets.
+
 ### Permissions
 
 | Permission | Purpose | When Requested |

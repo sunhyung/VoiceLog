@@ -7,32 +7,52 @@
 # from Info.plist. So the executable has to be wrapped in a real .app and signed.
 #
 # Usage:
-#   Scripts/build-app.sh [debug|release] [--install]
+#   Scripts/build-app.sh [debug|release] [--install] [--version X.Y.Z] [--build N] [--sign ID]
 #
 # Options:
-#   debug|release   Build configuration (default: release)
-#   --install       Copy the signed bundle into /Applications/VoiceLog.app
+#   debug|release       Build configuration (default: release)
+#   --install           Copy the signed bundle into /Applications/VoiceLog.app
+#   --version <ver>     Stamp CFBundleShortVersionString (strips any leading 'v')
+#   --build <num>       Stamp CFBundleVersion
+#   --sign <identity>   Explicit codesign identity (also via CODESIGN_IDENTITY env var)
 
 set -euo pipefail
 
 CONFIG="release"
 INSTALL=false
+APP_VERSION=""
+BUILD_NUMBER=""
+SIGN_OVERRIDE="${CODESIGN_IDENTITY:-}"
 
-for arg in "$@"; do
-    case "$arg" in
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         debug|release)
-            CONFIG="$arg"
+            CONFIG="$1"
+            shift
             ;;
         --install)
             INSTALL=true
+            shift
+            ;;
+        --version)
+            APP_VERSION="${2#v}"
+            shift 2
+            ;;
+        --build)
+            BUILD_NUMBER="$2"
+            shift 2
+            ;;
+        --sign)
+            SIGN_OVERRIDE="$2"
+            shift 2
             ;;
         -h|--help)
-            echo "Usage: Scripts/build-app.sh [debug|release] [--install]"
+            echo "Usage: Scripts/build-app.sh [debug|release] [--install] [--version X.Y.Z] [--build N] [--sign ID]"
             exit 0
             ;;
         *)
-            echo "Unknown argument: $arg" >&2
-            echo "Usage: Scripts/build-app.sh [debug|release] [--install]" >&2
+            echo "Unknown argument: $1" >&2
+            echo "Usage: Scripts/build-app.sh [debug|release] [--install] [--version X.Y.Z] [--build N] [--sign ID]" >&2
             exit 2
             ;;
     esac
@@ -57,6 +77,15 @@ cp "$BIN_PATH/voicelog-mcp" "$APP/Contents/Helpers/voicelog-mcp"
 chmod +x "$APP/Contents/Helpers/voicelog-mcp"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+
+if [[ -n "$APP_VERSION" ]]; then
+    echo "    stamping version $APP_VERSION"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$APP/Contents/Info.plist"
+fi
+if [[ -n "$BUILD_NUMBER" ]]; then
+    echo "    stamping build $BUILD_NUMBER"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
+fi
 
 # Bundle InfoPlist.strings (.lproj) so macOS TCC permission dialogs follow the user's language.
 shopt -s nullglob
@@ -87,26 +116,30 @@ done
 # macOS remembers Microphone and System Audio grants against the app's signing identity.
 # An ad-hoc signature has no identity beyond the hash of the binary, so every rebuild looks like
 # a different app. A fixed self-signed certificate keeps the identity constant across rebuilds.
-SIGN_IDENTITY="VoiceLog Local Signing"
+LOCAL_IDENTITY="VoiceLog Local Signing"
 SIGN_KEYCHAIN="$HOME/Library/Keychains/voicelog-signing.keychain-db"
 
-sign_target() {
-    local target="$1"
-    if [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -p codesigning | grep -q "$SIGN_IDENTITY"
-    then
-        security unlock-keychain -p "" "$SIGN_KEYCHAIN" 2>/dev/null || true
-        codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$target"
-    else
-        codesign --force --sign - --timestamp=none "$target"
-    fi
-}
+RESOLVED_IDENTITY="-"
+CODESIGN_EXTRA_ARGS=(--timestamp=none)
 
-if [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -p codesigning | grep -q "$SIGN_IDENTITY"
-then
-    echo "==> Signing ($SIGN_IDENTITY)"
+if [[ -n "$SIGN_OVERRIDE" ]]; then
+    RESOLVED_IDENTITY="$SIGN_OVERRIDE"
+    if [[ "$SIGN_OVERRIDE" == *"Developer ID Application"* ]]; then
+        CODESIGN_EXTRA_ARGS=(--options runtime --timestamp)
+    fi
+    echo "==> Signing ($RESOLVED_IDENTITY)"
+elif [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -p codesigning | grep -q "$LOCAL_IDENTITY"; then
+    security unlock-keychain -p "" "$SIGN_KEYCHAIN" 2>/dev/null || true
+    RESOLVED_IDENTITY="$LOCAL_IDENTITY"
+    echo "==> Signing ($LOCAL_IDENTITY)"
 else
     echo "==> Signing (ad-hoc — run Scripts/create-signing-identity.sh to stop re-prompting)"
 fi
+
+sign_target() {
+    local target="$1"
+    codesign --force --sign "$RESOLVED_IDENTITY" "${CODESIGN_EXTRA_ARGS[@]}" "$target"
+}
 
 sign_target "$APP/Contents/Helpers/voicelog-mcp"
 sign_target "$APP"

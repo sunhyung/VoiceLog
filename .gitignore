@@ -1,6 +1,7 @@
 # SwiftPM build products and the assembled VoiceLog.app
 .build/
 .swiftpm/
+dist/
 
 # Xcode
 *.xcodeproj

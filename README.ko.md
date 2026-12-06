@@ -135,6 +135,18 @@ open /Applications/VoiceLog.app
 
 > `Scripts/create-signing-identity.sh`로 로컬 자체 서명 인증서(`VoiceLog Local Signing`)를 한 번 만들어 두면 재빌드해도 권한을 다시 묻지 않습니다. 인증서가 없으면 애드혹(ad-hoc) 서명으로 폴백합니다.
 
+### 릴리즈 (GitHub Actions 자동화)
+
+버전 태그(`v*`)를 푸시하면 `macos-26` 러너에서 자동으로 `swift test`를 통과한 뒤 `VoiceLog.app`(`voicelog-mcp` 포함)을 빌드·서명하고 `.dmg` · `.zip` · `.sha256` 파일을 묶어 GitHub Release를 생성합니다:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- 하이픈이 포함된 태그(예: `v1.0.0-beta.1`)는 자동으로 프리릴리즈로 등록됩니다.
+- 별도 시크릿이 없으면 애드혹 서명으로 바로 배포됩니다. Developer ID 서명 및 공증(Notarization)까지 자동화하려면 저장소 Secrets에 `DEVELOPER_ID_CERTIFICATE_P12`, `DEVELOPER_ID_CERTIFICATE_PASSWORD`, `DEVELOPER_ID_IDENTITY` 및 선택적으로 `APPLE_ID`, `APPLE_APP_PASSWORD`, `APPLE_TEAM_ID`를 등록하세요.
+
 ### 필요한 권한
 
 | 권한 | 용도 | 시점 |
