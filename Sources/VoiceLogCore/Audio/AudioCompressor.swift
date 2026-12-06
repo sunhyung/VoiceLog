@@ -19,15 +19,17 @@ public enum AudioCompressor {
         public var errorDescription: String? {
             switch self {
             case .unreadableSource(let url):
-                return "\(url.lastPathComponent) 파일을 읽을 수 없습니다."
+                return L10n.tr("%@ 파일을 읽을 수 없습니다.", url.lastPathComponent)
             case .noAudioTrack(let url):
-                return "\(url.lastPathComponent)에 오디오 트랙이 없습니다."
+                return L10n.tr("%@에 오디오 트랙이 없습니다.", url.lastPathComponent)
             case .writerSetupFailed:
-                return "AAC 인코더를 초기화하지 못했습니다."
+                return L10n.tr("AAC 인코더를 초기화하지 못했습니다.")
             case .exportFailed(let err):
-                return "오디오 압축에 실패했습니다: \(err?.localizedDescription ?? "알 수 없는 오류")"
+                return L10n.tr(
+                    "오디오 압축에 실패했습니다: %@",
+                    err?.localizedDescription ?? L10n.tr("알 수 없는 오류"))
             case .verificationFailed:
-                return "압축된 오디오 파일을 검증하지 못했습니다."
+                return L10n.tr("압축된 오디오 파일을 검증하지 못했습니다.")
             }
         }
     }

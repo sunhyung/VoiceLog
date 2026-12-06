@@ -186,7 +186,7 @@ public actor MeetingProcessor {
     public func process(
         capture: CaptureResult,
         locale: Locale,
-        localUserName: String = "나",
+        localUserName: String = L10n.tr("나"),
         onProgress: (@Sendable (Progress) -> Void)? = nil
     ) async throws -> TranscriptAssembly.Output {
         // Cleared per run: a processor reused for a second recording must not report the first

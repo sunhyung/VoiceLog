@@ -33,7 +33,7 @@ public struct TranslatedTranscript: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var displayName: String {
-        Locale.current.localizedString(forIdentifier: languageIdentifier) ?? languageIdentifier
+        L10n.activeLocale.localizedString(forIdentifier: languageIdentifier) ?? languageIdentifier
     }
 
     /// The translated text for `segment`, or its original when that segment has none.
@@ -104,16 +104,9 @@ public enum TranscriptTranslator {
     // MARK: - Prompt
 
     public static func systemPrompt(targetLanguage: String) -> String {
-        let name = Locale.current.localizedString(forIdentifier: targetLanguage) ?? targetLanguage
-        return """
-            당신은 회의 전사 번역기입니다. 아래 규칙을 반드시 지키세요.
-            - 각 줄을 \(name)(으)로 번역합니다.
-            - 입력한 줄 번호를 그대로 유지하고, 줄 수를 늘리거나 줄이지 마세요.
-            - 한 줄을 두 줄로 나누거나 두 줄을 합치지 마세요. 자막 타이밍이 깨집니다.
-            - 번역문만 출력하세요. 설명, 머리말, 코드 블록 표시를 붙이지 마세요.
-            - 고유명사, 제품명, 숫자, 날짜는 그대로 두거나 통용되는 표기를 쓰세요.
-            - 원문이 이미 \(name)이면 그대로 두세요.
-            """
+        let name =
+            L10n.activeLocale.localizedString(forIdentifier: targetLanguage) ?? targetLanguage
+        return L10n.tr("prompt.translate.system", name, name)
     }
 
     /// One numbered line per segment.

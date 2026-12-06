@@ -21,21 +21,21 @@ struct MenuBarLabelView: View {
                 Text(Self.timecode(model.elapsed))
                     .monospacedDigit()
             }
-            .accessibilityLabel("VoiceLog 녹음 중 \(Self.timecode(model.elapsed))")
+            .accessibilityLabel(L10n.tr("VoiceLog 녹음 중 %@", Self.timecode(model.elapsed)))
         case .paused:
             HStack(spacing: 4) {
                 Image(systemName: "pause.circle.fill")
                 Text(Self.timecode(model.elapsed))
                     .monospacedDigit()
             }
-            .accessibilityLabel("VoiceLog 일시정지 \(Self.timecode(model.elapsed))")
+            .accessibilityLabel(L10n.tr("VoiceLog 일시정지 %@", Self.timecode(model.elapsed)))
         case .importing(_, let fraction), .processing(_, let fraction):
             HStack(spacing: 4) {
                 Image(systemName: "waveform")
                 Text("\(Int(fraction * 100))%")
                     .monospacedDigit()
             }
-            .accessibilityLabel("VoiceLog 처리 중 \(Int(fraction * 100))%")
+            .accessibilityLabel(L10n.tr("VoiceLog 처리 중 %d%%", Int(fraction * 100)))
         }
     }
 
@@ -83,11 +83,11 @@ struct MenuBarPopoverView: View {
 
     private var statusBadge: some View {
         let (title, color): (String, Color) = switch model.phase {
-        case .idle: ("대기 중", .secondary)
-        case .recording: ("녹음 중", .red)
-        case .paused: ("일시정지", .orange)
-        case .importing: ("가져오는 중", .accentColor)
-        case .processing: ("처리 중", .accentColor)
+        case .idle: (L10n.tr("대기 중"), .secondary)
+        case .recording: (L10n.tr("녹음 중"), .red)
+        case .paused: (L10n.tr("일시정지"), .orange)
+        case .importing: (L10n.tr("가져오는 중"), .accentColor)
+        case .processing: (L10n.tr("처리 중"), .accentColor)
         }
         return HStack(spacing: 4) {
             Circle()
@@ -109,9 +109,9 @@ struct MenuBarPopoverView: View {
         switch model.phase {
         case .idle:
             VStack(spacing: 8) {
-                Picker("회의 유형", selection: $model.meetingMode) {
+                Picker(L10n.tr("회의 유형"), selection: $model.meetingMode) {
                     ForEach(MeetingMode.allCases) { mode in
-                        Text(mode == .remote ? "화상 회의" : "대면 회의").tag(mode)
+                        Text(mode.displayName).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -120,7 +120,7 @@ struct MenuBarPopoverView: View {
                 Button {
                     Task { await model.startRecording() }
                 } label: {
-                    Label("녹음 시작", systemImage: "mic.fill")
+                    Label(L10n.tr("녹음 시작"), systemImage: "mic.fill")
                         .font(.callout.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 32)
@@ -136,19 +136,19 @@ struct MenuBarPopoverView: View {
                     Text(MenuBarLabelView.timecode(model.elapsed))
                         .font(.title2.weight(.semibold).monospacedDigit())
                     Spacer()
-                    Text(model.meetingMode == .remote ? "화상 회의" : "대면 회의")
+                    Text(model.meetingMode.displayName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 VStack(spacing: 4) {
                     levelBar(
-                        label: "마이크",
+                        label: L10n.tr("마이크"),
                         level: model.phase == .paused ? 0 : model.audioLevels.microphone,
                         tint: .accentColor)
                     if model.capturesSystemAudio {
                         levelBar(
-                            label: "시스템",
+                            label: L10n.tr("시스템"),
                             level: model.phase == .paused ? 0 : model.audioLevels.system,
                             tint: .green)
                     }
@@ -159,7 +159,7 @@ struct MenuBarPopoverView: View {
                         Task { await model.togglePause() }
                     } label: {
                         Label(
-                            model.phase == .paused ? "재개" : "일시정지",
+                            model.phase == .paused ? L10n.tr("재개") : L10n.tr("일시정지"),
                             systemImage: model.phase == .paused ? "play.fill" : "pause.fill"
                         )
                         .font(.callout.weight(.medium))
@@ -175,7 +175,7 @@ struct MenuBarPopoverView: View {
                     Button {
                         Task { await model.stopRecording() }
                     } label: {
-                        Label("중지", systemImage: "stop.fill")
+                        Label(L10n.tr("중지"), systemImage: "stop.fill")
                             .font(.callout.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .frame(height: 30)
@@ -245,7 +245,7 @@ struct MenuBarPopoverView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("최근 녹음")
+            Text(L10n.tr("최근 녹음"))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
 
@@ -281,7 +281,7 @@ struct MenuBarPopoverView: View {
 
     private var footer: some View {
         HStack {
-            Button("VoiceLog 열기") {
+            Button(L10n.tr("VoiceLog 열기")) {
                 focusMainWindow()
             }
             .buttonStyle(.plain)
@@ -289,7 +289,7 @@ struct MenuBarPopoverView: View {
 
             Spacer()
 
-            Button("종료") {
+            Button(L10n.tr("종료")) {
                 NSApp.terminate(nil)
             }
             .buttonStyle(.plain)

@@ -64,7 +64,7 @@ public enum DocxExporter {
             size: Size.subtitle, italic: true, color: "666666")
 
         if recording.segments.isEmpty {
-            body += paragraph("전사된 내용이 없습니다.", size: Size.body, italic: true)
+            body += paragraph(L10n.tr("전사된 내용이 없습니다."), size: Size.body, italic: true)
         }
 
         for segment in recording.segments {

@@ -77,7 +77,10 @@ public struct IntelligenceService: Sendable {
                         for (index, chunk) in chunks.enumerated() {
                             try Task.checkCancellation()
                             continuation.yield(
-                                .status("긴 회의를 나눠 읽는 중… (\(index + 1)/\(chunks.count))"))
+                                .status(
+                                    L10n.tr(
+                                        "긴 회의를 나눠 읽는 중… (%d/%d)",
+                                        index + 1, chunks.count)))
                             let digest = try await client.complete(
                                 system: prompt.system,
                                 user: Self.condensePrompt(
@@ -85,9 +88,10 @@ public struct IntelligenceService: Sendable {
                                     question: question),
                                 configuration: configuration,
                                 apiKey: apiKey)
-                            digests.append("── 구간 \(index + 1)/\(chunks.count) ──\n\(digest)")
+                            digests.append(
+                                L10n.tr("── 구간 %d/%d ──", index + 1, chunks.count) + "\n\(digest)")
                         }
-                        continuation.yield(.status("정리한 내용을 종합하는 중…"))
+                        continuation.yield(.status(L10n.tr("정리한 내용을 종합하는 중…")))
                         transcript = "\(header)\n\n" + digests.joined(separator: "\n\n")
                     }
 
@@ -160,18 +164,9 @@ public struct IntelligenceService: Sendable {
     /// pass could still write a fluent summary, but it could no longer say who committed to
     /// what — which for a meeting transcript is most of the value.
     static func condensePrompt(chunk: String, index: Int, total: Int, question: String) -> String {
-        var instruction = """
-            아래는 긴 회의 전사의 \(index + 1)번째 구간입니다(전체 \(total)개 중). 이 구간에서
-            일어난 일을 빠짐없이 정리하세요. 요약이 아니라 압축입니다.
-            - 화자 이름과 타임코드를 그대로 유지하세요.
-            - 결정, 숫자, 날짜, 이름, 약속은 반드시 남기세요.
-            - 이 구간에 없는 내용은 쓰지 마세요.
-            """
+        var instruction = L10n.tr("prompt.condense.instruction", index + 1, total)
         if !question.isEmpty {
-            instruction += """
-
-                또한 이 구간에 다음 질문과 관련된 내용이 있다면 반드시 포함하세요: \(question)
-                """
+            instruction += "\n" + L10n.tr("prompt.condense.questionSuffix", question)
         }
         return """
             \(instruction)

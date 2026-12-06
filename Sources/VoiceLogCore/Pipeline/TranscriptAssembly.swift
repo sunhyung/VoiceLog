@@ -44,7 +44,7 @@ public enum TranscriptAssembly {
                 remoteCount += 1
                 speakers.append(
                     Speaker(
-                        id: segment.speakerID, displayName: "참석자 \(remoteCount)",
+                        id: segment.speakerID, displayName: L10n.tr("참석자 %d", remoteCount),
                         track: segment.track, colorIndex: speakers.count))
             }
         }

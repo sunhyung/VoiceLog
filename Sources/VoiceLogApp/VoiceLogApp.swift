@@ -30,6 +30,8 @@ struct VoiceLogApp: App {
     var body: some Scene {
         WindowGroup("VoiceLog", id: "main") {
             ContentView(model: model, intelligence: intelligence, dictation: dictation)
+                .id(model.appLanguage)
+                .environment(\.locale, model.appLanguage.effectiveLocale)
                 .frame(minWidth: 860, minHeight: 560)
                 .task {
                     await model.load()
@@ -51,8 +53,11 @@ struct VoiceLogApp: App {
         // recordings without bringing the main window to the front.
         MenuBarExtra {
             MenuBarPopoverView(model: model)
+                .id(model.appLanguage)
+                .environment(\.locale, model.appLanguage.effectiveLocale)
         } label: {
             MenuBarLabelView(model: model)
+                .id(model.appLanguage)
         }
         .menuBarExtraStyle(.window)
 
@@ -60,6 +65,8 @@ struct VoiceLogApp: App {
         // automation, and AI provider/prompts. Keeps the main sidebar calm and uncluttered.
         Settings {
             AppSettingsView(model: model, intelligence: intelligence, dictation: dictation)
+                .id(model.appLanguage)
+                .environment(\.locale, model.appLanguage.effectiveLocale)
         }
     }
 }

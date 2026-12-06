@@ -20,14 +20,16 @@ public enum WebhookSender {
         public var errorDescription: String? {
             switch self {
             case .invalidURL(let url):
-                return "웹훅 주소가 올바르지 않습니다: \(url)"
+                return L10n.tr("웹훅 주소가 올바르지 않습니다: %@", url)
             case .http(let status, let body):
                 let detail = body.trimmingCharacters(in: .whitespacesAndNewlines)
                 return detail.isEmpty
-                    ? "웹훅 요청이 실패했습니다 (HTTP \(status))."
-                    : "웹훅 요청이 실패했습니다 (HTTP \(status)): \(detail.prefix(300))"
+                    ? L10n.tr("웹훅 요청이 실패했습니다 (HTTP %d).", status)
+                    : L10n.tr(
+                        "웹훅 요청이 실패했습니다 (HTTP %d): %@",
+                        status, String(detail.prefix(300)))
             case .transport(let message):
-                return "웹훅 서버에 연결하지 못했습니다: \(message)"
+                return L10n.tr("웹훅 서버에 연결하지 못했습니다: %@", message)
             }
         }
     }

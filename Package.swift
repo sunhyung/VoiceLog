@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "VoiceLog",
+    defaultLocalization: "ko",
     platforms: [
         .macOS("26.0")
     ],
@@ -38,6 +39,9 @@ let package = Package(
             dependencies: [
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
+            ],
+            resources: [
+                .process("Resources")
             ]
         ),
         .executableTarget(

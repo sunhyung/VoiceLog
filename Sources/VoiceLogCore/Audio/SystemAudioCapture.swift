@@ -30,21 +30,17 @@ public final class SystemAudioCapture: @unchecked Sendable {
         public var errorDescription: String? {
             switch self {
             case .noOutputDevice:
-                return "시스템 오디오를 캡처할 기본 출력 장치를 찾을 수 없습니다."
+                return L10n.tr("시스템 오디오를 캡처할 기본 출력 장치를 찾을 수 없습니다.")
             case .tapCreationFailed(let status):
-                return """
-                    시스템 오디오 캡처를 시작할 수 없습니다 (오류 코드 \(status)). \
-                    시스템 설정 › 개인정보 보호 및 보안 › 화면 및 시스템 오디오 녹음에서 \
-                    VoiceLog의 시스템 오디오 녹음 권한을 확인해 주세요.
-                    """
+                return L10n.tr("error.systemAudio.tapCreationFailed", Int(status))
             case .tapFormatUnavailable(let status):
-                return "시스템 오디오 탭 포맷을 읽을 수 없습니다 (오류 코드 \(status))."
+                return L10n.tr("시스템 오디오 탭 포맷을 읽을 수 없습니다 (오류 코드 %d).", Int(status))
             case .aggregateDeviceFailed(let status):
-                return "시스템 오디오 통합 장치를 생성할 수 없습니다 (오류 코드 \(status))."
+                return L10n.tr("시스템 오디오 통합 장치를 생성할 수 없습니다 (오류 코드 %d).", Int(status))
             case .ioProcFailed(let status):
-                return "시스템 오디오 입력 콜백을 등록할 수 없습니다 (오류 코드 \(status))."
+                return L10n.tr("시스템 오디오 입력 콜백을 등록할 수 없습니다 (오류 코드 %d).", Int(status))
             case .deviceStartFailed(let status):
-                return "시스템 오디오 장치 시작에 실패했습니다 (오류 코드 \(status))."
+                return L10n.tr("시스템 오디오 장치 시작에 실패했습니다 (오류 코드 %d).", Int(status))
             }
         }
     }

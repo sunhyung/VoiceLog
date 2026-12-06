@@ -78,7 +78,7 @@ public enum PDFExporter {
                 size: Size.subtitle, grey: 0.45, spacingAfter: 16))
 
         if recording.segments.isEmpty {
-            result.append(run("전사된 내용이 없습니다.\n", size: Size.body, grey: 0.45))
+            result.append(run("\(L10n.tr("전사된 내용이 없습니다."))\n", size: Size.body, grey: 0.45))
         }
 
         for segment in recording.segments {

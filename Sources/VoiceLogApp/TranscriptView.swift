@@ -86,29 +86,29 @@ struct TranscriptView: View {
                 Button {
                     windowState.isConfirmingReprocess = true
                 } label: {
-                    Label("다시 처리", systemImage: "arrow.clockwise")
+                    Label(L10n.tr("다시 처리"), systemImage: "arrow.clockwise")
                 }
                 .disabled(model.phase.isBusy)
-                .help("현재 설정으로 전사와 화자 분리를 다시 실행합니다")
+                .help(L10n.tr("현재 설정으로 전사와 화자 분리를 다시 실행합니다"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     isReplacing.toggle()
                     if isReplacing { isFindFocused = true }
                 } label: {
-                    Label("찾아 바꾸기", systemImage: "text.magnifyingglass")
+                    Label(L10n.tr("찾아 바꾸기"), systemImage: "text.magnifyingglass")
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(recording.segments.isEmpty)
-                .help("전사문에서 찾아 바꾸기 (⇧⌘F)")
+                .help(L10n.tr("전사문에서 찾아 바꾸기 (⇧⌘F)"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showsAIPanel.toggle()
                 } label: {
-                    Label("AI 패널", systemImage: "sparkles")
+                    Label(L10n.tr("AI 패널"), systemImage: "sparkles")
                 }
-                .help(showsAIPanel ? "AI 패널 숨기기" : "AI 패널 보기")
+                .help(showsAIPanel ? L10n.tr("AI 패널 숨기기") : L10n.tr("AI 패널 보기"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -126,9 +126,9 @@ struct TranscriptView: View {
                         }
                     }
                 } label: {
-                    Label("텍스트 크기", systemImage: "textformat.size")
+                    Label(L10n.tr("텍스트 크기"), systemImage: "textformat.size")
                 }
-                .help("전사문 글자 크기 (⌘+ / ⌘-)")
+                .help(L10n.tr("전사문 글자 크기 (⌘+ / ⌘-)"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -143,11 +143,12 @@ struct TranscriptView: View {
                     Button("Word (.docx)") { exportDocument(.docx, translation: nil) }
                     Divider()
                     Button(
-                        model.hasObsidianVault ? "Obsidian 볼트로 보내기" : "Obsidian 볼트 지정…"
+                        model.hasObsidianVault
+                            ? L10n.tr("Obsidian 볼트로 보내기") : L10n.tr("Obsidian 볼트 지정…")
                     ) {
                         sendToObsidian()
                     }
-                    Button(model.hasWebhook ? "웹훅으로 보내기" : "웹훅 주소 설정…") {
+                    Button(model.hasWebhook ? L10n.tr("웹훅으로 보내기") : L10n.tr("웹훅 주소 설정…")) {
                         sendToWebhook()
                     }
                     if let translations = recording.translations, !translations.isEmpty {
@@ -168,7 +169,7 @@ struct TranscriptView: View {
                         }
                     }
                 } label: {
-                    Label("내보내기", systemImage: "square.and.arrow.up")
+                    Label(L10n.tr("내보내기"), systemImage: "square.and.arrow.up")
                 }
                 .disabled(recording.segments.isEmpty)
             }
@@ -179,18 +180,18 @@ struct TranscriptView: View {
                 model.setWebhookURL(url)
                 Task {
                     if await model.sendToWebhook(recording) {
-                        webhookConfirmation = "웹훅으로 보냈습니다."
+                        webhookConfirmation = L10n.tr("웹훅으로 보냈습니다.")
                     }
                 }
             }
         }
         .alert(
-            "완료",
+            L10n.tr("완료"),
             isPresented: Binding(
                 get: { webhookConfirmation != nil },
                 set: { if !$0 { webhookConfirmation = nil } })
         ) {
-            Button("확인", role: .cancel) { webhookConfirmation = nil }
+            Button(L10n.tr("확인"), role: .cancel) { webhookConfirmation = nil }
         } message: {
             Text(webhookConfirmation ?? "")
         }
@@ -224,7 +225,7 @@ struct TranscriptView: View {
     private func suspectBar(_ suspects: [TranscriptAttribution.Suspect]) -> some View {
         HStack(spacing: 10) {
             Label(
-                "참석자가 바뀐 \(suspects.count)곳이 문장 중간에서 끊깁니다",
+                L10n.tr("참석자가 바뀐 %d곳이 문장 중간에서 끊깁니다", suspects.count),
                 systemImage: "scissors"
             )
             .font(.caption)
@@ -237,7 +238,7 @@ struct TranscriptView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Color.secondary)
             }
-            Button("다음으로 이동") {
+            Button(L10n.tr("다음으로 이동")) {
                 let next = focusedSuspect.map { ($0 + 1) % suspects.count } ?? 0
                 focusedSuspect = next
                 scrollTarget = suspects[next].segmentID
@@ -266,10 +267,10 @@ struct TranscriptView: View {
 
             if note == .collapsedToOneSpeaker {
                 HStack(spacing: 8) {
-                    Picker("참석자 수", selection: $model.expectedSpeakers) {
-                        Text("자동").tag(0)
+                    Picker(L10n.tr("참석자 수"), selection: $model.expectedSpeakers) {
+                        Text(L10n.tr("자동")).tag(0)
                         ForEach(2...12, id: \.self) { count in
-                            Text("\(count)명").tag(count)
+                            Text(L10n.tr("%d명", count)).tag(count)
                         }
                     }
                     .pickerStyle(.menu)
@@ -278,7 +279,7 @@ struct TranscriptView: View {
 
                     // Disabled on 자동 because that is the setting that produced this banner:
                     // re-running unchanged would spend minutes reaching the same result.
-                    Button("다시 처리") { windowState.isConfirmingReprocess = true }
+                    Button(L10n.tr("다시 처리")) { windowState.isConfirmingReprocess = true }
                         .disabled(model.phase.isBusy || model.expectedSpeakers == 0)
                 }
                 .font(.caption)
@@ -293,7 +294,7 @@ struct TranscriptView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                TextField("제목", text: $draftTitle)
+                TextField(L10n.tr("제목"), text: $draftTitle)
                     .textFieldStyle(.plain)
                     .font(.title2.weight(.semibold))
                     .focused($isTitleFocused)
@@ -311,8 +312,8 @@ struct TranscriptView: View {
                         .foregroundStyle(recording.pinned ? Color.orange : Color.secondary)
                 }
                 .buttonStyle(.plain)
-                .help(recording.pinned ? "고정 해제" : "상단에 고정")
-                .accessibilityLabel(recording.pinned ? "고정 해제" : "상단에 고정")
+                .help(recording.pinned ? L10n.tr("고정 해제") : L10n.tr("상단에 고정"))
+                .accessibilityLabel(recording.pinned ? L10n.tr("고정 해제") : L10n.tr("상단에 고정"))
             }
 
             HStack(spacing: 8) {
@@ -329,7 +330,7 @@ struct TranscriptView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "person.2")
                                 .font(.caption)
-                            Text("참석자 \(recording.speakers.count)명")
+                            Text(L10n.tr("참석자 %d명", recording.speakers.count))
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.tertiary)
@@ -339,7 +340,7 @@ struct TranscriptView: View {
                         .background(.quaternary.opacity(0.45), in: .capsule)
                     }
                     .buttonStyle(.plain)
-                    .help("참석자 이름 수정 및 합치기")
+                    .help(L10n.tr("참석자 이름 수정 및 합치기"))
                     .popover(isPresented: $isManagingSpeakers, arrowEdge: .bottom) {
                         speakerManagerPopover
                     }
@@ -375,8 +376,8 @@ struct TranscriptView: View {
                                 .foregroundStyle(.tertiary)
                         }
                         .buttonStyle(.plain)
-                        .help("\(tag) 태그 제거")
-                        .accessibilityLabel("\(tag) 태그 제거")
+                        .help(L10n.tr("%@ 태그 제거", tag))
+                        .accessibilityLabel(L10n.tr("%@ 태그 제거", tag))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -387,7 +388,10 @@ struct TranscriptView: View {
                     newTagDraft = ""
                     isAddingTag.toggle()
                 } label: {
-                    Label(recording.tagList.isEmpty ? "태그 추가" : "추가", systemImage: "tag")
+                    Label(
+                        recording.tagList.isEmpty ? L10n.tr("태그 추가") : L10n.tr("추가"),
+                        systemImage: "tag"
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
@@ -395,7 +399,7 @@ struct TranscriptView: View {
                         .background(.quaternary.opacity(0.28), in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .help("이 녹음에 태그 추가")
+                .help(L10n.tr("이 녹음에 태그 추가"))
                 .popover(isPresented: $isAddingTag, arrowEdge: .bottom) {
                     tagEditorPopover
                 }
@@ -411,20 +415,20 @@ struct TranscriptView: View {
             }
         }
         return VStack(alignment: .leading, spacing: 10) {
-            Text("태그 추가")
+            Text(L10n.tr("태그 추가"))
                 .font(.headline)
 
             HStack(spacing: 6) {
-                TextField("예: 스프린트, 1on1", text: $newTagDraft)
+                TextField(L10n.tr("예: 스프린트, 1on1"), text: $newTagDraft)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(commitNewTag)
-                Button("추가", action: commitNewTag)
+                Button(L10n.tr("추가"), action: commitNewTag)
                     .disabled(Recording.normalizedTag(newTagDraft) == nil)
             }
 
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("기존 태그")
+                    Text(L10n.tr("기존 태그"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     SpeakerFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
@@ -467,8 +471,8 @@ struct TranscriptView: View {
             } label: {
                 Image(systemName: "backward.end.fill")
             }
-            .help("이전 발언")
-            .accessibilityLabel("이전 발언")
+            .help(L10n.tr("이전 발언"))
+            .accessibilityLabel(L10n.tr("이전 발언"))
 
             Button {
                 player.toggle()
@@ -477,16 +481,16 @@ struct TranscriptView: View {
                     .frame(width: 14)
             }
             .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
-            .help(player.isPlaying ? "일시정지 (스페이스)" : "재생 (스페이스)")
-            .accessibilityLabel(player.isPlaying ? "일시정지" : "재생")
+            .help(player.isPlaying ? L10n.tr("일시정지 (스페이스)") : L10n.tr("재생 (스페이스)"))
+            .accessibilityLabel(player.isPlaying ? L10n.tr("일시정지") : L10n.tr("재생"))
 
             Button {
                 skip(forward: true)
             } label: {
                 Image(systemName: "forward.end.fill")
             }
-            .help("다음 발언")
-            .accessibilityLabel("다음 발언")
+            .help(L10n.tr("다음 발언"))
+            .accessibilityLabel(L10n.tr("다음 발언"))
 
             Text(timecode(player.currentTime))
                 .font(.caption.monospacedDigit())
@@ -514,9 +518,9 @@ struct TranscriptView: View {
                     .background(.quaternary.opacity(0.5), in: .capsule)
             }
             .buttonStyle(.plain)
-            .help("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)")
+            .help(L10n.tr("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)"))
 
-            Text(player.track == .microphone ? "내 마이크" : "상대 오디오")
+            Text(player.track == .microphone ? L10n.tr("내 마이크") : L10n.tr("상대 오디오"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
 
@@ -528,8 +532,8 @@ struct TranscriptView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .help("재생 닫기")
-            .accessibilityLabel("재생 닫기")
+            .help(L10n.tr("재생 닫기"))
+            .accessibilityLabel(L10n.tr("재생 닫기"))
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 16)
@@ -549,7 +553,7 @@ struct TranscriptView: View {
     /// matched far more, or far less, than intended.
     private var replaceBar: some View {
         HStack(spacing: 8) {
-            TextField("찾을 낱말", text: $findDraft)
+            TextField(L10n.tr("찾을 낱말"), text: $findDraft)
                 .textFieldStyle(.roundedBorder)
                 .focused($isFindFocused)
                 .frame(maxWidth: 200)
@@ -558,12 +562,12 @@ struct TranscriptView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            TextField("바꿀 낱말 (비우면 삭제)", text: $replaceDraft)
+            TextField(L10n.tr("바꿀 낱말 (비우면 삭제)"), text: $replaceDraft)
                 .textFieldStyle(.roundedBorder)
                 .frame(maxWidth: 200)
                 .onSubmit(replaceAll)
 
-            Button("\(matchCount)곳 바꾸기", action: replaceAll)
+            Button(L10n.tr("%d곳 바꾸기", matchCount), action: replaceAll)
                 .disabled(matchCount == 0)
 
             Spacer(minLength: 0)
@@ -577,9 +581,9 @@ struct TranscriptView: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("찾아 바꾸기 닫기")
+            .accessibilityLabel(L10n.tr("찾아 바꾸기 닫기"))
             .keyboardShortcut(.escape, modifiers: [])
-            .help("닫기")
+            .help(L10n.tr("닫기"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -672,14 +676,14 @@ struct TranscriptView: View {
                     })
             }
         }
-        .help("참석자 이름을 눌러 바꿀 수 있습니다. 한 사람이 둘로 나뉘었다면 이름 옆 … 메뉴에서 합치세요.")
+        .help(L10n.tr("speaker.legend.help"))
     }
 
     private var speakerManagerPopover: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("참석자 관리 (\(recording.speakers.count)명)")
+            Text(L10n.tr("참석자 관리 (%d명)", recording.speakers.count))
                 .font(.headline)
-            Text("이름을 눌러 바꾸거나, 한 사람이 둘로 나뉘었다면 옆 … 메뉴에서 합치세요.")
+            Text(L10n.tr("speaker.manager.hint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -720,11 +724,11 @@ struct TranscriptView: View {
             // only that there was nothing, which reads as a broken app when the actual cause —
             // a clip below the engine's floor, a muted microphone — is specific and fixable.
             ContentUnavailableView(
-                "전사된 내용이 없습니다",
+                L10n.tr("전사된 내용이 없습니다"),
                 systemImage: "text.badge.xmark",
                 description: Text(
                     recording.emptyTranscriptReason?.message
-                        ?? "녹음은 저장되어 있습니다. 전사가 실패했다면 언어 설정을 확인해 보세요."))
+                        ?? L10n.tr("transcript.empty.fallback")))
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -857,7 +861,7 @@ struct TranscriptView: View {
         let secs = total % 60
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, secs)
-            : String(format: "%d분 %02d초", minutes, secs)
+            : L10n.tr("%d분 %02d초", minutes, secs)
     }
 
     // MARK: - Export
@@ -872,8 +876,8 @@ struct TranscriptView: View {
             panel.canChooseFiles = false
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
-            panel.prompt = "볼트 선택"
-            panel.message = "전사문을 노트로 저장할 Obsidian 볼트 폴더를 고르세요."
+            panel.prompt = L10n.tr("볼트 선택")
+            panel.message = L10n.tr("전사문을 노트로 저장할 Obsidian 볼트 폴더를 고르세요.")
             guard panel.runModal() == .OK, let url = panel.url else { return }
             model.setObsidianVault(url)
         }
@@ -892,7 +896,7 @@ struct TranscriptView: View {
         }
         Task {
             if await model.sendToWebhook(recording) {
-                webhookConfirmation = "웹훅으로 보냈습니다."
+                webhookConfirmation = L10n.tr("웹훅으로 보냈습니다.")
             }
         }
     }
@@ -966,20 +970,20 @@ private struct WebhookSettingsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("웹훅 주소")
+            Text(L10n.tr("웹훅 주소"))
                 .font(.headline)
             TextField("https://hooks.zapier.com/…", text: $url)
                 .textFieldStyle(.roundedBorder)
                 .frame(minWidth: 420)
                 .onSubmit(save)
-            Text("전사문이 JSON으로 POST됩니다. Zapier·Make·n8n 모두 같은 방식입니다.")
+            Text(L10n.tr("전사문이 JSON으로 POST됩니다. Zapier·Make·n8n 모두 같은 방식입니다."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             if WebhookSender.isInsecure(url) {
                 // Worth saying out loud: the transcript is the contents of a private meeting.
                 Label(
-                    "https가 아닙니다. 전사문이 암호화되지 않은 채 전송됩니다.",
+                    L10n.tr("https가 아닙니다. 전사문이 암호화되지 않은 채 전송됩니다."),
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption)
@@ -989,8 +993,8 @@ private struct WebhookSettingsSheet: View {
 
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }
-                Button("저장하고 보내기", action: save)
+                Button(L10n.tr("취소")) { dismiss() }
+                Button(L10n.tr("저장하고 보내기"), action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!WebhookSender.isValidURL(url))
             }
@@ -1025,7 +1029,7 @@ private struct SpeakerNameField: View {
                 .fill(SpeakerPalette.color(for: speaker.colorIndex))
                 .frame(width: 9, height: 9)
                 .accessibilityHidden(true)
-            TextField("이름", text: $draft)
+            TextField(L10n.tr("이름"), text: $draft)
                 .textFieldStyle(.plain)
                 .font(.caption)
                 .focused($isFocused)
@@ -1041,7 +1045,7 @@ private struct SpeakerNameField: View {
                     // Every other speaker is a candidate, so the question stays "who is
                     // this really?" rather than a separate merge mode to enter and leave.
                     ForEach(mergeTargets) { other in
-                        Button("‘\(other.displayName)’(으)로 합치기") {
+                        Button(L10n.tr("‘%@’(으)로 합치기", other.displayName)) {
                             onMerge(other)
                         }
                     }
@@ -1052,8 +1056,8 @@ private struct SpeakerNameField: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .accessibilityLabel("\(speaker.displayName) 합치기")
-                .help("다른 참석자와 합치기")
+                .accessibilityLabel(L10n.tr("%@ 합치기", speaker.displayName))
+                .help(L10n.tr("다른 참석자와 합치기"))
             }
         }
         .padding(.horizontal, 6)
@@ -1130,7 +1134,7 @@ private struct SegmentRow: View {
                     .buttonStyle(.plain)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .help("이 지점부터 재생")
+                    .help(L10n.tr("이 지점부터 재생"))
 
                 Spacer(minLength: 0)
 
@@ -1145,7 +1149,7 @@ private struct SegmentRow: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("이 지점부터 재생")
+                    .help(L10n.tr("이 지점부터 재생"))
 
                     Button {
                         beginEditing()
@@ -1155,7 +1159,7 @@ private struct SegmentRow: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("텍스트 수정")
+                    .help(L10n.tr("텍스트 수정"))
 
                     Menu {
                         segmentActionMenuItems
@@ -1167,7 +1171,7 @@ private struct SegmentRow: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("발언 작업")
+                    .help(L10n.tr("발언 작업"))
                 }
                 .opacity(isHovered && !isEditing ? 1 : 0)
                 .allowsHitTesting(isHovered && !isEditing)
@@ -1186,9 +1190,9 @@ private struct SegmentRow: View {
                     .onAppear { isFocused = true }
                     .onSubmit(commit)
                 HStack(spacing: 8) {
-                    Button("저장", action: commit)
+                    Button(L10n.tr("저장"), action: commit)
                         .keyboardShortcut(.return, modifiers: .command)
-                    Button("취소") { endEditing() }
+                    Button(L10n.tr("취소")) { endEditing() }
                         .keyboardShortcut(.escape, modifiers: [])
                 }
                 .controlSize(.small)
@@ -1231,20 +1235,20 @@ private struct SegmentRow: View {
         }
         // The participant diarization never separated out has no entry to pick from, so one is
         // named here and the line handed to them in the same step.
-        .alert("새 참석자로 지정", isPresented: $isNamingSpeaker) {
-            TextField("이름", text: $newSpeakerDraft)
-            Button("지정") {
+        .alert(L10n.tr("새 참석자로 지정"), isPresented: $isNamingSpeaker) {
+            TextField(L10n.tr("이름"), text: $newSpeakerDraft)
+            Button(L10n.tr("지정")) {
                 let name = newSpeakerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !name.isEmpty else { return }
                 onAssignNewSpeaker(name)
             }
-            Button("취소", role: .cancel) {}
+            Button(L10n.tr("취소"), role: .cancel) {}
         } message: {
-            Text("이 발언을 새 참석자에게 배정합니다.")
+            Text(L10n.tr("이 발언을 새 참석자에게 배정합니다."))
         }
-        .alert("단어 위치에서 문장 분할", isPresented: $isSplittingByWord) {
-            TextField("분할 기준 단어", text: $splitWordDraft)
-            Button("분할") {
+        .alert(L10n.tr("단어 위치에서 문장 분할"), isPresented: $isSplittingByWord) {
+            TextField(L10n.tr("분할 기준 단어"), text: $splitWordDraft)
+            Button(L10n.tr("분할")) {
                 let trimmed = splitWordDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty,
                     let range = segment.text.range(of: trimmed, options: [.caseInsensitive, .diacriticInsensitive])
@@ -1275,45 +1279,45 @@ private struct SegmentRow: View {
                     }
                 }
             }
-            Button("취소", role: .cancel) {}
+            Button(L10n.tr("취소"), role: .cancel) {}
         } message: {
-            Text("입력한 단어의 앞(첫 단어인 경우 뒤) 지점을 기준으로 문장을 둘로 나눕니다.")
+            Text(L10n.tr("segment.splitByWord.hint"))
         }
     }
 
     @ViewBuilder
     private var segmentActionMenuItems: some View {
-        Button("텍스트 수정") { beginEditing() }
+        Button(L10n.tr("텍스트 수정")) { beginEditing() }
         if speakers.count > 1 {
-            Menu("참석자 지정") {
+            Menu(L10n.tr("참석자 지정")) {
                 ForEach(speakers.filter { $0.id != segment.speakerID }) { other in
                     Button(other.displayName) { onAssignSpeaker(other.id) }
                 }
             }
         }
-        Button("새 참석자로 지정…") {
+        Button(L10n.tr("새 참석자로 지정…")) {
             newSpeakerDraft = ""
             isNamingSpeaker = true
         }
         Divider()
         if let onSplitAtCurrentTime {
-            Button("현재 재생 위치에서 문장 분할") {
+            Button(L10n.tr("현재 재생 위치에서 문장 분할")) {
                 onSplitAtCurrentTime()
             }
         }
         if onSplitAtTextOffset != nil {
-            Button("특정 단어 위치에서 문장 분할…") {
+            Button(L10n.tr("특정 단어 위치에서 문장 분할…")) {
                 splitWordDraft = ""
                 isSplittingByWord = true
             }
         }
         if let onMergeWithPrevious {
-            Button("이전 문장과 합치기") {
+            Button(L10n.tr("이전 문장과 합치기")) {
                 onMergeWithPrevious()
             }
         }
         if let onMergeWithNext {
-            Button("다음 문장과 합치기") {
+            Button(L10n.tr("다음 문장과 합치기")) {
                 onMergeWithNext()
             }
         }

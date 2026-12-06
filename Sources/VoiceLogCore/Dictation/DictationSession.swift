@@ -25,20 +25,20 @@ public enum TextInsertionMethod: String, Codable, Sendable, CaseIterable, Identi
 
     public var displayName: String {
         switch self {
-        case .clipboard: return "클립보드에 복사 (권한 불필요)"
-        case .paste: return "커서 위치에 바로 입력"
-        case .keystrokes: return "키 입력 시뮬레이션"
+        case .clipboard: return L10n.tr("클립보드에 복사 (권한 불필요)")
+        case .paste: return L10n.tr("커서 위치에 바로 입력")
+        case .keystrokes: return L10n.tr("키 입력 시뮬레이션")
         }
     }
 
     public var summary: String {
         switch self {
         case .clipboard:
-            return "변환한 텍스트를 클립보드에 올려 둡니다. ⌘V로 직접 붙여넣으세요. 손쉬운 사용 권한이 필요 없습니다."
+            return L10n.tr("dictation.method.clipboard.summary")
         case .paste:
-            return "커서 위치에 곧바로 넣어 줍니다. 클립보드를 잠깐 빌리고 원래 내용을 되돌립니다. 손쉬운 사용 권한이 필요합니다."
+            return L10n.tr("dictation.method.paste.summary")
         case .keystrokes:
-            return "클립보드를 건드리지 않지만, 한글 조합이 깨지거나 일부 앱에서 글자가 누락될 수 있습니다. 손쉬운 사용 권한이 필요합니다."
+            return L10n.tr("dictation.method.keystrokes.summary")
         }
     }
 }

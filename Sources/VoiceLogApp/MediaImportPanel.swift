@@ -15,7 +15,7 @@ enum MediaImportPanel {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = MediaImporter.supportedContentTypes
-        panel.prompt = "가져오기"
+        panel.prompt = L10n.tr("가져오기")
         guard panel.runModal() == .OK else { return [] }
         return panel.urls
     }

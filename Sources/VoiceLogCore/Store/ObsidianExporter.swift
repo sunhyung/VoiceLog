@@ -18,9 +18,9 @@ public enum ObsidianExporter {
         public var errorDescription: String? {
             switch self {
             case .vaultUnreachable(let path):
-                return "Obsidian 볼트 폴더를 찾을 수 없습니다: \(path)"
+                return L10n.tr("Obsidian 볼트 폴더를 찾을 수 없습니다: %@", path)
             case .writeFailed(let reason):
-                return "노트를 저장하지 못했습니다: \(reason)"
+                return L10n.tr("노트를 저장하지 못했습니다: %@", reason)
             }
         }
     }
@@ -63,7 +63,7 @@ public enum ObsidianExporter {
         lines.append("")
 
         if recording.segments.isEmpty {
-            lines.append("_전사된 내용이 없습니다._")
+            lines.append("_\(L10n.tr("전사된 내용이 없습니다."))_")
         } else {
             for segment in recording.segments {
                 let name = sanitizeLinkTarget(

@@ -38,12 +38,12 @@ struct IntelligencePanel: View {
         // a key that has expired has nothing to do with recording, and the message needs to
         // name the provider to be actionable.
         .alert(
-            "AI 요청 실패",
+            L10n.tr("AI 요청 실패"),
             isPresented: Binding(
                 get: { intelligence.errorMessage != nil },
                 set: { if !$0 { intelligence.errorMessage = nil } })
         ) {
-            Button("확인", role: .cancel) { intelligence.errorMessage = nil }
+            Button(L10n.tr("확인"), role: .cancel) { intelligence.errorMessage = nil }
         } message: {
             Text(intelligence.errorMessage ?? "")
         }
@@ -57,7 +57,7 @@ struct IntelligencePanel: View {
                 .font(.headline)
             Spacer(minLength: 0)
             if intelligence.isRunning {
-                Button("중지") { intelligence.cancel() }
+                Button(L10n.tr("중지")) { intelligence.cancel() }
                     .controlSize(.small)
             }
             Button {
@@ -66,8 +66,8 @@ struct IntelligencePanel: View {
                 Image(systemName: "gearshape")
             }
             .buttonStyle(.plain)
-            .help("AI 설정")
-            .accessibilityLabel("AI 설정")
+            .help(L10n.tr("AI 설정"))
+            .accessibilityLabel(L10n.tr("AI 설정"))
         }
         .padding(.horizontal, 16)
         .padding(.top, 20)
@@ -76,15 +76,12 @@ struct IntelligencePanel: View {
 
     private var notConfigured: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("AI 제공자가 설정되지 않았습니다.")
+            Text(L10n.tr("AI 제공자가 설정되지 않았습니다."))
                 .font(.callout)
-            Text(
-                "Ollama나 LM Studio를 쓰면 전사 내용이 이 Mac을 벗어나지 않습니다. "
-                    + "클라우드 서비스를 쓰려면 API 키가 필요합니다."
-            )
+            Text(L10n.tr("ai.notConfigured.body"))
             .font(.caption)
             .foregroundStyle(.secondary)
-            Button("설정 열기") { isShowingSettings = true }
+            Button(L10n.tr("설정 열기")) { isShowingSettings = true }
                 .controlSize(.small)
             Spacer()
         }
@@ -149,7 +146,7 @@ struct IntelligencePanel: View {
                     Button(prompt.title) { run(prompt) }
                 }
             } label: {
-                Label("프롬프트", systemImage: "wand.and.stars")
+                Label(L10n.tr("프롬프트"), systemImage: "wand.and.stars")
             }
             .menuStyle(.borderlessButton)
 
@@ -170,7 +167,7 @@ struct IntelligencePanel: View {
                     }
                 }
             } label: {
-                Label("번역", systemImage: "character.bubble")
+                Label(L10n.tr("번역"), systemImage: "character.bubble")
             }
             .menuStyle(.borderlessButton)
         }
@@ -196,7 +193,7 @@ struct IntelligencePanel: View {
                 Text("\(Int(coverage * 100))%")
                     .font(.caption)
                     .foregroundStyle(.orange)
-                    .help("일부 구간이 번역되지 않아 원문 그대로 남아 있습니다.")
+                    .help(L10n.tr("일부 구간이 번역되지 않아 원문 그대로 남아 있습니다."))
             }
             Spacer(minLength: 0)
             Button(role: .destructive) {
@@ -208,7 +205,7 @@ struct IntelligencePanel: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("번역 삭제")
+            .accessibilityLabel(L10n.tr("번역 삭제"))
             .font(.caption)
         }
         .padding(.horizontal, 10)
@@ -219,7 +216,10 @@ struct IntelligencePanel: View {
 
     private var quickStartChips: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(recording.segments.isEmpty ? "전사된 내용이 있어야 AI를 실행할 수 있습니다." : "빠른 실행")
+            Text(
+                recording.segments.isEmpty
+                    ? L10n.tr("전사된 내용이 있어야 AI를 실행할 수 있습니다.") : L10n.tr("빠른 실행")
+            )
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -266,7 +266,7 @@ struct IntelligencePanel: View {
                 }
                 Spacer(minLength: 0)
                 if !intelligence.isRunning {
-                    Button("지우기") { intelligence.clearOutput() }
+                    Button(L10n.tr("지우기")) { intelligence.clearOutput() }
                         .buttonStyle(.link)
                         .font(.caption)
                 }
@@ -303,15 +303,15 @@ struct IntelligencePanel: View {
                         .foregroundStyle(copiedNoteID == note.id ? Color.green : Color.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("복사")
-                .accessibilityLabel("노트 복사")
+                .help(L10n.tr("복사"))
+                .accessibilityLabel(L10n.tr("노트 복사"))
 
                 Menu {
-                    Button("복사") {
+                    Button(L10n.tr("복사")) {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(note.text, forType: .string)
                     }
-                    Button("삭제", role: .destructive) {
+                    Button(L10n.tr("삭제"), role: .destructive) {
                         Task { await model.deleteNote(withID: note.id, from: recording) }
                     }
                 } label: {
@@ -321,7 +321,7 @@ struct IntelligencePanel: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .accessibilityLabel("노트 작업")
+                .accessibilityLabel(L10n.tr("노트 작업"))
             }
             MarkdownNoteView(text: note.text, onSeekToTimestamp: onSeekToTimestamp)
             // The model is recorded because answers are not reproducible across models, and it
@@ -337,7 +337,7 @@ struct IntelligencePanel: View {
 
     private var askBar: some View {
         HStack(spacing: 8) {
-            TextField("이 회의에 대해 질문하기", text: $question, axis: .vertical)
+            TextField(L10n.tr("이 회의에 대해 질문하기"), text: $question, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
                 .onSubmit(ask)
@@ -348,7 +348,7 @@ struct IntelligencePanel: View {
                     .font(.title3)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("질문 보내기")
+            .accessibilityLabel(L10n.tr("질문 보내기"))
             .disabled(
                 intelligence.isRunning
                     || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

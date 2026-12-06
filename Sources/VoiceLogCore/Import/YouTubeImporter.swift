@@ -19,27 +19,20 @@ public enum YouTubeImporter {
         public var errorDescription: String? {
             switch self {
             case .toolNotFound:
-                return """
-                    yt-dlp을 찾을 수 없습니다. 터미널에서 `brew install yt-dlp`로 설치한 뒤 \
-                    다시 시도하세요.
-                    """
+                return L10n.tr("error.youtube.toolNotFound")
             case .unsupportedURL(let url):
-                return "가져올 수 없는 주소입니다: \(url)"
+                return L10n.tr("가져올 수 없는 주소입니다: %@", url)
             case .failed(let code, let message):
                 let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
                 return detail.isEmpty
-                    ? "다운로드에 실패했습니다 (코드 \(code))."
-                    : "다운로드에 실패했습니다: \(detail.suffix(300))"
+                    ? L10n.tr("다운로드에 실패했습니다 (코드 %d).", Int(code))
+                    : L10n.tr("다운로드에 실패했습니다: %@", String(detail.suffix(300)))
             case .noAudioProduced:
-                return "다운로드는 끝났지만 오디오 파일을 찾지 못했습니다."
+                return L10n.tr("다운로드는 끝났지만 오디오 파일을 찾지 못했습니다.")
             case .undecodableAudio(let format):
                 // Naming the cause matters: without it this is just "import failed", and the
                 // one thing that fixes it is not something anyone would guess.
-                return """
-                    받은 오디오 형식(.\(format))을 macOS가 디코딩하지 못합니다. \
-                    yt-dlp이 m4a를 받지 못하면 이런 형식으로 떨어지는데, JavaScript 런타임이 \
-                    없을 때 자주 발생합니다. `brew install deno` 후 다시 시도해 보세요.
-                    """
+                return L10n.tr("error.youtube.undecodableAudio", format)
             }
         }
     }

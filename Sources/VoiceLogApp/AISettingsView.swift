@@ -14,9 +14,9 @@ struct AISettingsView: View {
         VStack(spacing: 0) {
             TabView {
                 AIProviderSettingsView(intelligence: intelligence)
-                    .tabItem { Label("제공자", systemImage: "server.rack") }
+                    .tabItem { Label(L10n.tr("제공자"), systemImage: "server.rack") }
                 AIPromptsSettingsView(intelligence: intelligence)
-                    .tabItem { Label("프롬프트", systemImage: "text.badge.star") }
+                    .tabItem { Label(L10n.tr("프롬프트"), systemImage: "text.badge.star") }
             }
             .padding(.top, 10)
 
@@ -24,7 +24,7 @@ struct AISettingsView: View {
                 Divider()
                 HStack {
                     Spacer()
-                    Button("완료") { dismiss() }
+                    Button(L10n.tr("완료")) { dismiss() }
                         .keyboardShortcut(.defaultAction)
                 }
                 .padding(12)
@@ -42,15 +42,15 @@ struct AIProviderSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Picker("제공자", selection: $intelligence.configuration.provider) {
+                Picker(L10n.tr("제공자"), selection: $intelligence.configuration.provider) {
                     // Local first, and visibly separated: choosing between "stays on this Mac"
                     // and "goes to someone's server" is the decision that actually matters here.
-                    Section("이 Mac에서 실행") {
+                    Section(L10n.tr("이 Mac에서 실행")) {
                         ForEach(LLMProvider.allCases.filter(\.isLocal)) { provider in
                             Text(provider.displayName).tag(provider)
                         }
                     }
-                    Section("클라우드") {
+                    Section(L10n.tr("클라우드")) {
                         ForEach(LLMProvider.allCases.filter { !$0.isLocal }) { provider in
                             Text(provider.displayName).tag(provider)
                         }
@@ -66,39 +66,33 @@ struct AIProviderSettingsView: View {
                 .foregroundStyle(
                     intelligence.configuration.provider.isLocal ? Color.secondary : Color.orange)
 
-                TextField("모델", text: $intelligence.configuration.model)
+                TextField(L10n.tr("모델"), text: $intelligence.configuration.model)
                 if !intelligence.configuration.provider.usesHeadlessCLI {
                     TextField(
-                        "엔드포인트 (비우면 기본값)",
+                        L10n.tr("엔드포인트 (비우면 기본값)"),
                         text: $intelligence.configuration.baseURLOverride,
                         prompt: Text(intelligence.configuration.provider.defaultBaseURL))
                 }
             }
 
             if intelligence.configuration.provider.usesHeadlessCLI {
-                Section("명령어") {
+                Section(L10n.tr("명령어")) {
                     TextField(
                         "claude",
                         text: $intelligence.configuration.cliCommand,
                         prompt: Text("claude"))
                     switch intelligence.cliStatus {
                     case .unchecked:
-                        Text("확인 중…")
+                        Text(L10n.tr("확인 중…"))
                             .foregroundStyle(.secondary)
                     case .found(let path):
-                        Label("사용 가능: \(path)", systemImage: "checkmark.circle.fill")
+                        Label(L10n.tr("사용 가능: %@", path), systemImage: "checkmark.circle.fill")
                             .foregroundStyle(Color.green)
                     case .missing:
-                        Text(
-                            "찾을 수 없습니다. Claude Code를 설치하거나 절대 경로를 입력하세요: "
-                                + "npm install -g @anthropic-ai/claude-code"
-                        )
+                        Text(L10n.tr("ai.cli.missing"))
                         .textSelection(.enabled)
                     }
-                    Text(
-                        "인증은 claude 로그인 그대로 사용하므로 API 키가 필요 없습니다. "
-                            + "모델을 비우면 claude 기본 모델로 실행됩니다."
-                    )
+                    Text(L10n.tr("ai.cli.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
@@ -111,39 +105,40 @@ struct AIProviderSettingsView: View {
             if intelligence.configuration.provider.requiresAPIKey
                 || intelligence.configuration.provider == .custom
             {
-                Section("API 키") {
+                Section(L10n.tr("API 키")) {
                     HStack {
                         SecureField(
-                            intelligence.hasAPIKey ? "저장됨 — 바꾸려면 새 키 입력" : "API 키",
+                            intelligence.hasAPIKey
+                                ? L10n.tr("저장됨 — 바꾸려면 새 키 입력") : L10n.tr("API 키"),
                             text: $keyDraft)
-                        Button("저장") {
+                        Button(L10n.tr("저장")) {
                             intelligence.saveAPIKey(keyDraft)
                             keyDraft = ""
                         }
                         .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     if intelligence.hasAPIKey {
-                        Button("저장된 키 삭제", role: .destructive) {
+                        Button(L10n.tr("저장된 키 삭제"), role: .destructive) {
                             intelligence.removeAPIKey()
                             keyDraft = ""
                         }
                         .controlSize(.small)
                     }
-                    Text("키는 macOS 키체인에 저장되며 이 Mac에서만 사용됩니다.")
+                    Text(L10n.tr("키는 macOS 키체인에 저장되며 이 Mac에서만 사용됩니다."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("고급") {
+            Section(L10n.tr("고급")) {
                 if intelligence.configuration.provider == .anthropic {
-                    Toggle("확장 사고 사용", isOn: $intelligence.configuration.adaptiveThinking)
-                    Text("Claude 4.6 이전 모델을 쓴다면 꺼야 합니다.")
+                    Toggle(L10n.tr("확장 사고 사용"), isOn: $intelligence.configuration.adaptiveThinking)
+                    Text(L10n.tr("Claude 4.6 이전 모델을 쓴다면 꺼야 합니다."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Stepper(
-                    "최대 응답 길이: \(intelligence.configuration.maxOutputTokens) 토큰",
+                    L10n.tr("최대 응답 길이: %d 토큰", intelligence.configuration.maxOutputTokens),
                     value: $intelligence.configuration.maxOutputTokens,
                     in: 512...32768, step: 1024)
             }
@@ -163,12 +158,12 @@ struct AIPromptsSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             List {
-                Section("기본 제공") {
+                Section(L10n.tr("기본 제공")) {
                     ForEach(PromptLibrary.builtIns) { prompt in
                         HStack {
                             Text(prompt.title)
                             Spacer()
-                            Button("복사해서 편집") {
+                            Button(L10n.tr("복사해서 편집")) {
                                 editingPrompt = intelligence.duplicate(prompt)
                             }
                             .buttonStyle(.link)
@@ -176,9 +171,9 @@ struct AIPromptsSettingsView: View {
                         }
                     }
                 }
-                Section("내 프롬프트") {
+                Section(L10n.tr("내 프롬프트")) {
                     if intelligence.customPrompts.isEmpty {
-                        Text("아직 없습니다.")
+                        Text(L10n.tr("아직 없습니다."))
                             .foregroundStyle(.secondary)
                             .font(.callout)
                     }
@@ -186,7 +181,7 @@ struct AIPromptsSettingsView: View {
                         HStack {
                             Text(prompt.title)
                             Spacer()
-                            Button("편집") { editingPrompt = prompt }
+                            Button(L10n.tr("편집")) { editingPrompt = prompt }
                                 .buttonStyle(.link)
                                 .font(.caption)
                             Button(role: .destructive) {
@@ -195,14 +190,14 @@ struct AIPromptsSettingsView: View {
                                 Image(systemName: "trash")
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("프롬프트 삭제")
+                            .accessibilityLabel(L10n.tr("프롬프트 삭제"))
                         }
                     }
                 }
             }
             Divider()
             HStack {
-                Button("새 프롬프트") { editingPrompt = intelligence.addCustomPrompt() }
+                Button(L10n.tr("새 프롬프트")) { editingPrompt = intelligence.addCustomPrompt() }
                 Spacer()
             }
             .padding(12)
@@ -225,10 +220,10 @@ private struct PromptEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            TextField("제목", text: $prompt.title)
+            TextField(L10n.tr("제목"), text: $prompt.title)
                 .textFieldStyle(.roundedBorder)
 
-            Text("역할 (시스템 프롬프트)")
+            Text(L10n.tr("역할 (시스템 프롬프트)"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextEditor(text: $prompt.system)
@@ -236,7 +231,7 @@ private struct PromptEditor: View {
                 .frame(height: 90)
                 .border(.quaternary)
 
-            Text("지시문 — {{transcript}} 자리에 전사가 들어갑니다")
+            Text(L10n.tr("지시문 — {{transcript}} 자리에 전사가 들어갑니다"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             TextEditor(text: $prompt.template)
@@ -246,7 +241,7 @@ private struct PromptEditor: View {
 
             if !prompt.template.contains("{{transcript}}") {
                 Label(
-                    "{{transcript}}가 없어 전사가 지시문 끝에 덧붙습니다.",
+                    L10n.tr("{{transcript}}가 없어 전사가 지시문 끝에 덧붙습니다."),
                     systemImage: "info.circle"
                 )
                 .font(.caption)
@@ -255,8 +250,8 @@ private struct PromptEditor: View {
 
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }
-                Button("저장") {
+                Button(L10n.tr("취소")) { dismiss() }
+                Button(L10n.tr("저장")) {
                     onSave(prompt)
                     dismiss()
                 }

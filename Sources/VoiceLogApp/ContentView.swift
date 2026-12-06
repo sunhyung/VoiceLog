@@ -52,12 +52,12 @@ struct ContentView: View {
             }
         }
         .alert(
-            "오류",
+            L10n.tr("오류"),
             isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } })
         ) {
-            Button("확인", role: .cancel) { model.errorMessage = nil }
+            Button(L10n.tr("확인"), role: .cancel) { model.errorMessage = nil }
         } message: {
             Text(model.errorMessage ?? "")
         }
@@ -69,15 +69,15 @@ struct ContentView: View {
         // rather than in `TranscriptView` so the Record menu and the toolbar share one
         // confirm and neither path can skip it.
         .confirmationDialog(
-            "전사문을 다시 만들까요?",
+            L10n.tr("전사문을 다시 만들까요?"),
             isPresented: $windowState.isConfirmingReprocess,
             titleVisibility: .visible
         ) {
-            Button("다시 처리", role: .destructive) {
+            Button(L10n.tr("다시 처리"), role: .destructive) {
                 guard let recording = model.selectedRecording else { return }
                 Task { await model.reprocess(recording) }
             }
-            Button("취소", role: .cancel) {}
+            Button(L10n.tr("취소"), role: .cancel) {}
         } message: {
             Text(reprocessMessage)
         }
@@ -104,19 +104,19 @@ struct ContentView: View {
     /// while the sidebar is hidden — the menu sets the same flag.
     private var urlPrompt: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("영상 링크에서 가져오기")
+            Text(L10n.tr("영상 링크에서 가져오기"))
                 .font(.headline)
             TextField("https://…", text: $windowState.urlDraft)
                 .textFieldStyle(.roundedBorder)
                 .frame(minWidth: 380)
                 .onSubmit(startURLImport)
-            Text("YouTube를 비롯해 yt-dlp이 지원하는 사이트의 오디오를 받아 전사합니다.")
+            Text(L10n.tr("YouTube를 비롯해 yt-dlp이 지원하는 사이트의 오디오를 받아 전사합니다."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("취소") { windowState.isShowingURLPrompt = false }
-                Button("가져오기", action: startURLImport)
+                Button(L10n.tr("취소")) { windowState.isShowingURLPrompt = false }
+                Button(L10n.tr("가져오기"), action: startURLImport)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!YouTubeImporter.isSupportedURL(windowState.urlDraft))
             }
@@ -135,15 +135,16 @@ struct ContentView: View {
     /// excerpt that varied for Whisper (see ``WhisperTranscriber``), so claiming this of any
     /// other engine would be inventing a caveat.
     private var reprocessMessage: String {
-        """
-        현재 설정(\(model.transcriptionEngine.displayName), \
-        \(model.expectedSpeakers > 0 ? "참석자 \(model.expectedSpeakers)명" : "참석자 자동"))으로 \
-        전사와 화자 분리를 다시 실행합니다.
-
-        지금 전사문과 참석자 이름은 새 결과로 대체되며, 직접 고친 내용도 사라집니다. \
-        녹음 파일과 AI 노트·번역은 그대로 남습니다.\
-        \(model.transcriptionEngine == .whisperLargeV3 ? "\n\n같은 설정으로 다시 실행해도 전사문이 조금 달라질 수 있습니다." : "")
-        """
+        let speakersLabel =
+            model.expectedSpeakers > 0
+            ? L10n.tr("참석자 %d명", model.expectedSpeakers)
+            : L10n.tr("참석자 자동")
+        var text = L10n.tr(
+            "reprocess.confirm.message", model.transcriptionEngine.displayName, speakersLabel)
+        if model.transcriptionEngine == .whisperLargeV3 {
+            text += "\n\n" + L10n.tr("reprocess.confirm.whisperNote")
+        }
+        return text
     }
 
     /// Stands in for the sidebar button SwiftUI would have supplied.
@@ -156,9 +157,9 @@ struct ContentView: View {
             Button {
                 windowState.toggleSidebar()
             } label: {
-                Label("사이드바", systemImage: "sidebar.leading")
+                Label(L10n.tr("사이드바"), systemImage: "sidebar.leading")
             }
-            .help(windowState.isSidebarVisible ? "사이드바 숨기기" : "사이드바 보기")
+            .help(windowState.isSidebarVisible ? L10n.tr("사이드바 숨기기") : L10n.tr("사이드바 보기"))
             // The ⌃⌘S shortcut lives on the View menu item in `AppCommands`, which is what
             // advertises it. Declaring it here too would register the same key twice.
         }
@@ -245,8 +246,8 @@ private struct SidebarView: View {
                     in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
-        .help(model.phase == .paused ? "녹음 재개 (⌥⌘R)" : "녹음 일시정지 (⌥⌘R)")
-        .accessibilityLabel(model.phase == .paused ? "녹음 재개" : "녹음 일시정지")
+        .help(model.phase == .paused ? L10n.tr("녹음 재개 (⌥⌘R)") : L10n.tr("녹음 일시정지 (⌥⌘R)"))
+        .accessibilityLabel(model.phase == .paused ? L10n.tr("녹음 재개") : L10n.tr("녹음 일시정지"))
     }
 
     private var primaryRecordButton: some View {
@@ -264,26 +265,26 @@ private struct SidebarView: View {
                 case .idle:
                     Image(systemName: "mic.fill")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("녹음 시작")
+                    Text(L10n.tr("녹음 시작"))
                         .font(.callout.weight(.semibold))
                 case .recording:
                     Image(systemName: "stop.fill")
                         .font(.system(size: 12, weight: .bold))
                     Text(timecode(model.elapsed))
                         .font(.callout.weight(.semibold).monospacedDigit())
-                    Text("· 중지")
+                    Text("· \(L10n.tr("중지"))")
                         .font(.callout.weight(.medium))
                 case .paused:
                     Image(systemName: "stop.fill")
                         .font(.system(size: 12, weight: .bold))
                     Text(timecode(model.elapsed))
                         .font(.callout.weight(.semibold).monospacedDigit())
-                    Text("· 일시정지")
+                    Text("· \(L10n.tr("일시정지"))")
                         .font(.caption.weight(.medium))
                 case .importing(_, let fraction):
                     ProgressView()
                         .controlSize(.small)
-                    Text("가져오는 중 \(Int(fraction * 100))%")
+                    Text(L10n.tr("가져오는 중 %d%%", Int(fraction * 100)))
                         .font(.callout.weight(.medium).monospacedDigit())
                         .lineLimit(1)
                 case .processing(let stage, let fraction):
@@ -301,8 +302,8 @@ private struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .disabled(isBusyNonRecording)
-        .accessibilityLabel(model.phase.isRecordingOrPaused ? "녹음 중지" : "녹음 시작")
-        .help(model.phase.isRecordingOrPaused ? "녹음 중지 (⌘R)" : "녹음 시작 (⌘R)")
+        .accessibilityLabel(model.phase.isRecordingOrPaused ? L10n.tr("녹음 중지") : L10n.tr("녹음 시작"))
+        .help(model.phase.isRecordingOrPaused ? L10n.tr("녹음 중지 (⌘R)") : L10n.tr("녹음 시작 (⌘R)"))
     }
 
     private var recordButtonBackground: Color {
@@ -328,13 +329,13 @@ private struct SidebarView: View {
                 guard !urls.isEmpty else { return }
                 Task { await model.importFiles(at: urls) }
             } label: {
-                Label("오디오·비디오 파일 가져오기…", systemImage: "square.and.arrow.down")
+                Label(L10n.tr("오디오·비디오 파일 가져오기…"), systemImage: "square.and.arrow.down")
             }
 
             Button {
                 windowState.showURLPrompt()
             } label: {
-                Label("영상 링크에서 가져오기…", systemImage: "link")
+                Label(L10n.tr("영상 링크에서 가져오기…"), systemImage: "link")
             }
             .disabled(!model.isYouTubeToolAvailable)
         } label: {
@@ -347,8 +348,8 @@ private struct SidebarView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(model.phase.isBusy)
-        .help("파일 또는 영상 링크 가져오기")
-        .accessibilityLabel("가져오기")
+        .help(L10n.tr("파일 또는 영상 링크 가져오기"))
+        .accessibilityLabel(L10n.tr("가져오기"))
     }
 
     // MARK: - Conditional Status Strips (hidden when idle & healthy)
@@ -358,10 +359,10 @@ private struct SidebarView: View {
         VStack(alignment: .leading, spacing: 6) {
             if model.phase == .recording && model.showsLiveCaptions {
                 VStack(alignment: .leading, spacing: 3) {
-                    Label("실시간 캡션", systemImage: "captions.bubble")
+                    Label(L10n.tr("실시간 캡션"), systemImage: "captions.bubble")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
-                    Text(model.liveCaption.isEmpty ? "듣고 있습니다…" : model.liveCaption)
+                    Text(model.liveCaption.isEmpty ? L10n.tr("듣고 있습니다…") : model.liveCaption)
                         .font(.caption)
                         .foregroundStyle(model.liveCaption.isEmpty ? .secondary : .primary)
                         .lineLimit(4)
@@ -378,12 +379,12 @@ private struct SidebarView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.caption)
-                    Text("모델 준비 실패")
+                    Text(L10n.tr("모델 준비 실패"))
                         .font(.caption)
                         .lineLimit(1)
                         .help(error)
                     Spacer(minLength: 0)
-                    Button("재시도") {
+                    Button(L10n.tr("재시도")) {
                         Task { await model.prepareModels() }
                     }
                     .controlSize(.mini)
@@ -394,7 +395,7 @@ private struct SidebarView: View {
             } else if model.phase == .idle, !model.modelsReady {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("음성 모델 준비 중…")
+                    Text(L10n.tr("음성 모델 준비 중…"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
@@ -418,7 +419,7 @@ private struct SidebarView: View {
             if model.isImportingFromWatchFolder {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.mini)
-                    Text("감시 폴더에서 가져오는 중…")
+                    Text(L10n.tr("감시 폴더에서 가져오는 중…"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -440,9 +441,9 @@ private struct SidebarView: View {
     private var dictationStatus: String {
         switch dictation.session.state {
         case .idle: return ""
-        case .recording: return "받아쓰는 중… (F5로 종료)"
-        case .transcribing: return "받아쓰기 변환 중…"
-        case .inserting: return "입력 중…"
+        case .recording: return L10n.tr("받아쓰는 중… (F5로 종료)")
+        case .transcribing: return L10n.tr("받아쓰기 변환 중…")
+        case .inserting: return L10n.tr("입력 중…")
         }
     }
 
@@ -453,7 +454,7 @@ private struct SidebarView: View {
             Image(systemName: "magnifyingglass")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
-            TextField("검색", text: $model.searchQuery)
+            TextField(L10n.tr("검색"), text: $model.searchQuery)
                 .textFieldStyle(.plain)
                 .font(.callout)
             if !model.searchQuery.isEmpty {
@@ -465,7 +466,7 @@ private struct SidebarView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("검색어 지우기")
+                .accessibilityLabel(L10n.tr("검색어 지우기"))
             }
         }
         .padding(.horizontal, 8)
@@ -482,7 +483,10 @@ private struct SidebarView: View {
                     Button {
                         model.showsPinnedOnly.toggle()
                     } label: {
-                        Label("고정됨", systemImage: model.showsPinnedOnly ? "pin.fill" : "pin")
+                        Label(
+                            L10n.tr("고정됨"),
+                            systemImage: model.showsPinnedOnly ? "pin.fill" : "pin"
+                        )
                             .font(.caption2.weight(.medium))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -496,7 +500,7 @@ private struct SidebarView: View {
                                 in: .capsule)
                     }
                     .buttonStyle(.plain)
-                    .help("고정된 녹음만 보기")
+                    .help(L10n.tr("고정된 녹음만 보기"))
                 }
 
                 ForEach(model.allTags, id: \.self) { tag in
@@ -533,11 +537,14 @@ private struct SidebarView: View {
                 Image(systemName: model.hasActiveFilter ? "magnifyingglass" : "waveform")
                     .font(.title2)
                     .foregroundStyle(.tertiary)
-                Text(model.hasActiveFilter ? "일치하는 녹음이 없습니다" : "저장된 녹음이 없습니다")
+                Text(
+                    model.hasActiveFilter
+                        ? L10n.tr("일치하는 녹음이 없습니다") : L10n.tr("저장된 녹음이 없습니다")
+                )
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if model.hasActiveFilter {
-                    Button("필터 초기화") {
+                    Button(L10n.tr("필터 초기화")) {
                         model.searchQuery = ""
                         model.selectedTagFilter = nil
                         model.showsPinnedOnly = false
@@ -556,14 +563,14 @@ private struct SidebarView: View {
                             RecordingRow(recording: recording)
                                 .tag(recording.id)
                                 .contextMenu {
-                                    Button(recording.pinned ? "고정 해제" : "상단에 고정") {
+                                    Button(recording.pinned ? L10n.tr("고정 해제") : L10n.tr("상단에 고정")) {
                                         Task { await model.togglePinned(recording) }
                                     }
-                                    Button("이름 바꾸기…") {
+                                    Button(L10n.tr("이름 바꾸기…")) {
                                         renaming = recording
                                     }
                                     Divider()
-                                    Button("삭제", role: .destructive) {
+                                    Button(L10n.tr("삭제"), role: .destructive) {
                                         Task { await model.delete(recording) }
                                     }
                                 }
@@ -604,7 +611,7 @@ private struct SidebarView: View {
                 .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("녹음·전사 빠른 설정")
+            .help(L10n.tr("녹음·전사 빠른 설정"))
             .popover(isPresented: $isShowingQuickSettings, arrowEdge: .top) {
                 QuickRecordingSettingsPopover(
                     model: model,
@@ -622,15 +629,19 @@ private struct SidebarView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("설정 (⌘,)")
-            .accessibilityLabel("설정")
+            .help(L10n.tr("설정 (⌘,)"))
+            .accessibilityLabel(L10n.tr("설정"))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
     }
 
     private var quickSummaryText: String {
-        let mode = model.meetingMode == .remote ? "화상" : "대면"
+        let mode: String = switch model.meetingMode {
+        case .remote: L10n.tr("화상")
+        case .inPerson: L10n.tr("대면")
+        case .soloNote: L10n.tr("메모")
+        }
         let lang = RecorderViewModel.displayName(for: Locale(identifier: model.localeIdentifier))
         let engine =
             model.transcriptionEngine.displayName
@@ -666,14 +677,14 @@ private struct QuickRecordingSettingsPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("녹음·전사 설정")
+            Text(L10n.tr("녹음·전사 설정"))
                 .font(.headline)
 
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
-                    Text("회의 유형")
+                    Text(L10n.tr("회의 유형"))
                         .foregroundStyle(.secondary)
-                    Picker("회의 유형", selection: $model.meetingMode) {
+                    Picker(L10n.tr("회의 유형"), selection: $model.meetingMode) {
                         ForEach(MeetingMode.allCases) { mode in
                             Text(mode.displayName).tag(mode)
                         }
@@ -683,10 +694,10 @@ private struct QuickRecordingSettingsPopover: View {
                 }
 
                 GridRow {
-                    Text("마이크")
+                    Text(L10n.tr("마이크"))
                         .foregroundStyle(.secondary)
-                    Picker("마이크", selection: $model.selectedMicrophoneUID) {
-                        Text("시스템 기본값").tag("")
+                    Picker(L10n.tr("마이크"), selection: $model.selectedMicrophoneUID) {
+                        Text(L10n.tr("시스템 기본값")).tag("")
                         ForEach(model.availableMicrophones) { device in
                             Text(device.name).tag(device.uid)
                         }
@@ -696,12 +707,12 @@ private struct QuickRecordingSettingsPopover: View {
                 }
 
                 GridRow {
-                    Text("언어")
+                    Text(L10n.tr("언어"))
                         .foregroundStyle(.secondary)
                     if model.availableLocales.isEmpty {
-                        Text("불러오는 중…").foregroundStyle(.secondary)
+                        Text(L10n.tr("불러오는 중…")).foregroundStyle(.secondary)
                     } else {
-                        Picker("언어", selection: $model.localeIdentifier) {
+                        Picker(L10n.tr("언어"), selection: $model.localeIdentifier) {
                             ForEach(model.availableLocales, id: \.identifier) { locale in
                                 Text(RecorderViewModel.displayName(for: locale))
                                     .tag(locale.identifier(.bcp47))
@@ -715,12 +726,12 @@ private struct QuickRecordingSettingsPopover: View {
                 if model.meetingMode.diarizesMicrophoneTrack || model.meetingMode.capturesSystemAudio
                 {
                     GridRow {
-                        Text("참석자 수")
+                        Text(L10n.tr("참석자 수"))
                             .foregroundStyle(.secondary)
-                        Picker("참석자 수", selection: $model.expectedSpeakers) {
-                            Text("자동").tag(0)
+                        Picker(L10n.tr("참석자 수"), selection: $model.expectedSpeakers) {
+                            Text(L10n.tr("자동")).tag(0)
                             ForEach(2...12, id: \.self) { count in
-                                Text("\(count)명").tag(count)
+                                Text(L10n.tr("%d명", count)).tag(count)
                             }
                         }
                         .labelsHidden()
@@ -729,9 +740,9 @@ private struct QuickRecordingSettingsPopover: View {
                 }
 
                 GridRow {
-                    Text("전사 엔진")
+                    Text(L10n.tr("전사 엔진"))
                         .foregroundStyle(.secondary)
-                    Picker("전사 엔진", selection: $model.transcriptionEngine) {
+                    Picker(L10n.tr("전사 엔진"), selection: $model.transcriptionEngine) {
                         ForEach(TranscriptionEngine.allCases) { engine in
                             Text(engine.displayName).tag(engine)
                         }
@@ -752,7 +763,8 @@ private struct QuickRecordingSettingsPopover: View {
                     onOpenVocabulary()
                 } label: {
                     Label(
-                        vocabCount > 0 ? "사용자 사전 (\(vocabCount))" : "사용자 사전…",
+                        vocabCount > 0
+                            ? L10n.tr("사용자 사전 (%d)", vocabCount) : L10n.tr("사용자 사전…"),
                         systemImage: "character.book.closed")
                 }
                 .controlSize(.small)
@@ -760,7 +772,7 @@ private struct QuickRecordingSettingsPopover: View {
                 Spacer()
 
                 SettingsLink {
-                    Text("모든 설정…")
+                    Text(L10n.tr("모든 설정…"))
                 }
                 .controlSize(.small)
             }
@@ -782,9 +794,9 @@ private struct AudioLevelMetersView: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            meterRow(label: "마이크", level: isPaused ? 0 : levels.microphone, tint: .accentColor)
+            meterRow(label: L10n.tr("마이크"), level: isPaused ? 0 : levels.microphone, tint: .accentColor)
             if showsSystemMeter {
-                meterRow(label: "시스템", level: isPaused ? 0 : levels.system, tint: .green)
+                meterRow(label: L10n.tr("시스템"), level: isPaused ? 0 : levels.system, tint: .green)
             }
         }
         .padding(.horizontal, 8)
@@ -849,12 +861,12 @@ private struct RecordingSection: Identifiable {
         }
 
         let buckets: [(String, String, [Recording])] = [
-            ("pinned", "고정됨", pinned),
-            ("today", "오늘", today),
-            ("yesterday", "어제", yesterday),
-            ("week", "이번 주", thisWeek),
-            ("month", "이번 달", thisMonth),
-            ("older", "이전", older),
+            ("pinned", L10n.tr("고정됨"), pinned),
+            ("today", L10n.tr("오늘"), today),
+            ("yesterday", L10n.tr("어제"), yesterday),
+            ("week", L10n.tr("이번 주"), thisWeek),
+            ("month", L10n.tr("이번 달"), thisMonth),
+            ("older", L10n.tr("이전"), older),
         ]
 
         return buckets.compactMap { id, title, items in
@@ -882,13 +894,13 @@ private struct RecordingRow: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
-                        .help("AI 노트 있음")
+                        .help(L10n.tr("AI 노트 있음"))
                 }
                 if !(recording.translations ?? []).isEmpty {
                     Image(systemName: "character.bubble")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
-                        .help("번역 있음")
+                        .help(L10n.tr("번역 있음"))
                 }
             }
 
@@ -903,7 +915,7 @@ private struct RecordingRow: View {
                 Text(durationText)
                     .monospacedDigit()
                 if !recording.speakers.isEmpty {
-                    Text("· \(recording.speakers.count)명")
+                    Text("· \(L10n.tr("%d명", recording.speakers.count))")
                 }
                 if !recording.tagList.isEmpty {
                     Text("·")
@@ -929,23 +941,25 @@ private struct RecordingRow: View {
         }) {
             return first.text
         }
-        return "전사 없음"
+        return L10n.tr("전사 없음")
     }
 
     private var dateLabel: String {
         let calendar = Calendar.current
         if calendar.isDateInToday(recording.createdAt) {
-            return recording.createdAt.formatted(.dateTime.hour().minute())
+            return recording.createdAt.formatted(
+                Date.FormatStyle.dateTime.hour().minute().locale(L10n.activeLocale))
         }
-        return recording.createdAt.formatted(.dateTime.month().day().hour().minute())
+        return recording.createdAt.formatted(
+            Date.FormatStyle.dateTime.month().day().hour().minute().locale(L10n.activeLocale))
     }
 
     private var accessibilityText: String {
         var parts = [recording.title, dateLabel, durationText]
         if !recording.speakers.isEmpty {
-            parts.append("참석자 \(recording.speakers.count)명")
+            parts.append(L10n.tr("참석자 %d명", recording.speakers.count))
         } else if recording.segments.isEmpty {
-            parts.append("전사 없음")
+            parts.append(L10n.tr("전사 없음"))
         }
         return parts.joined(separator: ", ")
     }
@@ -969,9 +983,12 @@ private struct EmptyDetailView: View {
                 .foregroundStyle(.tertiary)
 
             VStack(spacing: 6) {
-                Text(model.recordings.isEmpty ? "첫 녹음을 시작해 보세요" : "녹음을 선택하세요")
+                Text(
+                    model.recordings.isEmpty
+                        ? L10n.tr("첫 녹음을 시작해 보세요") : L10n.tr("녹음을 선택하세요")
+                )
                     .font(.title3.weight(.semibold))
-                Text("녹음 버튼을 누르거나 오디오·비디오 파일을 이 창으로 끌어다 놓으세요.")
+                Text(L10n.tr("녹음 버튼을 누르거나 오디오·비디오 파일을 이 창으로 끌어다 놓으세요."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -981,7 +998,7 @@ private struct EmptyDetailView: View {
                 Button {
                     Task { await model.startRecording() }
                 } label: {
-                    Label("녹음 시작", systemImage: "mic.fill")
+                    Label(L10n.tr("녹음 시작"), systemImage: "mic.fill")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.phase.isBusy)
@@ -991,7 +1008,7 @@ private struct EmptyDetailView: View {
                     guard !urls.isEmpty else { return }
                     Task { await model.importFiles(at: urls) }
                 } label: {
-                    Label("파일 가져오기", systemImage: "square.and.arrow.down")
+                    Label(L10n.tr("파일 가져오기"), systemImage: "square.and.arrow.down")
                 }
                 .disabled(model.phase.isBusy)
             }
@@ -1024,18 +1041,18 @@ private struct RenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("녹음 이름 바꾸기")
+            Text(L10n.tr("녹음 이름 바꾸기"))
                 .font(.headline)
-            TextField("제목", text: $draft)
+            TextField(L10n.tr("제목"), text: $draft)
                 .textFieldStyle(.roundedBorder)
                 .frame(minWidth: 320)
                 .focused($isDraftFocused)
                 .onSubmit(save)
             HStack {
                 Spacer()
-                Button("취소") { dismiss() }
+                Button(L10n.tr("취소")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("저장", action: save)
+                Button(L10n.tr("저장"), action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

@@ -77,9 +77,9 @@ final class IntelligenceViewModel {
             return nil
         }
         if configuration.provider.usesHeadlessCLI {
-            return "전사 내용 전체가 claude CLI를 통해 Anthropic으로 전송됩니다."
+            return L10n.tr("전사 내용 전체가 claude CLI를 통해 Anthropic으로 전송됩니다.")
         }
-        return "전사 내용 전체가 \(configuration.provider.displayName) 서버로 전송됩니다."
+        return L10n.tr("전사 내용 전체가 %@ 서버로 전송됩니다.", configuration.provider.displayName)
     }
 
     // MARK: - Run state
@@ -170,7 +170,7 @@ final class IntelligenceViewModel {
     /// Stores a key for the current provider. A blank value removes the stored one.
     func saveAPIKey(_ key: String) {
         guard APIKeyStore.setKey(key, for: configuration.provider) else {
-            errorMessage = "키체인에 API 키를 저장하지 못했습니다."
+            errorMessage = L10n.tr("키체인에 API 키를 저장하지 못했습니다.")
             return
         }
         refreshKeyPresence()
@@ -201,7 +201,7 @@ final class IntelligenceViewModel {
             return nil
         }
         guard !recording.segments.isEmpty else {
-            errorMessage = "전사된 내용이 없어 요약할 수 없습니다."
+            errorMessage = L10n.tr("전사된 내용이 없어 요약할 수 없습니다.")
             return nil
         }
 
@@ -320,7 +320,7 @@ final class IntelligenceViewModel {
     ]
 
     static func languageName(_ identifier: String) -> String {
-        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+        L10n.activeLocale.localizedString(forIdentifier: identifier) ?? identifier
     }
 
     private(set) var translationProgress: String = ""
@@ -338,14 +338,14 @@ final class IntelligenceViewModel {
             return nil
         }
         guard !recording.segments.isEmpty else {
-            errorMessage = "전사된 내용이 없어 번역할 수 없습니다."
+            errorMessage = L10n.tr("전사된 내용이 없어 번역할 수 없습니다.")
             return nil
         }
 
         isRunning = true
         activeRecordingID = recording.id
         errorMessage = nil
-        runningPromptTitle = "\(Self.languageName(languageIdentifier))(으)로 번역"
+        runningPromptTitle = L10n.tr("%@(으)로 번역", Self.languageName(languageIdentifier))
         translationProgress = ""
         defer {
             isRunning = false
@@ -365,7 +365,7 @@ final class IntelligenceViewModel {
                     configuration: configuration, apiKey: apiKey
                 ) { done, total in
                     Task { @MainActor in
-                        self.translationProgress = "번역 중… (\(done)/\(total))"
+                        self.translationProgress = L10n.tr("번역 중… (%d/%d)", done, total)
                     }
                 }
             } catch is CancellationError {
@@ -384,10 +384,7 @@ final class IntelligenceViewModel {
         // so rather than saving a transcript that is still in the original language.
         let coverage = translation.coverage(of: recording.segments)
         if coverage < 0.5 {
-            errorMessage = """
-                번역이 \(Int(coverage * 100))%만 완료되었습니다. \
-                모델이 줄 번호를 지키지 않았을 수 있습니다. 다시 시도하거나 다른 모델을 써보세요.
-                """
+            errorMessage = L10n.tr("translation.error.lowCoverage", Int(coverage * 100))
             return nil
         }
         return translation
@@ -410,9 +407,9 @@ final class IntelligenceViewModel {
     @discardableResult
     func addCustomPrompt() -> IntelligencePrompt {
         let prompt = IntelligencePrompt(
-            title: "새 프롬프트",
+            title: L10n.tr("새 프롬프트"),
             system: PromptLibrary.builtIns[0].system,
-            template: "다음 전사를 바탕으로 …\n\n<transcript>\n{{transcript}}\n</transcript>")
+            template: L10n.tr("prompt.custom.defaultTemplate"))
         customPrompts.append(prompt)
         return prompt
     }
@@ -422,7 +419,7 @@ final class IntelligenceViewModel {
     @discardableResult
     func duplicate(_ prompt: IntelligencePrompt) -> IntelligencePrompt {
         let copy = IntelligencePrompt(
-            title: "\(prompt.title) 복사본",
+            title: L10n.tr("%@ 복사본", prompt.title),
             system: prompt.system,
             template: prompt.template)
         customPrompts.append(copy)

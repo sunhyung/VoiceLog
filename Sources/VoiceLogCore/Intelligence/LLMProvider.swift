@@ -60,8 +60,8 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .ollama: return "Ollama (로컬)"
-        case .lmStudio: return "LM Studio (로컬)"
+        case .ollama: return L10n.tr("Ollama (로컬)")
+        case .lmStudio: return L10n.tr("LM Studio (로컬)")
         case .claudeCode: return "Claude Code CLI"
         case .anthropic: return "Anthropic"
         case .openAI: return "OpenAI"
@@ -69,7 +69,7 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
         case .openRouter: return "OpenRouter"
         case .deepSeek: return "DeepSeek"
         case .xAI: return "xAI"
-        case .custom: return "사용자 지정 엔드포인트"
+        case .custom: return L10n.tr("사용자 지정 엔드포인트")
         }
     }
 
@@ -112,11 +112,11 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var summary: String {
         if usesHeadlessCLI {
-            return "전사 내용이 claude CLI를 통해 Anthropic으로 전송됩니다. (인증은 claude 로그인 그대로)"
+            return L10n.tr("llm.provider.cli.summary")
         }
         return isLocal
-            ? "전사 내용이 이 Mac을 벗어나지 않습니다."
-            : "전사 내용이 \(displayName) 서버로 전송됩니다."
+            ? L10n.tr("전사 내용이 이 Mac을 벗어나지 않습니다.")
+            : L10n.tr("전사 내용이 %@ 서버로 전송됩니다.", displayName)
     }
 }
 

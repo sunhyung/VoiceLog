@@ -108,10 +108,21 @@ final class RecorderViewModel {
         }
     }
 
+    /// UI display language (`system`, `ko`, or `en`). Updating this writes through to `L10n`
+    /// and immediately refreshes the SwiftUI view hierarchy.
+    var appLanguage: AppLanguage = L10n.language {
+        didSet {
+            guard appLanguage != oldValue else { return }
+            L10n.language = appLanguage
+        }
+    }
+
     /// Four steps, reader-style: fine enough to matter, coarse enough that every step is
     /// visibly different. Fonts stay in the view layer (`TranscriptTextSize.font`); the
     /// model only keeps the index.
-    static let textSizeNames = ["작게", "보통", "크게", "아주 크게"]
+    static var textSizeNames: [String] {
+        [L10n.tr("작게"), L10n.tr("보통"), L10n.tr("크게"), L10n.tr("아주 크게")]
+    }
     static let defaultTextSize = 1
 
     // Derived from the mode rather than stored, so the capture settings can never drift into
@@ -359,7 +370,7 @@ final class RecorderViewModel {
     }
 
     static func displayName(for locale: Locale) -> String {
-        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
+        L10n.activeLocale.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
     // MARK: - Recording
@@ -511,10 +522,7 @@ final class RecorderViewModel {
                 recording = await AudioCompressor.compressTracks(for: recording, in: store)
             }
         } catch {
-            errorMessage = """
-                전사·화자분리에 실패했습니다: \(error.localizedDescription)
-                녹음 파일은 그대로 보관되어 있습니다.
-                """
+            errorMessage = L10n.tr("recorder.error.processingFailed", error.localizedDescription)
             log.error("Processing failed: \(error.localizedDescription)")
         }
 
@@ -703,7 +711,7 @@ final class RecorderViewModel {
         let storedMicURL = await store.trackURL(for: recording, track: .microphone)
         let storedSystemURL = await store.trackURL(for: recording, track: .system)
         guard storedMicURL != nil || storedSystemURL != nil else {
-            errorMessage = "이 녹음의 오디오 파일을 찾을 수 없어 다시 처리할 수 없습니다."
+            errorMessage = L10n.tr("이 녹음의 오디오 파일을 찾을 수 없어 다시 처리할 수 없습니다.")
             return
         }
 
@@ -765,10 +773,7 @@ final class RecorderViewModel {
             await refreshRecordings()
             selectedRecordingID = updated.id
         } catch {
-            errorMessage = """
-                다시 처리하지 못했습니다: \(error.localizedDescription)
-                기존 전사문과 녹음 파일은 그대로 있습니다.
-                """
+            errorMessage = L10n.tr("recorder.error.reprocessFailed", error.localizedDescription)
             log.error("Reprocessing failed: \(error.localizedDescription)")
         }
     }
@@ -907,7 +912,7 @@ final class RecorderViewModel {
     @discardableResult
     func sendToObsidian(_ recording: Recording) async -> URL? {
         guard let vault = obsidianVaultURL else {
-            errorMessage = "Obsidian 볼트가 지정되지 않았습니다."
+            errorMessage = L10n.tr("Obsidian 볼트가 지정되지 않았습니다.")
             return nil
         }
         do {
@@ -930,7 +935,7 @@ final class RecorderViewModel {
     @discardableResult
     func sendToWebhook(_ recording: Recording) async -> Bool {
         guard hasWebhook else {
-            errorMessage = "웹훅 주소가 설정되지 않았습니다."
+            errorMessage = L10n.tr("웹훅 주소가 설정되지 않았습니다.")
             return false
         }
         do {
@@ -1113,12 +1118,12 @@ final class RecorderViewModel {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        phase = .importing(filename: "다운로드 중…", fraction: 0)
+        phase = .importing(filename: L10n.tr("다운로드 중…"), fraction: 0)
         let downloaded: URL
         do {
             downloaded = try await YouTubeImporter.download(trimmed) { [weak self] fraction in
                 Task { @MainActor in
-                    self?.phase = .importing(filename: "다운로드 중…", fraction: fraction)
+                    self?.phase = .importing(filename: L10n.tr("다운로드 중…"), fraction: fraction)
                 }
             }
         } catch {
@@ -1168,11 +1173,11 @@ final class RecorderViewModel {
 extension MeetingProcessor.Stage {
     var localizedDescription: String {
         switch self {
-        case .preparingModels: return "모델 준비 중…"
-        case .transcribingMicrophone: return "내 음성 전사 중…"
-        case .transcribingSystemAudio: return "상대 음성 전사 중…"
-        case .identifyingSpeakers: return "화자 분리 중…"
-        case .assembling: return "정리 중…"
+        case .preparingModels: return L10n.tr("모델 준비 중…")
+        case .transcribingMicrophone: return L10n.tr("내 음성 전사 중…")
+        case .transcribingSystemAudio: return L10n.tr("상대 음성 전사 중…")
+        case .identifyingSpeakers: return L10n.tr("화자 분리 중…")
+        case .assembling: return L10n.tr("정리 중…")
         }
     }
 }

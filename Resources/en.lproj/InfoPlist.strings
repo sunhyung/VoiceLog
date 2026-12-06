@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "VoiceLog uses the microphone to record and transcribe your voice during meetings. All recording and transcription happen locally on this Mac.";
+"NSAudioCaptureUsageDescription" = "VoiceLog captures system audio to record and transcribe remote participants in calls. All recording and transcription happen locally on this Mac.";
+"NSSpeechRecognitionUsageDescription" = "VoiceLog uses on-device speech recognition to transcribe recorded meetings. Audio never leaves this Mac.";
+"NSAccessibilityUsageDescription" = "VoiceLog uses Accessibility to detect the system-wide dictation shortcut and insert transcribed text into the active app. This is only requested if you enable Dictation.";
+"NSLocalNetworkUsageDescription" = "VoiceLog connects to AI models (such as Ollama or LM Studio) running on another device on your local network only at the address you configure.";

@@ -60,8 +60,8 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
         public var errorDescription: String? {
             switch self {
             case .languageNotSupported(let locale):
-                let name = Locale.current.localizedString(forIdentifier: locale.identifier)
-                return "Whisper는 \(name ?? locale.identifier) 언어를 지원하지 않습니다."
+                let name = L10n.activeLocale.localizedString(forIdentifier: locale.identifier)
+                return L10n.tr("Whisper는 %@ 언어를 지원하지 않습니다.", name ?? locale.identifier)
             }
         }
     }

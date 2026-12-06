@@ -58,9 +58,15 @@ chmod +x "$APP/Contents/Helpers/voicelog-mcp"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
-# SwiftPM emits dependency resources as sibling .bundle directories. FluidAudio ships one;
-# without it the app would fail to load model resources at runtime.
+# Bundle InfoPlist.strings (.lproj) so macOS TCC permission dialogs follow the user's language.
 shopt -s nullglob
+for lproj in "$ROOT/Resources"/*.lproj; do
+    echo "    bundling $(basename "$lproj")"
+    cp -R "$lproj" "$APP/Contents/Resources/"
+done
+
+# SwiftPM emits dependency resources as sibling .bundle directories. FluidAudio and VoiceLogCore
+# ship bundles; without them the app would fail to load models or localizations at runtime.
 for bundle in "$BIN_PATH"/*.bundle; do
     echo "    bundling $(basename "$bundle")"
     cp -R "$bundle" "$APP/Contents/Resources/"

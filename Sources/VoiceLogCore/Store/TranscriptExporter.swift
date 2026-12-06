@@ -17,13 +17,13 @@ public enum TranscriptFormat: String, Codable, Sendable, CaseIterable, Identifia
     public var displayName: String {
         switch self {
         case .markdown: return "Markdown"
-        case .plainText: return "일반 텍스트"
-        case .srt: return "SubRip 자막 (.srt)"
-        case .vtt: return "WebVTT 자막 (.vtt)"
+        case .plainText: return L10n.tr("일반 텍스트")
+        case .srt: return L10n.tr("SubRip 자막 (.srt)")
+        case .vtt: return L10n.tr("WebVTT 자막 (.vtt)")
         case .fcpxml: return "Final Cut Pro XML (.fcpxml)"
         case .html: return "HTML"
         case .json: return "JSON"
-        case .csv: return "CSV (스프레드시트)"
+        case .csv: return L10n.tr("CSV (스프레드시트)")
         }
     }
 
@@ -197,13 +197,13 @@ public enum TranscriptExporter {
         let speakerList =
             recording.speakers.isEmpty
             ? ""
-            : "<p class=\"speakers\">참석자: "
+            : "<p class=\"speakers\">\(escape(L10n.tr("참석자"))): "
                 + recording.speakers.map { escape($0.displayName) }.joined(separator: ", ")
                 + "</p>"
 
         let body =
             recording.segments.isEmpty
-            ? "<p class=\"empty\">전사된 내용이 없습니다.</p>"
+            ? "<p class=\"empty\">\(escape(L10n.tr("전사된 내용이 없습니다.")))</p>"
             : recording.segments.map { segment in
                 let name = escape(recording.displayName(forSpeakerID: segment.speakerID))
                 return """

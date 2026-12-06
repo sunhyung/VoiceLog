@@ -13,20 +13,20 @@ public enum LLMError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .notConfigured:
-            return "AI 제공자가 설정되지 않았습니다. 설정에서 모델을 지정하세요."
+            return L10n.tr("AI 제공자가 설정되지 않았습니다. 설정에서 모델을 지정하세요.")
         case .invalidEndpoint(let url):
-            return "엔드포인트 주소가 올바르지 않습니다: \(url)"
+            return L10n.tr("엔드포인트 주소가 올바르지 않습니다: %@", url)
         case .missingAPIKey(let provider):
-            return "\(provider)의 API 키가 없습니다. 설정에서 입력하세요."
+            return L10n.tr("%@의 API 키가 없습니다. 설정에서 입력하세요.", provider)
         case .http(let status, let body):
             let detail = body.trimmingCharacters(in: .whitespacesAndNewlines)
             return detail.isEmpty
-                ? "요청이 실패했습니다 (HTTP \(status))."
-                : "요청이 실패했습니다 (HTTP \(status)): \(detail.prefix(400))"
+                ? L10n.tr("요청이 실패했습니다 (HTTP %d).", status)
+                : L10n.tr("요청이 실패했습니다 (HTTP %d): %@", status, String(detail.prefix(400)))
         case .transport(let message):
-            return "서버에 연결하지 못했습니다: \(message)"
+            return L10n.tr("서버에 연결하지 못했습니다: %@", message)
         case .emptyResponse:
-            return "모델이 빈 응답을 반환했습니다."
+            return L10n.tr("모델이 빈 응답을 반환했습니다.")
         }
     }
 }

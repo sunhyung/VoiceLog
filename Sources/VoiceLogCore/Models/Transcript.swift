@@ -93,7 +93,7 @@ public struct Speaker: Identifiable, Codable, Hashable, Sendable {
         self.colorIndex = colorIndex
     }
 
-    public static func localUser(displayName: String = "나") -> Speaker {
+    public static func localUser(displayName: String = L10n.tr("나")) -> Speaker {
         Speaker(id: localUserID, displayName: displayName, track: .microphone, colorIndex: 0)
     }
 }

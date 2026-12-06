@@ -23,12 +23,12 @@ public enum MediaImporter {
         public var errorDescription: String? {
             switch self {
             case .unreadable(let url):
-                return "\(url.lastPathComponent) 파일을 열 수 없습니다."
+                return L10n.tr("%@ 파일을 열 수 없습니다.", url.lastPathComponent)
             case .noAudioTrack(let url):
-                return "\(url.lastPathComponent) 에 오디오 트랙이 없습니다."
+                return L10n.tr("%@에 오디오 트랙이 없습니다.", url.lastPathComponent)
             case .conversionFailed(let underlying):
-                let detail = underlying?.localizedDescription ?? "알 수 없는 오류"
-                return "오디오 변환에 실패했습니다: \(detail)"
+                let detail = underlying?.localizedDescription ?? L10n.tr("알 수 없는 오류")
+                return L10n.tr("오디오 변환에 실패했습니다: %@", detail)
             }
         }
     }

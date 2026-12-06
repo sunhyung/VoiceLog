@@ -66,11 +66,12 @@ public enum TranscriptPrompt {
 
     /// A short header giving the model the context a bare transcript lacks.
     public static func header(for recording: Recording) -> String {
-        var parts = ["제목: \(recording.title)"]
-        parts.append("날짜: \(Self.dateFormatter.string(from: recording.createdAt))")
-        parts.append("길이: \(timecode(recording.duration))")
+        var parts = [L10n.tr("제목: %@", recording.title)]
+        parts.append(L10n.tr("날짜: %@", Self.dateFormatter.string(from: recording.createdAt)))
+        parts.append(L10n.tr("길이: %@", timecode(recording.duration)))
         if !recording.speakers.isEmpty {
-            parts.append("화자: " + recording.speakers.map(\.displayName).joined(separator: ", "))
+            parts.append(
+                L10n.tr("화자: %@", recording.speakers.map(\.displayName).joined(separator: ", ")))
         }
         return parts.joined(separator: " · ")
     }

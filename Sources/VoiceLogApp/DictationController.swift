@@ -131,7 +131,7 @@ final class DictationController {
         guard status == noErr, ref != nil else {
             // Almost always because another app already holds the combination. Saying so is the
             // only way the user can act on it; a hotkey that silently does nothing is worse.
-            lastError = "단축키를 등록하지 못했습니다. 다른 앱이 이미 같은 조합을 쓰고 있을 수 있습니다."
+            lastError = L10n.tr("단축키를 등록하지 못했습니다. 다른 앱이 이미 같은 조합을 쓰고 있을 수 있습니다.")
             log.error("RegisterEventHotKey failed with status \(status)")
             return
         }
@@ -180,10 +180,10 @@ final class DictationController {
         // spoken a paragraph that then has nowhere to go.
         guard !needsAccessibility else {
             session.cancel()
-            lastError = """
-                ‘\(settings.insertionMethod.displayName)’ 방식은 손쉬운 사용 권한이 필요합니다. \
-                권한 없이 쓰려면 입력 방식을 ‘\(TextInsertionMethod.clipboard.displayName)’로 바꾸세요.
-                """
+            lastError = L10n.tr(
+                "dictation.error.needsAccessibility",
+                settings.insertionMethod.displayName,
+                TextInsertionMethod.clipboard.displayName)
             requestAccessibilityPermission()
             return
         }
@@ -283,7 +283,7 @@ final class DictationController {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
 
-        clipboardNotice = "클립보드에 복사했습니다 — ⌘V로 붙여넣으세요."
+        clipboardNotice = L10n.tr("클립보드에 복사했습니다 — ⌘V로 붙여넣으세요.")
         // A sound because the user is usually looking at another app, where this window's
         // status text is not visible.
         NSSound(named: "Tink")?.play()

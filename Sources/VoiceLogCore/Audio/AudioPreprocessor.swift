@@ -43,7 +43,7 @@ public enum AudioPreprocessor {
         public var errorDescription: String? {
             switch self {
             case .bufferAllocationFailed:
-                return "오디오 전처리 버퍼를 할당하지 못했습니다."
+                return L10n.tr("오디오 전처리 버퍼를 할당하지 못했습니다.")
             }
         }
     }

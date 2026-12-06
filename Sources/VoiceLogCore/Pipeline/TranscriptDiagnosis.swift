@@ -12,17 +12,15 @@ public enum EmptyTranscriptReason: Sendable, Hashable, Codable {
     public var message: String {
         switch self {
         case .noAudibleSound:
-            return "소리가 감지되지 않았습니다. 마이크가 음소거였거나 입력 장치가 잘못 선택되었을 수 있습니다."
+            return L10n.tr("diagnosis.empty.noAudibleSound")
         case .tooShort(let duration, let engine):
             let seconds = String(format: "%.1f", duration)
             let minimum = String(format: "%.1f", engine.shortestReliableAudio)
-            return """
-                녹음이 \(seconds)초로 너무 짧습니다. \(engine.displayName)은 약 \(minimum)초 이상이어야 \
-                결과를 냅니다. 더 길게 녹음하거나, 짧은 구간에는 ‘\(TranscriptionEngine.apple.displayName)’ \
-                엔진을 쓰세요.
-                """
+            return L10n.tr(
+                "diagnosis.empty.tooShort",
+                seconds, engine.displayName, minimum, TranscriptionEngine.apple.displayName)
         case .noSpeechRecognized:
-            return "말소리를 인식하지 못했습니다. 언어 설정이 녹음된 언어와 맞는지 확인해 보세요."
+            return L10n.tr("diagnosis.empty.noSpeechRecognized")
         }
     }
 }
@@ -55,15 +53,9 @@ public enum SpeakerSeparationNote: Sendable, Hashable, Codable {
     public var message: String {
         switch self {
         case .failed(let reason):
-            return """
-                화자 분리에 실패해 모든 발언이 한 사람으로 표시됩니다. 전사문 자체는 그대로입니다. \
-                (\(reason))
-                """
+            return L10n.tr("diagnosis.speaker.failed", reason)
         case .collapsedToOneSpeaker:
-            return """
-                모든 발언이 한 사람으로 묶였습니다. 실제로 여러 명이 말했다면, \
-                참석자 수를 지정하고 다시 처리하면 나뉩니다.
-                """
+            return L10n.tr("diagnosis.speaker.collapsed")
         }
     }
 }

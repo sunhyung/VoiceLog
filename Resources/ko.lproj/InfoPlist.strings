@@ -1,0 +1,5 @@
+"NSMicrophoneUsageDescription" = "회의 중 내 목소리를 녹음하고 전사하기 위해 마이크를 사용합니다. 녹음과 전사는 모두 이 Mac 안에서만 처리됩니다.";
+"NSAudioCaptureUsageDescription" = "화상 회의의 상대방 음성을 녹음하고 전사하기 위해 시스템 오디오를 캡처합니다. 녹음과 전사는 모두 이 Mac 안에서만 처리됩니다.";
+"NSSpeechRecognitionUsageDescription" = "녹음된 회의 음성을 텍스트로 변환하기 위해 온디바이스 음성 인식을 사용합니다. 음성이 외부로 전송되지 않습니다.";
+"NSAccessibilityUsageDescription" = "어디서나 받아쓰기 단축키를 감지하고, 변환한 텍스트를 사용 중인 앱에 입력하기 위해 사용합니다. 이 기능을 켜지 않으면 요청하지 않습니다.";
+"NSLocalNetworkUsageDescription" = "같은 네트워크의 다른 기기에서 실행 중인 AI 모델(Ollama, LM Studio 등)에 연결하기 위해 사용합니다. 직접 지정한 주소로만 연결합니다.";

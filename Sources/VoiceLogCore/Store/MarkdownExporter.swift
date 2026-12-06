@@ -17,12 +17,12 @@ public enum MarkdownExporter {
         lines.append("# \(recording.title)")
         lines.append("")
         lines.append(
-            "- **일시**: \(formattedDate(recording.createdAt, locale: locale, timeZone: timeZone))")
-        lines.append("- **길이**: \(timecode(recording.duration))")
+            "- **\(L10n.tr("일시"))**: \(formattedDate(recording.createdAt, locale: locale, timeZone: timeZone))")
+        lines.append("- **\(L10n.tr("길이"))**: \(timecode(recording.duration))")
 
         if !recording.speakers.isEmpty {
             let names = recording.speakers.map(\.displayName).joined(separator: ", ")
-            lines.append("- **참석자**: \(names)")
+            lines.append("- **\(L10n.tr("참석자"))**: \(names)")
         }
 
         lines.append("")
@@ -30,7 +30,7 @@ public enum MarkdownExporter {
         lines.append("")
 
         if recording.segments.isEmpty {
-            lines.append("_전사된 내용이 없습니다._")
+            lines.append("_\(L10n.tr("전사된 내용이 없습니다."))_")
         } else {
             for segment in recording.segments {
                 let name = recording.displayName(forSpeakerID: segment.speakerID)

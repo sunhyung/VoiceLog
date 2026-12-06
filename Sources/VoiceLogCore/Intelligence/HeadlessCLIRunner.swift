@@ -96,9 +96,7 @@ public struct HeadlessCLIRunner: Sendable {
             let task = Task {
                 do {
                     guard let executable = resolve(command) else {
-                        throw LLMError.transport(
-                            "'\(command)'을(를) 찾을 수 없습니다. Claude Code가 설치되어 있는지 "
-                                + "확인하세요: npm install -g @anthropic-ai/claude-code")
+                        throw LLMError.transport(L10n.tr("error.cli.notFound", command))
                     }
                     for try await line in lines(
                         executable: executable,
@@ -185,8 +183,10 @@ public struct HeadlessCLIRunner: Sendable {
                             in: .whitespacesAndNewlines)
                         throw LLMError.transport(
                             detail.isEmpty
-                                ? "claude CLI가 실패했습니다 (종료 코드 \(process.terminationStatus))."
-                                : "claude CLI가 실패했습니다: \(detail.prefix(500))")
+                                ? L10n.tr(
+                                    "claude CLI가 실패했습니다 (종료 코드 %d).",
+                                    Int(process.terminationStatus))
+                                : L10n.tr("claude CLI가 실패했습니다: %@", String(detail.prefix(500))))
                     }
                     continuation.finish()
                 } catch let error as LLMError {

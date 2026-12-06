@@ -18,20 +18,20 @@ public enum MeetingMode: String, Codable, Sendable, CaseIterable, Identifiable {
 
     public var displayName: String {
         switch self {
-        case .remote: return "원격 회의"
-        case .inPerson: return "대면 회의"
-        case .soloNote: return "내 목소리만"
+        case .remote: return L10n.tr("원격 회의")
+        case .inPerson: return L10n.tr("대면 회의")
+        case .soloNote: return L10n.tr("내 목소리만")
         }
     }
 
     public var summary: String {
         switch self {
         case .remote:
-            return "Zoom·Teams 등. 내 마이크와 상대 음성을 각각 녹음해 화자를 정확히 나눕니다."
+            return L10n.tr("meetingMode.remote.summary")
         case .inPerson:
-            return "한 공간에서 마이크 하나로 녹음하고 화자를 나눕니다. 누가 '나'인지는 전사 후 직접 지정하세요."
+            return L10n.tr("meetingMode.inPerson.summary")
         case .soloNote:
-            return "혼자 말하는 메모. 화자분리를 건너뛰어 가장 빠릅니다."
+            return L10n.tr("meetingMode.soloNote.summary")
         }
     }
 

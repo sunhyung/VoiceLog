@@ -41,20 +41,20 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
 
     public var displayName: String {
         switch self {
-        case .apple: return "Apple 음성 인식"
+        case .apple: return L10n.tr("Apple 음성 인식")
         case .whisperLargeV3: return "Whisper large-v3"
-        case .parakeetV3: return "Parakeet v3 (빠름)"
+        case .parakeetV3: return L10n.tr("Parakeet v3 (빠름)")
         }
     }
 
     public var summary: String {
         switch self {
         case .apple:
-            return "빠르고 가볍습니다. 모델이 시스템에 포함되어 있어 추가 다운로드가 적습니다."
+            return L10n.tr("engine.apple.summary")
         case .whisperLargeV3:
-            return "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다."
+            return L10n.tr("engine.whisper.summary")
         case .parakeetV3:
-            return "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만 유럽 언어 전용이라 한국어·일본어·중국어는 지원하지 않습니다."
+            return L10n.tr("engine.parakeet.summary")
         }
     }
 

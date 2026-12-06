@@ -1,4 +1,5 @@
 import SwiftUI
+import VoiceLogCore
 
 /// The menu bar.
 ///
@@ -30,7 +31,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {}
 
         CommandGroup(after: .newItem) {
-            Button("오디오·비디오 파일 가져오기…") {
+            Button(L10n.tr("오디오·비디오 파일 가져오기…")) {
                 let urls = MediaImportPanel.chooseFiles()
                 guard !urls.isEmpty else { return }
                 Task { await model.importFiles(at: urls) }
@@ -38,7 +39,7 @@ struct AppCommands: Commands {
             .keyboardShortcut("o", modifiers: .command)
             .disabled(model.phase.isBusy)
 
-            Button("링크에서 가져오기…") {
+            Button(L10n.tr("링크에서 가져오기…")) {
                 windowState?.showURLPrompt()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
@@ -47,8 +48,8 @@ struct AppCommands: Commands {
             Divider()
         }
 
-        CommandMenu("녹음") {
-            Button(model.phase.isRecordingOrPaused ? "녹음 중지" : "녹음 시작") {
+        CommandMenu(L10n.tr("녹음")) {
+            Button(model.phase.isRecordingOrPaused ? L10n.tr("녹음 중지") : L10n.tr("녹음 시작")) {
                 Task {
                     if model.phase.isRecordingOrPaused {
                         await model.stopRecording()
@@ -61,7 +62,7 @@ struct AppCommands: Commands {
             // Busy means transcribing, which is neither recording nor ready to start.
             .disabled(model.phase.isBusy && !model.phase.isRecordingOrPaused)
 
-            Button(model.phase == .paused ? "녹음 재개" : "녹음 일시정지") {
+            Button(model.phase == .paused ? L10n.tr("녹음 재개") : L10n.tr("녹음 일시정지")) {
                 Task { await model.togglePause() }
             }
             .keyboardShortcut("r", modifiers: [.option, .command])
@@ -69,13 +70,13 @@ struct AppCommands: Commands {
 
             Divider()
 
-            Button("현재 설정으로 다시 처리…") {
+            Button(L10n.tr("현재 설정으로 다시 처리…")) {
                 windowState?.isConfirmingReprocess = true
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
             .disabled(model.selectedRecording == nil || model.phase.isBusy || windowState == nil)
 
-            Button("녹음 삭제") {
+            Button(L10n.tr("녹음 삭제")) {
                 guard let recording = model.selectedRecording else { return }
                 Task { await model.delete(recording) }
             }
@@ -84,13 +85,16 @@ struct AppCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
-            Button((windowState?.isSidebarVisible ?? true) ? "사이드바 숨기기" : "사이드바 보기") {
+            Button(
+                (windowState?.isSidebarVisible ?? true)
+                    ? L10n.tr("사이드바 숨기기") : L10n.tr("사이드바 보기")
+            ) {
                 windowState?.toggleSidebar()
             }
             .keyboardShortcut("s", modifiers: [.control, .command])
             .disabled(windowState == nil)
 
-            Button(showsAIPanel ? "AI 패널 숨기기" : "AI 패널 보기") {
+            Button(showsAIPanel ? L10n.tr("AI 패널 숨기기") : L10n.tr("AI 패널 보기")) {
                 showsAIPanel.toggle()
             }
             .keyboardShortcut("a", modifiers: [.control, .command])
@@ -100,15 +104,15 @@ struct AppCommands: Commands {
 
         // Reader zoom for the transcript, browser-style. The same steps live in the
         // transcript toolbar; the menu is what advertises the shortcuts.
-        CommandMenu("보기") {
-            Button("텍스트 크게") {
+        CommandMenu(L10n.tr("보기")) {
+            Button(L10n.tr("텍스트 크게")) {
                 model.transcriptTextSize += 1
             }
             .keyboardShortcut("+", modifiers: .command)
             .disabled(
                 model.transcriptTextSize >= RecorderViewModel.textSizeNames.count - 1)
 
-            Button("텍스트 작게") {
+            Button(L10n.tr("텍스트 작게")) {
                 model.transcriptTextSize -= 1
             }
             .keyboardShortcut("-", modifiers: .command)
@@ -116,7 +120,7 @@ struct AppCommands: Commands {
 
             Divider()
 
-            Button("실제 크기") {
+            Button(L10n.tr("실제 크기")) {
                 model.transcriptTextSize = RecorderViewModel.defaultTextSize
             }
             .keyboardShortcut("0", modifiers: .command)
