@@ -152,6 +152,11 @@ final class RecorderViewModel {
     private(set) var obsidianVaultURL: URL?
     var hasObsidianVault: Bool { obsidianVaultURL != nil }
 
+    /// Optional local folder where recordings are automatically mirrored as Markdown files
+    /// whenever transcription, AI notes, memos, or metadata change.
+    private(set) var autoSyncFolderURL: URL?
+    var isAutoSyncEnabled: Bool { autoSyncFolderURL != nil }
+
     /// Webhook that finished transcripts are POSTed to — one URL covers Zapier, Make and n8n.
     private(set) var webhookURL: String = ""
     var hasWebhook: Bool { WebhookSender.isValidURL(webhookURL) }
@@ -224,6 +229,10 @@ final class RecorderViewModel {
     /// the finished recording's `userMemo` when recording stops.
     var liveMemoDraft: String = ""
 
+    /// Timestamp bookmarks dropped via `⌘M` or the quick button while recording; persisted onto
+    /// the finished recording's `bookmarks` when recording stops.
+    private(set) var liveBookmarks: [RecordingBookmark] = []
+
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
@@ -280,6 +289,7 @@ final class RecorderViewModel {
     private static let expectedSpeakersDefaultsKey = "VoiceLog.expectedSpeakers"
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
+    private static let autoSyncFolderDefaultsKey = "VoiceLog.autoSyncFolderPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
     private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
     private static let textSizeDefaultsKey = "VoiceLog.transcriptTextSize"
@@ -327,6 +337,11 @@ final class RecorderViewModel {
             !path.isEmpty
         {
             obsidianVaultURL = URL(fileURLWithPath: path)
+        }
+        if let path = UserDefaults.standard.string(forKey: Self.autoSyncFolderDefaultsKey),
+            !path.isEmpty
+        {
+            autoSyncFolderURL = URL(fileURLWithPath: path)
         }
         webhookURL = UserDefaults.standard.string(forKey: Self.webhookDefaultsKey) ?? ""
         if UserDefaults.standard.object(forKey: Self.liveCaptionDefaultsKey) != nil {
@@ -418,7 +433,7 @@ final class RecorderViewModel {
 
     // MARK: - Recording
 
-    func startRecording() async {
+    func startRecording(forCalendarMeeting explicitMeeting: CalendarMeeting? = nil) async {
         guard phase == .idle else { return }
         // No "nothing selected" case to guard: every MeetingMode records the microphone.
 
@@ -451,7 +466,8 @@ final class RecorderViewModel {
 
             self.session = session
             self.activeRecordingID = id
-            self.activeCalendarMeeting = calendarMeetingProvider?()
+            self.activeCalendarMeeting = explicitMeeting ?? calendarMeetingProvider?()
+            self.liveBookmarks = []
             self.elapsed = 0
             self.audioLevels = .zero
             self.liveCaption = ""
@@ -462,6 +478,15 @@ final class RecorderViewModel {
             log.error("Failed to start recording: \(error.localizedDescription)")
             try? await store.delete(id: id)
         }
+    }
+
+    func addLiveBookmark(note: String? = nil) {
+        guard phase.isRecordingOrPaused else { return }
+        liveBookmarks.append(RecordingBookmark(time: elapsed, note: note))
+    }
+
+    func removeLiveBookmark(id: UUID) {
+        liveBookmarks.removeAll { $0.id == id }
     }
 
     func pauseRecording() async {
@@ -504,12 +529,14 @@ final class RecorderViewModel {
         await captioner.stop()
         let calendarMeeting = activeCalendarMeeting
         let rawMemo = liveMemoDraft
+        let capturedBookmarks = liveBookmarks
         self.liveCaption = ""
         self.audioLevels = .zero
         self.session = nil
         self.activeRecordingID = nil
         self.activeCalendarMeeting = nil
         self.liveMemoDraft = ""
+        self.liveBookmarks = []
 
         let capture: CaptureResult
         do {
@@ -543,7 +570,8 @@ final class RecorderViewModel {
             microphoneTrackFilename: capture.microphoneTrackURL?.lastPathComponent,
             systemTrackFilename: capture.systemTrackURL?.lastPathComponent,
             suggestedSpeakers: suggestedSpeakers,
-            userMemo: userMemo)
+            userMemo: userMemo,
+            bookmarks: capturedBookmarks.isEmpty ? nil : capturedBookmarks)
 
         do {
             try await store.save(recording)
@@ -581,6 +609,7 @@ final class RecorderViewModel {
             if compressesAudioAfterTranscription {
                 recording = await AudioCompressor.compressTracks(for: recording, in: store)
             }
+            syncToMarkdownFolderIfEnabled(recording)
         } catch {
             errorMessage = L10n.tr("recorder.error.processingFailed", error.localizedDescription)
             log.error("Processing failed: \(error.localizedDescription)")
@@ -630,17 +659,121 @@ final class RecorderViewModel {
     func rename(_ recording: Recording, to title: String) async {
         var updated = recording
         updated.title = title
-        do {
-            try await store.save(updated)
-            await refreshRecordings()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await persist(updated, from: recording)
     }
 
     /// Saves the user's personal scratchpad memo for `recording`.
     func updateUserMemo(_ text: String, for recording: Recording) async {
         await persist(recording.updatingUserMemo(text), from: recording)
+    }
+
+    // MARK: - Bookmarks & Chapters
+
+    func addBookmark(at time: TimeInterval, note: String? = nil, to recording: Recording) async {
+        await persist(recording.addingBookmark(at: time, note: note), from: recording)
+    }
+
+    func deleteBookmark(withID id: UUID, from recording: Recording) async {
+        await persist(recording.deletingBookmark(withID: id), from: recording)
+    }
+
+    func updateChapters(_ chapters: [RecordingChapter], for recording: Recording) async {
+        await persist(recording.updatingChapters(chapters), from: recording)
+    }
+
+    // MARK: - Batch Library Operations
+
+    func addTag(_ raw: String, toRecordingIDs ids: Set<Recording.ID>) async {
+        let targets = recordings.filter { ids.contains($0.id) }
+        for rec in targets {
+            let updated = rec.addingTag(raw)
+            guard updated != rec else { continue }
+            do {
+                try await store.save(updated)
+                syncToMarkdownFolderIfEnabled(updated)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        await refreshRecordings()
+    }
+
+    func deleteRecordings(withIDs ids: Set<Recording.ID>) async {
+        for id in ids {
+            do {
+                try await store.delete(id: id)
+                if selectedRecordingID == id { selectedRecordingID = nil }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        await refreshRecordings()
+    }
+
+    @discardableResult
+    func exportRecordings(withIDs ids: Set<Recording.ID>, toFolder folder: URL) async -> Int {
+        let targets = recordings.filter { ids.contains($0.id) }
+        var exported = 0
+        for rec in targets {
+            do {
+                _ = try MarkdownFolderSync.sync(rec, to: folder)
+                exported += 1
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        return exported
+    }
+
+    @discardableResult
+    func compressRecordings(withIDs ids: Set<Recording.ID>) async -> Int {
+        let targets = recordings.filter { ids.contains($0.id) }
+        var compressedCount = 0
+        for rec in targets {
+            let hasWav =
+                (rec.microphoneTrackFilename?.lowercased().hasSuffix(".wav") == true)
+                || (rec.systemTrackFilename?.lowercased().hasSuffix(".wav") == true)
+            guard hasWav else { continue }
+            let updated = await AudioCompressor.compressTracks(for: rec, in: store)
+            if updated != rec {
+                compressedCount += 1
+            }
+        }
+        if compressedCount > 0 {
+            await refreshRecordings()
+        }
+        return compressedCount
+    }
+
+    // MARK: - Auto Markdown Folder Sync
+
+    func setAutoSyncFolder(_ url: URL?) {
+        autoSyncFolderURL = url
+        if let url {
+            UserDefaults.standard.set(url.path, forKey: Self.autoSyncFolderDefaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.autoSyncFolderDefaultsKey)
+        }
+    }
+
+    @discardableResult
+    func syncAllToMarkdownFolder() async -> Int {
+        guard let folder = autoSyncFolderURL else { return 0 }
+        do {
+            return try MarkdownFolderSync.syncAll(recordings, to: folder)
+        } catch {
+            errorMessage = error.localizedDescription
+            return 0
+        }
+    }
+
+    private func syncToMarkdownFolderIfEnabled(_ recording: Recording) {
+        guard let folder = autoSyncFolderURL else { return }
+        do {
+            _ = try MarkdownFolderSync.sync(recording, to: folder)
+        } catch {
+            log.warning("Auto Markdown sync failed: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Speaker Voiceprints
@@ -821,6 +954,7 @@ final class RecorderViewModel {
         guard updated != original else { return }
         do {
             try await store.save(updated)
+            syncToMarkdownFolderIfEnabled(updated)
             await refreshRecordings()
         } catch {
             errorMessage = error.localizedDescription
@@ -966,8 +1100,10 @@ final class RecorderViewModel {
     /// writer. Two objects saving copies of the same recording is how an edited transcript
     /// gets silently overwritten by a stale one.
     func addNote(_ note: IntelligenceNote, to recording: Recording) async {
+        let updated = recording.addingNote(note)
         do {
-            try await store.save(recording.addingNote(note))
+            try await store.save(updated)
+            syncToMarkdownFolderIfEnabled(updated)
             await refreshRecordings()
         } catch {
             errorMessage = error.localizedDescription
@@ -979,6 +1115,7 @@ final class RecorderViewModel {
         guard updated != recording else { return }
         do {
             try await store.save(updated)
+            syncToMarkdownFolderIfEnabled(updated)
             await refreshRecordings()
         } catch {
             errorMessage = error.localizedDescription
@@ -1176,6 +1313,7 @@ final class RecorderViewModel {
                 if compressesAudioAfterTranscription {
                     recording = await AudioCompressor.compressTracks(for: recording, in: store)
                 }
+                syncToMarkdownFolderIfEnabled(recording)
 
                 if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
                     let completed = recording

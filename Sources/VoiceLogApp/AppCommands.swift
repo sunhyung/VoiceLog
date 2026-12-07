@@ -75,6 +75,12 @@ struct AppCommands: Commands {
             .keyboardShortcut("r", modifiers: [.option, .command])
             .disabled(!model.phase.isRecordingOrPaused)
 
+            Button(L10n.tr("현재 위치 북마크 추가")) {
+                model.addLiveBookmark()
+            }
+            .keyboardShortcut("m", modifiers: .command)
+            .disabled(!model.phase.isRecordingOrPaused)
+
             Divider()
 
             Button(L10n.tr("현재 설정으로 다시 처리…")) {

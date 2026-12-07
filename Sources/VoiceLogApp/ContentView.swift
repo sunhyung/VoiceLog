@@ -7,6 +7,7 @@ struct ContentView: View {
     @Bindable var dictation: DictationController
     @Bindable var updater: UpdateController
     @Bindable var meetingMonitor: MeetingMonitor
+    @Bindable var calendar: CalendarService
 
     @State private var isDropTargeted = false
     /// Sidebar and sheet state. Owned per-window here and read by the menu bar through
@@ -19,7 +20,7 @@ struct ContentView: View {
         NavigationSplitView(columnVisibility: $windowState.columnVisibility) {
             SidebarView(
                 model: model, dictation: dictation, meetingMonitor: meetingMonitor,
-                windowState: windowState)
+                calendar: calendar, windowState: windowState)
                 .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 350)
                 // SwiftUI's own sidebar button crashed the app every time the sidebar was
                 // reopened. Pressing it re-vends the toolbar from inside the window's layout
@@ -218,6 +219,24 @@ private struct LiveRecordingMemoBar: View {
                     .frame(maxWidth: 260, alignment: .trailing)
                 }
                 Button {
+                    model.addLiveBookmark()
+                } label: {
+                    Label(
+                        model.liveBookmarks.isEmpty
+                            ? L10n.tr("북마크 (⌘M)")
+                            : L10n.tr("북마크 (%d)", model.liveBookmarks.count),
+                        systemImage: "bookmark.fill"
+                    )
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.orange.opacity(0.14), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("현재 위치 북마크 추가 (⌘M)"))
+
+                Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         isExpanded.toggle()
                     }
@@ -233,6 +252,35 @@ private struct LiveRecordingMemoBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
+
+            if !model.liveBookmarks.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.liveBookmarks) { bm in
+                            HStack(spacing: 4) {
+                                Image(systemName: "bookmark.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(.orange)
+                                Text(timecode(bm.time))
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                Button {
+                                    model.removeLiveBookmark(id: bm.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.orange.opacity(0.12), in: .capsule)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.bottom, 6)
+            }
 
             if isExpanded {
                 ZStack(alignment: .topLeading) {
@@ -286,11 +334,18 @@ private struct SidebarView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
     @Bindable var meetingMonitor: MeetingMonitor
+    @Bindable var calendar: CalendarService
     @Bindable var windowState: WindowState
 
     @State private var renaming: Recording?
     @State private var isShowingQuickSettings = false
     @State private var isEditingVocabulary = false
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<Recording.ID> = []
+    @State private var isAddingBatchTag = false
+    @State private var batchTagDraft = ""
+    @State private var isConfirmingBatchDelete = false
+    @State private var batchNotice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var groupedSections: [RecordingSection] {
@@ -307,13 +362,49 @@ private struct SidebarView: View {
             }
             recordingsList
             Divider()
-            bottomSettingsBar
+            if isSelecting {
+                batchActionBar
+            } else {
+                bottomSettingsBar
+            }
         }
         .sheet(item: $renaming) { recording in
             RenameSheet(model: model, recording: recording)
         }
         .sheet(isPresented: $isEditingVocabulary) {
             VocabularyEditorView(vocabulary: $model.vocabulary, showsDoneButton: true)
+        }
+        .alert(L10n.tr("일괄 태그 추가"), isPresented: $isAddingBatchTag) {
+            TextField(L10n.tr("태그 이름"), text: $batchTagDraft)
+            Button(L10n.tr("추가")) {
+                let tag = batchTagDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                let ids = selectedIDs
+                batchTagDraft = ""
+                guard !tag.isEmpty, !ids.isEmpty else { return }
+                Task {
+                    await model.addTag(tag, toRecordingIDs: ids)
+                    showBatchNotice(L10n.tr("batch.tagged.toast", ids.count))
+                }
+            }
+            Button(L10n.tr("취소"), role: .cancel) { batchTagDraft = "" }
+        } message: {
+            Text(L10n.tr("batch.tag.prompt", selectedIDs.count))
+        }
+        .confirmationDialog(
+            L10n.tr("batch.delete.confirmTitle", selectedIDs.count),
+            isPresented: $isConfirmingBatchDelete,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.tr("삭제"), role: .destructive) {
+                let ids = selectedIDs
+                selectedIDs.removeAll()
+                isSelecting = false
+                Task { await model.deleteRecordings(withIDs: ids) }
+            }
+            Button(L10n.tr("취소"), role: .cancel) {}
+        }
+        .onAppear {
+            calendar.refreshUpcomingMeeting()
         }
     }
 
@@ -508,6 +599,10 @@ private struct SidebarView: View {
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            if model.phase == .idle, let upcoming = calendar.upcomingMeeting {
+                sidebarUpcomingMeetingCard(upcoming)
+            }
+
             if model.phase == .recording && model.showsLiveCaptions {
                 VStack(alignment: .leading, spacing: 3) {
                     Label(L10n.tr("실시간 캡션"), systemImage: "captions.bubble")
@@ -583,11 +678,45 @@ private struct SidebarView: View {
 
     private var hasVisibleStatusBanner: Bool {
         (model.phase == .idle && meetingMonitor.detectedApp != nil)
+            || (model.phase == .idle && calendar.upcomingMeeting != nil)
             || (model.phase == .recording && model.showsLiveCaptions)
             || (model.phase == .idle && !model.modelsReady)
             || dictation.session.isRunning
             || dictation.clipboardNotice != nil
             || model.isImportingFromWatchFolder
+    }
+
+    private func sidebarUpcomingMeetingCard(_ meeting: CalendarMeeting) -> some View {
+        let now = Date()
+        let timeLabel: String = {
+            if meeting.isInProgress(at: now) { return L10n.tr("진행 중") }
+            let timeStr = meeting.startDate.formatted(date: .omitted, time: .shortened)
+            let mins = max(1, Int(ceil(meeting.startDate.timeIntervalSince(now) / 60)))
+            return mins < 60 ? L10n.tr("calendar.upcoming.inMinutes", timeStr, mins) : timeStr
+        }()
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.caption2)
+                        .foregroundStyle(Color.accentColor)
+                    Text(timeLabel)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(meeting.isInProgress(at: now) ? Color.red : Color.accentColor)
+                }
+                Text(meeting.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(L10n.tr("녹음")) {
+                Task { await model.startRecording(forCalendarMeeting: meeting) }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var dictationStatus: String {
@@ -638,6 +767,26 @@ private struct SidebarView: View {
             .buttonStyle(.plain)
             .help(L10n.tr("전체 회의에 질문하기 (⇧⌘K)"))
             .accessibilityLabel(L10n.tr("전체 회의에 질문하기"))
+
+            if !model.recordings.isEmpty {
+                Button {
+                    isSelecting.toggle()
+                    if !isSelecting { selectedIDs.removeAll() }
+                } label: {
+                    Image(systemName: isSelecting ? "checkmark.circle.fill" : "checklist")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(isSelecting ? Color.white : Color.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            isSelecting
+                                ? AnyShapeStyle(Color.accentColor)
+                                : AnyShapeStyle(.quaternary.opacity(0.45)),
+                            in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .help(isSelecting ? L10n.tr("선택 모드 종료") : L10n.tr("여러 녹음 선택"))
+                .accessibilityLabel(L10n.tr("여러 녹음 선택"))
+            }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
@@ -722,6 +871,17 @@ private struct SidebarView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding()
+        } else if isSelecting {
+            List {
+                ForEach(groupedSections) { section in
+                    Section(section.title) {
+                        ForEach(section.recordings) { recording in
+                            selectableRecordingRow(recording)
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
         } else {
             List(selection: $model.selectedRecordingID) {
                 ForEach(groupedSections) { section in
@@ -746,6 +906,132 @@ private struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+        }
+    }
+
+    private func selectableRecordingRow(_ recording: Recording) -> some View {
+        let checked = selectedIDs.contains(recording.id)
+        return Button {
+            if checked {
+                selectedIDs.remove(recording.id)
+            } else {
+                selectedIDs.insert(recording.id)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(checked ? Color.accentColor : Color.secondary)
+                RecordingRow(recording: recording)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var batchActionBar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let notice = batchNotice {
+                Label(notice, systemImage: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.green)
+            }
+            HStack(spacing: 6) {
+                Button(
+                    selectedIDs.count == model.filteredRecordings.count
+                        ? L10n.tr("선택 해제") : L10n.tr("전체 선택")
+                ) {
+                    if selectedIDs.count == model.filteredRecordings.count {
+                        selectedIDs.removeAll()
+                    } else {
+                        selectedIDs = Set(model.filteredRecordings.map(\.id))
+                    }
+                }
+                .controlSize(.mini)
+
+                Spacer(minLength: 0)
+
+                Text(L10n.tr("%d개 선택", selectedIDs.count))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                Button {
+                    batchTagDraft = ""
+                    isAddingBatchTag = true
+                } label: {
+                    Image(systemName: "tag")
+                }
+                .help(L10n.tr("일괄 태그 추가"))
+                .disabled(selectedIDs.isEmpty)
+
+                Button {
+                    batchExportMarkdown()
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .help(L10n.tr("선택 항목 Markdown 내보내기"))
+                .disabled(selectedIDs.isEmpty)
+
+                Button {
+                    let ids = selectedIDs
+                    Task {
+                        let count = await model.compressRecordings(withIDs: ids)
+                        showBatchNotice(
+                            count > 0
+                                ? L10n.tr("batch.compressed.toast", count)
+                                : L10n.tr("batch.nothingToCompress.toast"))
+                    }
+                } label: {
+                    Image(systemName: "archivebox")
+                }
+                .help(L10n.tr("선택 항목 오디오 압축 (.m4a)"))
+                .disabled(selectedIDs.isEmpty || model.phase.isBusy)
+
+                Spacer(minLength: 0)
+
+                Button(role: .destructive) {
+                    isConfirmingBatchDelete = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .help(L10n.tr("선택 항목 삭제"))
+                .disabled(selectedIDs.isEmpty || model.phase.isBusy)
+
+                Button(L10n.tr("완료")) {
+                    selectedIDs.removeAll()
+                    isSelecting = false
+                }
+                .controlSize(.small)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func batchExportMarkdown() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = L10n.tr("내보내기")
+        panel.message = L10n.tr("batch.export.panelMessage")
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        let ids = selectedIDs
+        Task {
+            let count = await model.exportRecordings(withIDs: ids, toFolder: folder)
+            showBatchNotice(L10n.tr("batch.exported.toast", count))
+        }
+    }
+
+    private func showBatchNotice(_ message: String) {
+        batchNotice = message
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if batchNotice == message { batchNotice = nil }
         }
     }
 

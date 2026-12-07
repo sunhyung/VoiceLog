@@ -16,6 +16,7 @@ struct AppSettingsView: View {
     @Bindable var calendar: CalendarService
 
     @State private var mcpCopyConfirmation: String?
+    @State private var syncConfirmation: String?
 
     var body: some View {
         TabView {
@@ -379,6 +380,44 @@ struct AppSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section(L10n.tr("자동 Markdown 폴더 동기화")) {
+                HStack {
+                    if let folder = model.autoSyncFolderURL {
+                        Label(folder.lastPathComponent, systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                            .help(folder.path)
+                    } else {
+                        Label(L10n.tr("동기화 폴더 없음"), systemImage: "folder")
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(model.isAutoSyncEnabled ? L10n.tr("폴더 바꾸기…") : L10n.tr("폴더 선택…")) {
+                        chooseAutoSyncFolder()
+                    }
+                    if model.isAutoSyncEnabled {
+                        Button(L10n.tr("지금 전체 동기화")) {
+                            Task {
+                                let count = await model.syncAllToMarkdownFolder()
+                                let msg = L10n.tr("settings.autoSync.syncedCount", count)
+                                syncConfirmation = msg
+                                try? await Task.sleep(for: .seconds(3))
+                                if syncConfirmation == msg { syncConfirmation = nil }
+                            }
+                        }
+                        Button(L10n.tr("중지"), role: .destructive) {
+                            model.setAutoSyncFolder(nil)
+                        }
+                    }
+                }
+                if let confirmation = syncConfirmation {
+                    Label(confirmation, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+                Text(L10n.tr("settings.autoSync.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(L10n.tr("영상 링크 가져오기")) {
                 if model.isYouTubeToolAvailable {
                     Label(L10n.tr("yt-dlp 사용 가능"), systemImage: "checkmark.circle.fill")
@@ -430,6 +469,17 @@ struct AppSettingsView: View {
         panel.message = L10n.tr("이 폴더에 들어오는 오디오·비디오 파일이 자동으로 전사됩니다.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         model.setWatchFolder(url)
+    }
+
+    private func chooseAutoSyncFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = L10n.tr("동기화 폴더 선택")
+        panel.message = L10n.tr("settings.autoSync.panelMessage")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.setAutoSyncFolder(url)
     }
 }
 

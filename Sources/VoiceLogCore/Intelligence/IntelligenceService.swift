@@ -70,7 +70,10 @@ public struct IntelligenceService: Sendable {
                     let chunks = TranscriptPrompt.chunks(recording, limit: effectiveChunkLimit)
                     guard !chunks.isEmpty else { throw LLMError.emptyResponse }
 
-                    let header = TranscriptPrompt.header(for: recording)
+                    var header = TranscriptPrompt.header(for: recording)
+                    if let bookmarkBlock = TranscriptPrompt.bookmarksSection(for: recording) {
+                        header += "\n\n\(bookmarkBlock)"
+                    }
                     let transcript: String
 
                     if chunks.count == 1 {

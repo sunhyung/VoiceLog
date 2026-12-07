@@ -54,6 +54,7 @@ struct MenuBarLabelView: View {
 struct MenuBarPopoverView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var meetingMonitor: MeetingMonitor
+    @Bindable var calendar: CalendarService
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -61,6 +62,9 @@ struct MenuBarPopoverView: View {
             header
             if model.phase == .idle, let app = meetingMonitor.detectedApp {
                 detectedCallBanner(for: app)
+            }
+            if model.phase == .idle, let upcoming = calendar.upcomingMeeting {
+                upcomingMeetingCard(for: upcoming)
             }
             controls
             if !recentRecordings.isEmpty {
@@ -72,6 +76,48 @@ struct MenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 280)
+        .onAppear {
+            calendar.refreshUpcomingMeeting()
+        }
+    }
+
+    private func upcomingMeetingCard(for meeting: CalendarMeeting) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.caption2)
+                        .foregroundStyle(Color.accentColor)
+                    Text(upcomingTimeLabel(for: meeting))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(meeting.isInProgress() ? Color.red : Color.accentColor)
+                }
+                Text(meeting.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Button(L10n.tr("녹음")) {
+                Task { await model.startRecording(forCalendarMeeting: meeting) }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func upcomingTimeLabel(for meeting: CalendarMeeting) -> String {
+        let now = Date()
+        if meeting.isInProgress(at: now) {
+            return L10n.tr("진행 중")
+        }
+        let timeStr = meeting.startDate.formatted(date: .omitted, time: .shortened)
+        let mins = max(1, Int(ceil(meeting.startDate.timeIntervalSince(now) / 60)))
+        if mins < 60 {
+            return L10n.tr("calendar.upcoming.inMinutes", timeStr, mins)
+        }
+        return timeStr
     }
 
     private func detectedCallBanner(for app: DetectedCallApp) -> some View {
@@ -224,6 +270,26 @@ struct MenuBarPopoverView: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                Button {
+                    model.addLiveBookmark()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bookmark.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Text(
+                            model.liveBookmarks.isEmpty
+                                ? L10n.tr("북마크 찍기 (⌘M)")
+                                : L10n.tr("북마크 찍기 (%d)", model.liveBookmarks.count)
+                        )
+                        .font(.caption.weight(.medium))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
             }
 
         case .importing(let filename, let fraction):

@@ -1,5 +1,39 @@
 import Foundation
 
+/// A user-dropped timestamp bookmark marking an important moment during recording or playback.
+public struct RecordingBookmark: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var time: TimeInterval
+    public var note: String?
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        time: TimeInterval,
+        note: String? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.time = max(0, time)
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.note = trimmed.isEmpty ? nil : trimmed
+        self.createdAt = createdAt
+    }
+}
+
+/// An AI-generated topic chapter marking a major section boundary in a recording.
+public struct RecordingChapter: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var startTime: TimeInterval
+    public var title: String
+
+    public init(id: UUID = UUID(), startTime: TimeInterval, title: String) {
+        self.id = id
+        self.startTime = max(0, startTime)
+        self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 /// One recorded meeting: its audio tracks, its transcript, and who was in it.
 ///
 /// Track files are stored as *filenames* rather than absolute URLs so a recording folder
@@ -62,6 +96,10 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// Free-form personal notes jotted down during or after the meeting (Granola-style
     /// scratchpad), used as the primary outline when expanding notes with AI.
     public var userMemo: String?
+    /// Timestamp bookmarks dropped during live recording (`⌘M`) or playback review.
+    public var bookmarks: [RecordingBookmark]?
+    /// AI-generated clickable topic chapters for fast navigation through long meetings.
+    public var chapters: [RecordingChapter]?
 
     public init(
         id: UUID = UUID(),
@@ -82,7 +120,9 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         isPinned: Bool? = nil,
         tags: [String]? = nil,
         suggestedSpeakers: [String]? = nil,
-        userMemo: String? = nil
+        userMemo: String? = nil,
+        bookmarks: [RecordingBookmark]? = nil,
+        chapters: [RecordingChapter]? = nil
     ) {
         self.id = id
         self.title = title
@@ -103,6 +143,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.tags = tags
         self.suggestedSpeakers = suggestedSpeakers
         self.userMemo = userMemo
+        self.bookmarks = bookmarks
+        self.chapters = chapters
     }
 
     /// Convenience accessor treating `nil` as `false`.
@@ -110,6 +152,55 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
 
     /// Convenience accessor treating `nil` as `[]`.
     public var tagList: [String] { tags ?? [] }
+
+    /// Bookmarks ordered chronologically.
+    public var bookmarkList: [RecordingBookmark] {
+        (bookmarks ?? []).sorted { $0.time < $1.time }
+    }
+
+    /// Returns a copy with a new timestamp bookmark inserted chronologically.
+    public func addingBookmark(at time: TimeInterval, note: String? = nil) -> Recording {
+        var copy = self
+        var list = copy.bookmarks ?? []
+        list.append(RecordingBookmark(time: time, note: note))
+        list.sort { $0.time < $1.time }
+        copy.bookmarks = list
+        return copy
+    }
+
+    /// Updates a bookmark's optional label.
+    public func updatingBookmark(withID id: UUID, note: String?) -> Recording {
+        guard var list = bookmarks, let idx = list.firstIndex(where: { $0.id == id }) else {
+            return self
+        }
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        list[idx].note = trimmed.isEmpty ? nil : trimmed
+        var copy = self
+        copy.bookmarks = list
+        return copy
+    }
+
+    /// Removes a bookmark by ID, normalizing an empty list to `nil`.
+    public func deletingBookmark(withID id: UUID) -> Recording {
+        guard var list = bookmarks else { return self }
+        list.removeAll { $0.id == id }
+        var copy = self
+        copy.bookmarks = list.isEmpty ? nil : list
+        return copy
+    }
+
+    /// Topic chapters ordered chronologically.
+    public var chapterList: [RecordingChapter] {
+        (chapters ?? []).sorted { $0.startTime < $1.startTime }
+    }
+
+    /// Replaces the recording's AI-generated topic chapters.
+    public func updatingChapters(_ newChapters: [RecordingChapter]) -> Recording {
+        let sorted = newChapters.sorted { $0.startTime < $1.startTime }
+        var copy = self
+        copy.chapters = sorted.isEmpty ? nil : sorted
+        return copy
+    }
 
     /// Trimmed personal scratchpad memo text, or empty when unset.
     public var trimmedUserMemo: String {

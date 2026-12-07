@@ -294,6 +294,69 @@ final class IntelligenceViewModel {
         return await run(PromptLibrary.enhanceNotes, on: recording, notes: memo)
     }
 
+    /// Generates clickable topic chapters (`[MM:SS] Title`) for `recording`.
+    func generateChapters(for recording: Recording) async -> [RecordingChapter]? {
+        guard !isRunning else { return nil }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
+        guard isReady else {
+            errorMessage = notReadyErrorMessage
+            return nil
+        }
+        guard !recording.segments.isEmpty else {
+            errorMessage = L10n.tr("전사된 내용이 없어 챕터를 만들 수 없습니다.")
+            return nil
+        }
+
+        isRunning = true
+        activeRecordingID = recording.id
+        status = L10n.tr("챕터 목차 생성 중…")
+        streamedText = ""
+        errorMessage = nil
+        runningPromptTitle = ChapterGenerator.prompt.title
+        defer {
+            isRunning = false
+            status = ""
+            runTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+        var raw = ""
+
+        let task = Task { @MainActor in
+            do {
+                for try await event in service.run(
+                    prompt: ChapterGenerator.prompt,
+                    on: recording,
+                    configuration: configuration,
+                    apiKey: apiKey)
+                {
+                    switch event {
+                    case .status(let text): self.status = text
+                    case .text(let piece): raw += piece
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.log.error("Chapter generation failed: \(error.localizedDescription)")
+            }
+        }
+        runTask = task
+        await task.value
+
+        guard errorMessage == nil else { return nil }
+        let chapters = ChapterGenerator.parse(raw, duration: recording.duration)
+        if chapters.isEmpty {
+            errorMessage = L10n.tr("chapters.error.empty")
+            return nil
+        }
+        return chapters
+    }
+
     // MARK: - Post-Transcription Automation
 
     /// Generates a short descriptive title for `recording` in the background without disturbing

@@ -49,7 +49,7 @@ struct VoiceLogApp: App {
         WindowGroup("VoiceLog", id: "main") {
             ContentView(
                 model: model, intelligence: intelligence, dictation: dictation, updater: updater,
-                meetingMonitor: meetingMonitor
+                meetingMonitor: meetingMonitor, calendar: calendar
             )
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)
@@ -73,7 +73,7 @@ struct VoiceLogApp: App {
         // Menu bar quick controls so the user can monitor elapsed time and start/pause/stop
         // recordings without bringing the main window to the front.
         MenuBarExtra {
-            MenuBarPopoverView(model: model, meetingMonitor: meetingMonitor)
+            MenuBarPopoverView(model: model, meetingMonitor: meetingMonitor, calendar: calendar)
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)
         } label: {

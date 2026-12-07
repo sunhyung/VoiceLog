@@ -76,6 +76,20 @@ public enum TranscriptPrompt {
         return parts.joined(separator: " · ")
     }
 
+    /// Formats user-dropped timestamp bookmarks so AI prompts prioritize highlighted moments.
+    public static func bookmarksSection(for recording: Recording) -> String? {
+        let list = recording.bookmarkList
+        guard !list.isEmpty else { return nil }
+        let items = list.map { bm -> String in
+            let tc = "[\(timecode(bm.time))]"
+            if let note = bm.note, !note.isEmpty {
+                return "- \(tc) \(note)"
+            }
+            return "- \(tc)"
+        }
+        return L10n.tr("prompt.bookmarks.header") + "\n" + items.joined(separator: "\n")
+    }
+
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

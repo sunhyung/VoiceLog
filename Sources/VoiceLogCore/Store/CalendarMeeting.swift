@@ -21,10 +21,49 @@ public struct CalendarMeeting: Identifiable, Equatable, Hashable, Sendable, Coda
         self.endDate = endDate
         self.attendees = attendees
     }
+
+    public func isInProgress(at now: Date = Date()) -> Bool {
+        startDate <= now && now <= endDate
+    }
 }
 
 /// Pure matching and attendee-cleaning logic for calendar-assisted titles and speaker suggestions.
 public enum CalendarMeetingMatcher {
+
+    /// Returns currently active and upcoming meetings starting within `lookahead` (default 4h),
+    /// ordered with in-progress meetings first and then by start date ascending.
+    public static func upcomingMeetings(
+        in events: [CalendarMeeting],
+        at now: Date,
+        lookahead: TimeInterval = 4 * 3600
+    ) -> [CalendarMeeting] {
+        let valid = events.filter {
+            !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && $0.endDate > $0.startDate
+                && $0.endDate > now
+                && $0.startDate.timeIntervalSince(now) <= lookahead
+        }
+        return valid.sorted { lhs, rhs in
+            let lhsActive = lhs.isInProgress(at: now)
+            let rhsActive = rhs.isInProgress(at: now)
+            if lhsActive != rhsActive { return lhsActive }
+            if lhsActive && rhsActive {
+                let durL = lhs.endDate.timeIntervalSince(lhs.startDate)
+                let durR = rhs.endDate.timeIntervalSince(rhs.startDate)
+                if abs(durL - durR) > 60 { return durL < durR }
+            }
+            return lhs.startDate < rhs.startDate
+        }
+    }
+
+    /// Picks the single best upcoming/active meeting to surface in the sidebar/menu bar card.
+    public static func nextMeeting(
+        in events: [CalendarMeeting],
+        at now: Date,
+        lookahead: TimeInterval = 4 * 3600
+    ) -> CalendarMeeting? {
+        upcomingMeetings(in: events, at: now, lookahead: lookahead).first
+    }
 
     /// Picks the best-matching calendar meeting for `now`:
     /// 1. Prefers an in-progress meeting (`startDate <= now <= endDate`); if multiple overlap,

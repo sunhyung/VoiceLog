@@ -88,7 +88,69 @@ public enum PromptLibrary {
                 system: commonSystem,
                 template: L10n.tr("prompt.followUpEmail.template"),
                 isBuiltIn: true),
+            IntelligencePrompt(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!,
+                title: L10n.tr("1:1 미팅"),
+                system: commonSystem,
+                template: L10n.tr("prompt.oneOnOne.template"),
+                isBuiltIn: true),
+            IntelligencePrompt(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000007")!,
+                title: L10n.tr("인터뷰 정리"),
+                system: commonSystem,
+                template: L10n.tr("prompt.interview.template"),
+                isBuiltIn: true),
+            IntelligencePrompt(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000008")!,
+                title: L10n.tr("스프린트 회고"),
+                system: commonSystem,
+                template: L10n.tr("prompt.sprintRetro.template"),
+                isBuiltIn: true),
+            IntelligencePrompt(
+                id: UUID(uuidString: "00000000-0000-0000-0000-000000000009")!,
+                title: L10n.tr("고객·세일즈 미팅"),
+                system: commonSystem,
+                template: L10n.tr("prompt.customerSales.template"),
+                isBuiltIn: true),
+            IntelligencePrompt(
+                id: UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!,
+                title: L10n.tr("기술 설계 리뷰"),
+                system: commonSystem,
+                template: L10n.tr("prompt.techDesign.template"),
+                isBuiltIn: true),
         ]
+    }
+
+    public static let oneOnOneID = UUID(uuidString: "00000000-0000-0000-0000-000000000006")!
+    public static let interviewID = UUID(uuidString: "00000000-0000-0000-0000-000000000007")!
+    public static let sprintRetroID = UUID(uuidString: "00000000-0000-0000-0000-000000000008")!
+    public static let customerSalesID = UUID(uuidString: "00000000-0000-0000-0000-000000000009")!
+    public static let techDesignID = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
+
+    /// Recommends meeting-type templates based on keywords in the recording's title and tags.
+    public static func recommendedPrompts(
+        for recording: Recording,
+        available: [IntelligencePrompt] = builtIns
+    ) -> [IntelligencePrompt] {
+        let haystack = (
+            [recording.title] + recording.tagList
+        ).joined(separator: " ").lowercased()
+
+        let rules: [(id: UUID, keywords: [String])] = [
+            (oneOnOneID, ["1:1", "1-1", "1on1", "one-on-one", "원온원", "면담", "멘토링"]),
+            (interviewID, ["interview", "인터뷰", "면접", "채용", "사용자 조사", "리서치", "user research"]),
+            (sprintRetroID, ["retro", "retrospective", "회고", "스프린트", "sprint", "standup", "스크럼", "kpt"]),
+            (customerSalesID, ["sales", "demo", "customer", "client", "영업", "세일즈", "고객", "데모", "제안", "계약", "발주"]),
+            (techDesignID, ["rfc", "design review", "architecture", "tech", "설계", "아키텍처", "기술", "코드 리뷰", "스펙", "api"]),
+        ]
+
+        var matchedIDs: [UUID] = []
+        for rule in rules {
+            if rule.keywords.contains(where: { haystack.contains($0) }) {
+                matchedIDs.append(rule.id)
+            }
+        }
+        return matchedIDs.compactMap { id in available.first(where: { $0.id == id }) }
     }
 
     /// The prompt used for free-form questions in the chat pane.

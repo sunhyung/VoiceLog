@@ -27,15 +27,31 @@ final class CalendarService {
             if isEnabled {
                 refreshAuthorizationStatus()
                 if accessState == .notDetermined {
-                    Task { _ = await requestAccess() }
+                    Task {
+                        let granted = await requestAccess()
+                        if granted {
+                            refreshUpcomingMeeting()
+                            startPolling()
+                        }
+                    }
+                } else if accessState == .authorized {
+                    refreshUpcomingMeeting()
+                    startPolling()
                 }
+            } else {
+                stopPolling()
+                upcomingMeeting = nil
             }
         }
     }
 
     private(set) var accessState: AccessState = .notDetermined
+    /// Next active or upcoming meeting within the next 4 hours, shown as a 1-click card in
+    /// the sidebar and menu bar popover.
+    private(set) var upcomingMeeting: CalendarMeeting?
 
     private let eventStore = EKEventStore()
+    private var pollTask: Task<Void, Never>?
     private let log = Logger(subsystem: "app.voicelog", category: "CalendarService")
 
     private static let enabledDefaultsKey = "VoiceLog.calendarIntegrationEnabled"
@@ -43,6 +59,10 @@ final class CalendarService {
     init() {
         isEnabled = UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey)
         refreshAuthorizationStatus()
+        if isEnabled && accessState == .authorized {
+            refreshUpcomingMeeting()
+            startPolling()
+        }
     }
 
     func refreshAuthorizationStatus() {
@@ -56,6 +76,13 @@ final class CalendarService {
             accessState = .denied
         @unknown default:
             accessState = .denied
+        }
+        if isEnabled && accessState == .authorized {
+            refreshUpcomingMeeting()
+            startPolling()
+        } else {
+            stopPolling()
+            upcomingMeeting = nil
         }
     }
 
@@ -81,6 +108,18 @@ final class CalendarService {
         NSWorkspace.shared.open(url)
     }
 
+    /// Refreshes `upcomingMeeting` from macOS Calendar (active or starting within 4 hours).
+    func refreshUpcomingMeeting(at now: Date = Date()) {
+        guard isEnabled, accessState == .authorized else {
+            upcomingMeeting = nil
+            return
+        }
+        let candidates = fetchMeetings(
+            from: now.addingTimeInterval(-3600),
+            to: now.addingTimeInterval(4 * 3600))
+        upcomingMeeting = CalendarMeetingMatcher.nextMeeting(in: candidates, at: now)
+    }
+
     /// Returns the best matching calendar meeting around `now`, or `nil` when disabled,
     /// unauthorized, or no event is active/imminent.
     func currentMeeting(at now: Date = Date()) -> CalendarMeeting? {
@@ -88,13 +127,36 @@ final class CalendarService {
         refreshAuthorizationStatus()
         guard accessState == .authorized else { return nil }
 
-        let windowStart = now.addingTimeInterval(-3600)
-        let windowEnd = now.addingTimeInterval(3600)
+        let candidates = fetchMeetings(
+            from: now.addingTimeInterval(-3600),
+            to: now.addingTimeInterval(3600))
+        return CalendarMeetingMatcher.activeMeeting(in: candidates, at: now)
+    }
+
+    // MARK: - Private
+
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                guard !Task.isCancelled, let self else { return }
+                self.refreshUpcomingMeeting()
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+    }
+
+    private func fetchMeetings(from windowStart: Date, to windowEnd: Date) -> [CalendarMeeting] {
         let predicate = eventStore.predicateForEvents(
             withStart: windowStart, end: windowEnd, calendars: nil)
         let events = eventStore.events(matching: predicate)
 
-        let candidates: [CalendarMeeting] = events.compactMap { event in
+        return events.compactMap { event in
             guard !event.isAllDay else { return nil }
             let title = (event.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return nil }
@@ -126,7 +188,5 @@ final class CalendarService {
                 endDate: event.endDate,
                 attendees: CalendarMeetingMatcher.deduplicatedAttendees(rawNames))
         }
-
-        return CalendarMeetingMatcher.activeMeeting(in: candidates, at: now)
     }
 }

@@ -83,6 +83,20 @@ public enum ObsidianExporter {
             lines.append("")
         }
 
+        if !recording.bookmarkList.isEmpty {
+            lines.append("## \(L10n.tr("북마크"))")
+            lines.append("")
+            for bm in recording.bookmarkList {
+                let tc = MarkdownExporter.timecode(bm.time)
+                if let note = bm.note {
+                    lines.append("- **[\(tc)]** \(note)")
+                } else {
+                    lines.append("- **[\(tc)]**")
+                }
+            }
+            lines.append("")
+        }
+
         for note in recording.notes ?? [] {
             lines.append("## \(note.promptTitle)")
             lines.append("")

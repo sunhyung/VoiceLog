@@ -329,7 +329,9 @@ struct IntelligencePanel: View {
     }
 
     private var promptBar: some View {
-        HStack(spacing: 10) {
+        let recommended = PromptLibrary.recommendedPrompts(
+            for: recording, available: intelligence.prompts)
+        return HStack(spacing: 10) {
             Menu {
                 if recording.hasUserMemo {
                     Button {
@@ -339,8 +341,23 @@ struct IntelligencePanel: View {
                     }
                     Divider()
                 }
-                ForEach(intelligence.prompts) { prompt in
-                    Button(prompt.title) { run(prompt) }
+                if !recommended.isEmpty {
+                    Section(L10n.tr("이 회의에 추천")) {
+                        ForEach(recommended) { prompt in
+                            Button(prompt.title) { run(prompt) }
+                        }
+                    }
+                }
+                Section(L10n.tr("전체 프롬프트")) {
+                    ForEach(intelligence.prompts) { prompt in
+                        Button(prompt.title) { run(prompt) }
+                    }
+                }
+                Divider()
+                Button {
+                    generateChapters()
+                } label: {
+                    Label(L10n.tr("챕터 목차 생성"), systemImage: "list.bullet.indent")
                 }
             } label: {
                 Label(L10n.tr("프롬프트"), systemImage: "wand.and.stars")
@@ -448,7 +465,14 @@ struct IntelligencePanel: View {
     }
 
     private var quickStartChips: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let recommended = PromptLibrary.recommendedPrompts(
+            for: recording, available: intelligence.prompts)
+        let recommendedIDs = Set(recommended.map(\.id))
+        let baseQuick = intelligence.prompts.filter { !recommendedIDs.contains($0.id) }.prefix(
+            max(0, 4 - recommended.count))
+        let orderedQuick = recommended + Array(baseQuick)
+
+        return VStack(alignment: .leading, spacing: 8) {
             Text(
                 recording.segments.isEmpty
                     ? L10n.tr("전사된 내용이 있어야 AI를 실행할 수 있습니다.") : L10n.tr("빠른 실행")
@@ -458,15 +482,18 @@ struct IntelligencePanel: View {
 
             if !recording.segments.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(intelligence.prompts.prefix(4))) { prompt in
+                    ForEach(orderedQuick) { prompt in
+                        quickPromptButton(prompt, isRecommended: recommendedIDs.contains(prompt.id))
+                    }
+                    if recording.chapterList.isEmpty {
                         Button {
-                            run(prompt)
+                            generateChapters()
                         } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "sparkles")
+                                Image(systemName: "list.bullet.indent")
                                     .font(.caption)
                                     .foregroundStyle(Color.accentColor)
-                                Text(prompt.title)
+                                Text(L10n.tr("챕터 목차 생성"))
                                     .font(.callout)
                                     .foregroundStyle(.primary)
                                 Spacer(minLength: 0)
@@ -485,6 +512,38 @@ struct IntelligencePanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func quickPromptButton(_ prompt: IntelligencePrompt, isRecommended: Bool) -> some View {
+        Button {
+            run(prompt)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(prompt.title)
+                    .font(.callout)
+                    .foregroundStyle(.primary)
+                if isRecommended {
+                    Text(L10n.tr("추천"))
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .foregroundStyle(Color.accentColor)
+                        .background(Color.accentColor.opacity(0.14), in: .capsule)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .disabled(intelligence.isRunning)
     }
 
     /// The answer as it arrives. Unsaved until the run finishes — a half-written summary is
@@ -596,6 +655,14 @@ struct IntelligencePanel: View {
             if let note = await intelligence.run(prompt, on: recording) {
                 await model.addNote(note, to: recording)
                 intelligence.clearOutput()
+            }
+        }
+    }
+
+    private func generateChapters() {
+        Task {
+            if let chapters = await intelligence.generateChapters(for: recording) {
+                await model.updateChapters(chapters, for: recording)
             }
         }
     }

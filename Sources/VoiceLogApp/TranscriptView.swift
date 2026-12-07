@@ -65,6 +65,14 @@ struct TranscriptView: View {
                     suspectBar(suspects)
                     Divider()
                 }
+                if !recording.chapterList.isEmpty {
+                    chapterTOCStrip
+                    Divider()
+                }
+                if !recording.bookmarkList.isEmpty {
+                    bookmarkStrip
+                    Divider()
+                }
                 transcript
                 if player.track != nil, player.duration > 0 {
                     Divider()
@@ -532,6 +540,9 @@ struct TranscriptView: View {
             WaveformSeekBar(
                 samples: player.waveform,
                 progress: player.duration > 0 ? player.currentTime / player.duration : 0,
+                bookmarkFractions: player.duration > 0
+                    ? recording.bookmarkList.map { min(max($0.time / player.duration, 0), 1) }
+                    : [],
                 onSeek: { fraction in
                     player.seek(to: fraction * player.duration)
                 })
@@ -539,6 +550,37 @@ struct TranscriptView: View {
             Text(timecode(player.duration))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            Button {
+                Task { await model.addBookmark(at: player.currentTime, to: recording) }
+            } label: {
+                Image(systemName: "bookmark.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("현재 재생 위치에 북마크 추가"))
+            .accessibilityLabel(L10n.tr("현재 재생 위치에 북마크 추가"))
+
+            Button {
+                player.skipsSilence.toggle()
+            } label: {
+                Image(systemName: "forward.frame")
+                    .font(.caption)
+                    .foregroundStyle(player.skipsSilence ? Color.white : Color.secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        player.skipsSilence
+                            ? AnyShapeStyle(Color.accentColor)
+                            : AnyShapeStyle(.quaternary.opacity(0.5)),
+                        in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .help(
+                player.skipsSilence
+                    ? L10n.tr("무음 구간 건너뛰기 켜짐") : L10n.tr("무음 구간 건너뛰기"))
+            .accessibilityLabel(L10n.tr("무음 구간 건너뛰기"))
 
             Button {
                 player.cycleRate()
@@ -881,9 +923,85 @@ struct TranscriptView: View {
         }
     }
 
+    private var chapterTOCStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Label(L10n.tr("챕터"), systemImage: "list.bullet.indent")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(recording.chapterList) { chapter in
+                    Button {
+                        Task { await jumpToTimestamp(chapter.startTime) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(timecode(chapter.startTime))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(Color.accentColor)
+                            Text(chapter.title)
+                                .font(.caption2.weight(.medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.quaternary.opacity(0.45), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .background(.quaternary.opacity(0.14))
+    }
+
+    private var bookmarkStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                Label(L10n.tr("북마크"), systemImage: "bookmark.fill")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+                ForEach(recording.bookmarkList) { bm in
+                    HStack(spacing: 4) {
+                        Button {
+                            Task { await jumpToTimestamp(bm.time) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(timecode(bm.time))
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.orange)
+                                if let note = bm.note {
+                                    Text(note)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        Button {
+                            Task { await model.deleteBookmark(withID: bm.id, from: recording) }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.tr("북마크 삭제"))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.orange.opacity(0.12), in: .capsule)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .background(Color.orange.opacity(0.04))
+    }
+
     private func play(_ segment: TranscriptSegment) async {
         guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
-        player.play(url: url, track: segment.track, from: segment.range.start)
+        player.play(
+            url: url, track: segment.track, from: segment.range.start, segments: recording.segments)
     }
 
     private func segmentRow(
@@ -987,14 +1105,15 @@ struct TranscriptView: View {
         if let segment = NoteTimestamps.targetSegment(in: recording, at: clamped) {
             scrollTarget = segment.id
             if let url = await model.trackURL(for: recording, track: segment.track) {
-                player.play(url: url, track: segment.track, from: clamped)
+                player.play(
+                    url: url, track: segment.track, from: clamped, segments: recording.segments)
                 return
             }
         }
         // Fallback when the matched segment's track is unavailable (or there are no segments).
         for track in [AudioTrack.system, AudioTrack.microphone] {
             if let url = await model.trackURL(for: recording, track: track) {
-                player.play(url: url, track: track, from: clamped)
+                player.play(url: url, track: track, from: clamped, segments: recording.segments)
                 return
             }
         }
@@ -1558,6 +1677,13 @@ final class TrackPlayer {
     private(set) var rate: Float = 1.0
     /// Normalized RMS waveform bars (`0…1`) for the currently loaded track.
     private(set) var waveform: [Float] = []
+    /// When enabled, skips silent gaps >= 1.5s between transcript segments during playback.
+    var skipsSilence: Bool = UserDefaults.standard.bool(forKey: "VoiceLog.skipSilence") {
+        didSet {
+            guard skipsSilence != oldValue else { return }
+            UserDefaults.standard.set(skipsSilence, forKey: "VoiceLog.skipSilence")
+        }
+    }
 
     private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
 
@@ -1567,6 +1693,7 @@ final class TrackPlayer {
 
     private var player: AVAudioPlayer?
     private var currentURL: URL?
+    private var speechIntervals: [TimeRange] = []
     private var ticker: Timer?
     private var waveformTask: Task<Void, Never>?
 
@@ -1581,8 +1708,14 @@ final class TrackPlayer {
         player?.rate = next
     }
 
-    func play(url: URL, track: AudioTrack, from offset: TimeInterval) {
+    func play(
+        url: URL,
+        track: AudioTrack,
+        from offset: TimeInterval,
+        segments: [TranscriptSegment] = []
+    ) {
         load(url: url, track: track)
+        speechIntervals = SilenceSkipper.speechIntervals(from: segments, track: track)
         guard let player else { return }
         player.rate = rate
         player.currentTime = clamp(offset)
@@ -1672,7 +1805,15 @@ final class TrackPlayer {
             [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, let player = self.player else { return }
-                self.currentTime = player.currentTime
+                var now = player.currentTime
+                if self.skipsSilence, player.isPlaying,
+                    let target = SilenceSkipper.skipTarget(at: now, intervals: self.speechIntervals)
+                {
+                    let clamped = self.clamp(target)
+                    player.currentTime = clamped
+                    now = clamped
+                }
+                self.currentTime = now
                 // AVAudioPlayer parks `currentTime` at the end once it finishes; without this
                 // the transport would still read as playing after the audio had stopped.
                 if !player.isPlaying {
@@ -1696,6 +1837,7 @@ final class TrackPlayer {
 private struct WaveformSeekBar: View {
     let samples: [Float]
     let progress: Double
+    var bookmarkFractions: [Double] = []
     let onSeek: (Double) -> Void
 
     @State private var dragFraction: Double?
@@ -1733,6 +1875,15 @@ private struct WaveformSeekBar: View {
                             isPlayed
                                 ? Color.accentColor
                                 : Color.secondary.opacity(samples.isEmpty ? 0.18 : 0.34)))
+                }
+
+                // Bookmark pin markers along the waveform
+                for fraction in bookmarkFractions {
+                    let bx = min(max(1, width * CGFloat(fraction)), size.width - 2)
+                    let pinRect = CGRect(x: bx - 1, y: 0, width: 2, height: size.height)
+                    ctx.fill(
+                        Path(roundedRect: pinRect, cornerRadius: 1),
+                        with: .color(Color.orange.opacity(0.9)))
                 }
 
                 // Crisp playhead marker
