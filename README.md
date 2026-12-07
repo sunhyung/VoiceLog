@@ -109,6 +109,19 @@ VoiceLog includes dedicated cleanup tools for these exact cases:
 - Apple Silicon recommended (models run on the Neural Engine)
 - First launch automatically downloads the speech and diarization models
 
+## Install
+
+Download the latest `.dmg` (or `.zip`) from [GitHub Releases](https://github.com/sunhyung/VoiceLog/releases) and drag **VoiceLog.app** into `/Applications`.
+
+> **First-launch note (Gatekeeper):** Because releases are ad-hoc signed without an Apple Developer ID certificate, macOS may block the downloaded app on first launch. Remove the quarantine attribute once in Terminal and open the app:
+>
+> ```bash
+> xattr -cr /Applications/VoiceLog.app
+> open /Applications/VoiceLog.app
+> ```
+>
+> Alternatively, allow it via **System Settings › Privacy & Security › Open Anyway**.
+
 ## Build & Run
 
 ```bash

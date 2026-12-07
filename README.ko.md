@@ -117,6 +117,19 @@ Whisper 쪽은 흔히 쓰이는 `mlx-whisper` 파이썬 구성과 **같은 모�
 - Apple Silicon 권장 (모델이 Neural Engine에서 실행)
 - 첫 실행 시 음성 모델과 화자분리 모델(~100 MB)을 자동으로 내려받습니다
 
+## 설치
+
+[GitHub Releases](https://github.com/sunhyung/VoiceLog/releases)에서 최신 `.dmg`(또는 `.zip`)를 내려받아 **VoiceLog.app**을 `/Applications` 폴더로 복사하세요.
+
+> **처음 실행할 때 ("확인되지 않은 개발자" 경고 해결):** Apple Developer ID 인증서 없이 애드혹 서명으로 배포되므로, macOS Gatekeeper가 첫 실행을 막을 수 있습니다. 터미널에서 아래 명령어를 한 번만 실행하면 바로 열립니다:
+>
+> ```bash
+> xattr -cr /Applications/VoiceLog.app
+> open /Applications/VoiceLog.app
+> ```
+>
+> 또는 **시스템 설정 › 개인정보 보호 및 보안 › 확인 없이 열기**에서도 허용할 수 있습니다.
+
 ## 빌드 및 실행
 
 ```bash

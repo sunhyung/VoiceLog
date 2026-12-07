@@ -154,7 +154,7 @@ jobs:
             printf '1. Download **`VoiceLog-%s-arm64.dmg`** (or **`.zip`**).\n' "$VERSION"
             printf '2. Open the DMG and drag **VoiceLog.app** into **Applications**.\n'
             if [[ "$IS_NOTARIZED" != "true" ]]; then
-              printf '\n> **First-launch note (ad-hoc signed build):** macOS Gatekeeper may warn on first open. Run `xattr -dr com.apple.quarantine /Applications/VoiceLog.app` in Terminal, or open via **System Settings › Privacy & Security › Open Anyway**.\n'
+              printf '\n> **First-launch note (ad-hoc signed build):** macOS Gatekeeper may block the downloaded app on first open. Run `xattr -cr /Applications/VoiceLog.app` in Terminal (or allow via **System Settings › Privacy & Security › Open Anyway**).\n'
             fi
             printf '\n### Local MCP Server (`voicelog-mcp`)\n\n'
             printf '```bash\nclaude mcp add voicelog -- "/Applications/VoiceLog.app/Contents/Helpers/voicelog-mcp"\n```\n'
