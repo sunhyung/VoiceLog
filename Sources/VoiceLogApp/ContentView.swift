@@ -84,6 +84,9 @@ struct ContentView: View {
                 model.selectedRecordingID = id
             }
         }
+        .sheet(isPresented: $windowState.isShowingVoiceMemos) {
+            VoiceMemosSheet(model: model)
+        }
         // Confirmed rather than done outright: the existing transcript is replaced, and any
         // corrections typed into it or speaker names given to it go with it. Presented here
         // rather than in `TranscriptView` so the Record menu and the toolbar share one
@@ -536,6 +539,12 @@ private struct SidebarView: View {
                 Task { await model.importFiles(at: urls) }
             } label: {
                 Label(L10n.tr("오디오·비디오 파일 가져오기…"), systemImage: "square.and.arrow.down")
+            }
+
+            Button {
+                windowState.isShowingVoiceMemos = true
+            } label: {
+                Label(L10n.tr("Apple 음성 메모에서 가져오기…"), systemImage: "waveform.circle")
             }
 
             Button {

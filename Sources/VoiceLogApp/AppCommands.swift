@@ -46,6 +46,12 @@ struct AppCommands: Commands {
             .keyboardShortcut("o", modifiers: .command)
             .disabled(model.phase.isBusy)
 
+            Button(L10n.tr("Apple 음성 메모에서 가져오기…")) {
+                windowState?.isShowingVoiceMemos = true
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .disabled(model.phase.isBusy || windowState == nil)
+
             Button(L10n.tr("링크에서 가져오기…")) {
                 windowState?.showURLPrompt()
             }

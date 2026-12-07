@@ -38,6 +38,9 @@ final class WindowState {
     /// Whether the cross-meeting AI Q&A sheet (`⇧⌘K`) is presented.
     var isShowingCrossMeetingAsk = false
 
+    /// Whether the Apple Voice Memos importer sheet (`⇧⌘I`) is presented.
+    var isShowingVoiceMemos = false
+
     var isSidebarVisible: Bool { columnVisibility != .detailOnly }
 
     func toggleSidebar() {

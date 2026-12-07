@@ -157,6 +157,9 @@ final class RecorderViewModel {
     private(set) var autoSyncFolderURL: URL?
     var isAutoSyncEnabled: Bool { autoSyncFolderURL != nil }
 
+    /// Optional custom Apple Voice Memos directory override chosen via `NSOpenPanel`.
+    private(set) var voiceMemosFolderURL: URL?
+
     /// Webhook that finished transcripts are POSTed to — one URL covers Zapier, Make and n8n.
     private(set) var webhookURL: String = ""
     var hasWebhook: Bool { WebhookSender.isValidURL(webhookURL) }
@@ -290,6 +293,7 @@ final class RecorderViewModel {
     private static let watchFolderDefaultsKey = "VoiceLog.watchFolderPath"
     private static let obsidianVaultDefaultsKey = "VoiceLog.obsidianVaultPath"
     private static let autoSyncFolderDefaultsKey = "VoiceLog.autoSyncFolderPath"
+    private static let voiceMemosFolderDefaultsKey = "VoiceLog.voiceMemosFolderPath"
     private static let webhookDefaultsKey = "VoiceLog.webhookURL"
     private static let liveCaptionDefaultsKey = "VoiceLog.showLiveCaptions"
     private static let textSizeDefaultsKey = "VoiceLog.transcriptTextSize"
@@ -342,6 +346,11 @@ final class RecorderViewModel {
             !path.isEmpty
         {
             autoSyncFolderURL = URL(fileURLWithPath: path)
+        }
+        if let path = UserDefaults.standard.string(forKey: Self.voiceMemosFolderDefaultsKey),
+            !path.isEmpty
+        {
+            voiceMemosFolderURL = URL(fileURLWithPath: path)
         }
         webhookURL = UserDefaults.standard.string(forKey: Self.webhookDefaultsKey) ?? ""
         if UserDefaults.standard.object(forKey: Self.liveCaptionDefaultsKey) != nil {
@@ -1247,6 +1256,34 @@ final class RecorderViewModel {
 
     // MARK: - Import
 
+    private struct ImportRequest {
+        let url: URL
+        let filename: String
+        let title: String
+        let createdAt: Date
+    }
+
+    func setVoiceMemosFolder(_ url: URL?) {
+        voiceMemosFolderURL = url
+        if let url {
+            UserDefaults.standard.set(url.path, forKey: Self.voiceMemosFolderDefaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.voiceMemosFolderDefaultsKey)
+        }
+    }
+
+    /// Imports selected Apple Voice Memos preserving their original titles and timestamps.
+    func importVoiceMemos(_ items: [VoiceMemoItem]) async {
+        let requests = items.map { item in
+            ImportRequest(
+                url: item.url,
+                filename: item.filename,
+                title: item.title,
+                createdAt: item.createdAt)
+        }
+        await importRequests(requests)
+    }
+
     /// Decodes existing audio or video files and runs them through the same pipeline as a
     /// recording, one after another.
     ///
@@ -1254,22 +1291,34 @@ final class RecorderViewModel {
     /// are the bottleneck and neither is safe to drive from two tasks at once, so running
     /// files in parallel would be slower *and* incorrect.
     func importFiles(at urls: [URL]) async {
-        guard phase == .idle, !urls.isEmpty else { return }
+        let now = Date()
+        let requests = urls.map { url in
+            ImportRequest(
+                url: url,
+                filename: url.lastPathComponent,
+                title: url.deletingPathExtension().lastPathComponent,
+                createdAt: now)
+        }
+        await importRequests(requests)
+    }
 
-        for url in urls {
-            let filename = url.lastPathComponent
+    private func importRequests(_ requests: [ImportRequest]) async {
+        guard phase == .idle, !requests.isEmpty else { return }
+
+        for item in requests {
+            let filename = item.filename
             let id = UUID()
-            phase = .importing(filename: filename, fraction: 0)
+            phase = .importing(filename: item.title, fraction: 0)
 
             do {
                 let directory = try await store.makeRecordingDirectory(id: id)
                 let trackURL = directory.appendingPathComponent("source.wav")
 
                 let duration = try await MediaImporter.convertToCanonicalTrack(
-                    from: url, to: trackURL
+                    from: item.url, to: trackURL
                 ) { [weak self] fraction in
                     Task { @MainActor in
-                        self?.phase = .importing(filename: filename, fraction: fraction)
+                        self?.phase = .importing(filename: item.title, fraction: fraction)
                     }
                 }
 
@@ -1277,7 +1326,8 @@ final class RecorderViewModel {
                 // audio is the part that would be tedious to reproduce.
                 var recording = Recording(
                     id: id,
-                    title: url.deletingPathExtension().lastPathComponent,
+                    title: item.title,
+                    createdAt: item.createdAt,
                     duration: duration,
                     localeIdentifier: localeIdentifier,
                     transcriptionEngine: transcriptionEngine,
@@ -1322,7 +1372,7 @@ final class RecorderViewModel {
                     }
                 }
             } catch {
-                errorMessage = "\(filename): \(error.localizedDescription)"
+                errorMessage = "\(item.title): \(error.localizedDescription)"
                 log.error("Import failed for \(filename): \(error.localizedDescription)")
                 try? await store.delete(id: id)
             }

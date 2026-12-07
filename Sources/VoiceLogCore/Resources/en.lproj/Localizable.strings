@@ -599,3 +599,27 @@
 "현재 위치 북마크 추가" = "Add Bookmark Here";
 "현재 위치 북마크 추가 (⌘M)" = "Add Bookmark Here (⌘M)";
 "현재 재생 위치에 북마크 추가" = "Bookmark Current Playback Position";
+
+/* Apple Voice Memos Import */
+"Apple 음성 메모 접근 권한이 필요합니다" = "Voice Memos Access Required";
+"Apple 음성 메모에서 가져오기" = "Import from Apple Voice Memos";
+"Apple 음성 메모에서 가져오기…" = "Import from Apple Voice Memos…";
+"voiceMemos.empty.filtered" = "No voice memos match your current search or filter.";
+"voiceMemos.empty.library" = "No recordings found in Apple Voice Memos yet. Memos recorded on iPhone appear here automatically after iCloud sync.";
+"voiceMemos.notFound.hint" = "Open Apple Voice Memos at least once on this Mac (with iCloud enabled) and refresh.";
+"voiceMemos.panel.message" = "Select Apple Voice Memos' Recordings folder to grant VoiceLog read access.";
+"voiceMemos.permission.body" = "macOS protects Apple Voice Memos' data folder. Choose the Recordings folder once below, or grant Full Disk Access in System Settings.";
+"voiceMemos.subtitle" = "Pick recordings synced from iPhone or Mac Voice Memos to transcribe right away";
+"가져와서 전사하기" = "Import & Transcribe";
+"미가져온 항목만" = "Not Imported Only";
+"미리듣기" = "Preview";
+"미리듣기 중지" = "Stop Preview";
+"새로고침" = "Refresh";
+"음성 메모 검색" = "Search Voice Memos";
+"음성 메모 목록을 불러오는 중…" = "Loading Voice Memos…";
+"음성 메모 폴더 선택…" = "Choose Voice Memos Folder…";
+"음성 메모 폴더를 찾을 수 없습니다" = "Voice Memos Folder Not Found";
+"이미 가져옴" = "Imported";
+"전체 디스크 접근 권한 열기" = "Open Full Disk Access";
+"폴더 선택" = "Choose Folder";
+"표시할 음성 메모가 없습니다" = "No Voice Memos to Show";
