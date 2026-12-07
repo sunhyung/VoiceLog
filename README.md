@@ -10,7 +10,7 @@ A native macOS meeting recorder, transcriber, and speaker diarization app. Every
 |---|---|
 | **Recording** | Dual-track microphone + system audio (or per-app audio) capture, live meeting scratchpad, opt-in video-call start detection & notifications, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
 | **Transcription** | 3 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
-| **Speakers** | Automatic diarization + speaker merging, per-segment reassignment, opt-in macOS Calendar title & 1-click attendee rename suggestions, mid-sentence split detector (see real-world limits below) |
+| **Speakers** | Automatic diarization + **local voiceprint library** (enroll speakers once, auto-match across future meetings), speaker merging, per-segment reassignment, opt-in macOS Calendar title & 1-click attendee rename suggestions, mid-sentence split detector (see real-world limits below) |
 | **Import** | Audio/video files, video URLs via `yt-dlp`, automatic watch-folder ingestion |
 | **Review & Edit** | Docked mini player with waveform seek bar (1x–2x speed, `←/→` 5s jump), personal meeting memo scratchpad, tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
 | **Export** | Markdown, Plain Text, SRT, VTT, FCPXML, HTML, JSON, CSV, PDF, Word (`.docx`), Obsidian vault (with tags & memo), generic webhooks |

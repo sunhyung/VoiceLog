@@ -521,3 +521,17 @@
 "자동 저장됨" = "Saved";
 "작성한 메모가 있습니다" = "You have meeting notes";
 "저장 중…" = "Saving…";
+
+/* Speaker Voiceprint Library */
+"settings.voiceprints.empty" = "No voiceprints enrolled yet. Open the ‘…’ menu beside any speaker name in a transcript and choose ‘Save Voiceprint’ to auto-identify them in future meetings.";
+"settings.voiceprints.hint" = "Voiceprints (WeSpeaker embeddings) stay strictly on this Mac and automatically name matching speakers in future recordings.";
+"voiceprint.enrolled.toast" = "Saved voiceprint for ‘%@’";
+"voiceprint.matched.toast" = "Matched %d speaker(s) automatically";
+"voiceprint.noMatch.toast" = "No saved voiceprints matched";
+"voiceprint.sampleCount" = "%d meeting(s)";
+"음성 프로필 삭제" = "Delete voiceprint";
+"음성 프로필 업데이트" = "Update Voiceprint";
+"음성 프로필로 기억하기" = "Save Voiceprint";
+"저장된 음성 프로필로 자동 매칭" = "Auto-Match Saved Voiceprints";
+"참석자 음성 프로필·이름 추천·합치기" = "Voiceprint, calendar suggestions & merge";
+"화자 음성 프로필" = "Speaker Voiceprints";

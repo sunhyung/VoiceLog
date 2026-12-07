@@ -35,6 +35,7 @@ struct TranscriptView: View {
     @State private var findDraft = ""
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
+    @State private var voiceprintFeedback: String?
     @State private var isAddingTag = false
     @State private var newTagDraft = ""
     @FocusState private var isFindFocused: Bool
@@ -682,32 +683,58 @@ struct TranscriptView: View {
         let suggested = unusedSuggestedSpeakers
         return SpeakerFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
             ForEach(recording.speakers) { speaker in
-                // The merge control lives on the chip itself as a visible menu, not a
-                // right-click: this chip is mostly a TextField, and on macOS a
-                // right-click there opens the field editor's cut/copy/paste menu.
-                SpeakerNameField(
-                    speaker: speaker,
-                    mergeTargets: recording.speakers.filter { $0.id != speaker.id },
-                    suggestedNames: suggested,
-                    onCommit: { newName in
-                        Task {
-                            await model.renameSpeaker(
-                                withID: speaker.id, in: recording, to: newName)
-                        }
-                    },
-                    onMerge: { other in
-                        Task {
-                            await model.mergeSpeaker(
-                                withID: speaker.id, into: other.id, in: recording)
-                        }
-                    })
+                speakerField(for: speaker, suggested: suggested)
             }
         }
         .help(L10n.tr("speaker.legend.help"))
     }
 
+    private func speakerField(for speaker: Speaker, suggested: [String]) -> some View {
+        let canEnroll = speaker.embedding != nil && speaker.id != Speaker.localUserID
+        let isEnrolled = model.voiceprints.profile(named: speaker.displayName) != nil
+        return SpeakerNameField(
+            speaker: speaker,
+            mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+            suggestedNames: suggested,
+            canEnrollVoiceprint: canEnroll,
+            isVoiceprintEnrolled: isEnrolled,
+            onCommit: { newName in
+                Task {
+                    await model.renameSpeaker(
+                        withID: speaker.id, in: recording, to: newName)
+                }
+            },
+            onMerge: { other in
+                Task {
+                    await model.mergeSpeaker(
+                        withID: speaker.id, into: other.id, in: recording)
+                }
+            },
+            onEnrollVoiceprint: { name in
+                Task {
+                    if name != speaker.displayName {
+                        await model.renameSpeaker(withID: speaker.id, in: recording, to: name)
+                    }
+                    if await model.enrollVoiceprint(for: speaker, named: name) {
+                        showVoiceprintFeedback(L10n.tr("voiceprint.enrolled.toast", name))
+                    }
+                }
+            })
+    }
+
+    private func showVoiceprintFeedback(_ message: String) {
+        voiceprintFeedback = message
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if voiceprintFeedback == message { voiceprintFeedback = nil }
+        }
+    }
+
     private var speakerManagerPopover: some View {
         let suggested = unusedSuggestedSpeakers
+        let hasMatchableEmbeddings = recording.speakers.contains {
+            $0.id != Speaker.localUserID && $0.embedding != nil
+        }
         return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.tr("참석자 관리 (%d명)", recording.speakers.count))
                 .font(.headline)
@@ -718,27 +745,37 @@ struct TranscriptView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(recording.speakers) { speaker in
-                        SpeakerNameField(
-                            speaker: speaker,
-                            mergeTargets: recording.speakers.filter { $0.id != speaker.id },
-                            suggestedNames: suggested,
-                            onCommit: { newName in
-                                Task {
-                                    await model.renameSpeaker(
-                                        withID: speaker.id, in: recording, to: newName)
-                                }
-                            },
-                            onMerge: { other in
-                                Task {
-                                    await model.mergeSpeaker(
-                                        withID: speaker.id, into: other.id, in: recording)
-                                }
-                            })
+                        speakerField(for: speaker, suggested: suggested)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 260)
+
+            if let feedback = voiceprintFeedback {
+                Label(feedback, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !model.voiceprints.profiles.isEmpty && hasMatchableEmbeddings {
+                Divider()
+                Button {
+                    Task {
+                        let count = await model.applyVoiceprints(to: recording)
+                        showVoiceprintFeedback(
+                            count > 0
+                                ? L10n.tr("voiceprint.matched.toast", count)
+                                : L10n.tr("voiceprint.noMatch.toast"))
+                    }
+                } label: {
+                    Label(L10n.tr("저장된 음성 프로필로 자동 매칭"), systemImage: "person.wave.2")
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+            }
 
             if !suggested.isEmpty {
                 Divider()
@@ -754,7 +791,7 @@ struct TranscriptView: View {
             }
         }
         .padding(14)
-        .frame(width: 260)
+        .frame(width: 270)
     }
 
     // MARK: - Transcript
@@ -1095,8 +1132,13 @@ private struct SpeakerNameField: View {
     let mergeTargets: [Speaker]
     /// Calendar attendee names not yet assigned to another speaker, offered as 1-click renames.
     var suggestedNames: [String] = []
+    /// True when this speaker has a diarized embedding eligible for voiceprint enrollment.
+    var canEnrollVoiceprint: Bool = false
+    /// True when a voiceprint already exists under this speaker's display name.
+    var isVoiceprintEnrolled: Bool = false
     let onCommit: (String) -> Void
     let onMerge: (Speaker) -> Void
+    var onEnrollVoiceprint: ((String) -> Void)? = nil
 
     @State private var draft: String = ""
     @FocusState private var isFocused: Bool
@@ -1118,8 +1160,26 @@ private struct SpeakerNameField: View {
                 .onChange(of: isFocused) { _, focused in
                     if !focused { commit() }
                 }
-            if !mergeTargets.isEmpty || !suggestedNames.isEmpty {
+            if !mergeTargets.isEmpty || !suggestedNames.isEmpty || canEnrollVoiceprint {
                 Menu {
+                    if canEnrollVoiceprint, let onEnrollVoiceprint {
+                        Button {
+                            let target = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            onEnrollVoiceprint(target.isEmpty ? speaker.displayName : target)
+                        } label: {
+                            Label(
+                                isVoiceprintEnrolled
+                                    ? L10n.tr("음성 프로필 업데이트")
+                                    : L10n.tr("음성 프로필로 기억하기"),
+                                systemImage: isVoiceprintEnrolled
+                                    ? "waveform.badge.checkmark"
+                                    : "waveform.badge.plus"
+                            )
+                        }
+                        if !suggestedNames.isEmpty || !mergeTargets.isEmpty {
+                            Divider()
+                        }
+                    }
                     if !suggestedNames.isEmpty {
                         Section(L10n.tr("캘린더 참석자로 이름 변경")) {
                             ForEach(suggestedNames, id: \.self) { name in
@@ -1147,7 +1207,7 @@ private struct SpeakerNameField: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .accessibilityLabel(L10n.tr("%@ 작업", speaker.displayName))
-                .help(L10n.tr("참석자 이름 추천 및 합치기"))
+                .help(L10n.tr("참석자 음성 프로필·이름 추천·합치기"))
             }
         }
         .padding(.horizontal, 6)

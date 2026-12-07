@@ -44,6 +44,8 @@ public actor MeetingProcessor {
     private let transcriber: any Transcribing
     /// Names and jargon to restore in whatever the recogniser produces.
     private let vocabulary: Vocabulary
+    /// Enrolled colleague voiceprints matched against diarized speaker embeddings.
+    private let voiceprints: VoiceprintLibrary
     /// Set when diarization gave up on a track, so the caller can say so. Read after `process`.
     public private(set) var speakerSeparationNote: SpeakerSeparationNote?
     private let diarization: DiarizationEngine
@@ -65,7 +67,8 @@ public actor MeetingProcessor {
         vocabulary: Vocabulary = Vocabulary(),
         expectedSpeakers: Int? = nil,
         preprocessesAudio: Bool = true,
-        suppressesEcho: Bool = true
+        suppressesEcho: Bool = true,
+        voiceprints: VoiceprintLibrary = VoiceprintLibrary()
     ) {
         self.engine = engine
         self.transcriber = engine.makeTranscriber()
@@ -74,6 +77,7 @@ public actor MeetingProcessor {
         self.expectedSpeakers = expectedSpeakers
         self.preprocessesAudio = preprocessesAudio
         self.suppressesEcho = suppressesEcho
+        self.voiceprints = voiceprints
         self.diarization = DiarizationEngine(expectedSpeakers: expectedSpeakers)
     }
 
@@ -117,12 +121,12 @@ public actor MeetingProcessor {
         _ fileURL: URL,
         speakerIDPrefix: String,
         onProgress: (@Sendable (Double) -> Void)? = nil
-    ) async -> [DiarizedSpan] {
+    ) async -> DiarizationEngine.DiarizationOutput {
         do {
-            let spans = try await diarization.diarize(
+            let output = try await diarization.diarizeWithEmbeddings(
                 fileURL: fileURL, speakerIDPrefix: speakerIDPrefix, onProgress: onProgress)
-            noteIfCollapsedToOneSpeaker(spans)
-            return spans
+            noteIfCollapsedToOneSpeaker(output.spans)
+            return output
         } catch {
             log.warning(
                 """
@@ -134,7 +138,7 @@ public actor MeetingProcessor {
             // it yields a transcript identical in shape to a genuine one-person recording — and
             // a log line is not something the person reading that transcript will ever see.
             speakerSeparationNote = .failed(error.localizedDescription)
-            return []
+            return DiarizationEngine.DiarizationOutput(spans: [])
         }
     }
 
@@ -226,6 +230,8 @@ public actor MeetingProcessor {
             echoAnalysis = .none
         }
 
+        var embeddingsBySpeakerID: [String: [Float]] = [:]
+
         var micSegments: [TranscriptSegment] = []
         if let micURL = audibleMicURL {
             let (echoMaskedURL, cleanupEcho) = maskEchoIfNeeded(micURL, analysis: echoAnalysis)
@@ -245,7 +251,9 @@ public actor MeetingProcessor {
                 var spans: [DiarizedSpan] = []
                 if diarizesMicrophoneTrack {
                     onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.3))
-                    spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "room")
+                    let diarized = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "room")
+                    spans = diarized.spans
+                    embeddingsBySpeakerID.merge(diarized.embeddingsBySpeakerID) { _, new in new }
                 }
 
                 micSegments = TranscriptMerger.merge(
@@ -267,13 +275,14 @@ public actor MeetingProcessor {
             let words = VocabularyCorrection.apply(transcribed, vocabulary: vocabulary)
 
             onProgress?(Progress(stage: .identifyingSpeakers, fraction: 0.65))
-            let spans = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "system") { fraction in
+            let diarized = await diarizeOrGiveUp(audioURL, speakerIDPrefix: "system") { fraction in
                 onProgress?(
                     Progress(stage: .identifyingSpeakers, fraction: 0.65 + 0.3 * fraction))
             }
+            embeddingsBySpeakerID.merge(diarized.embeddingsBySpeakerID) { _, new in new }
 
             systemSegments = TranscriptMerger.merge(
-                words: words, with: spans, track: .system,
+                words: words, with: diarized.spans, track: .system,
                 fallbackSpeakerID: "system-1")
         }
 
@@ -294,7 +303,15 @@ public actor MeetingProcessor {
         if !systemSegments.isEmpty { groups.append(systemSegments) }
 
         onProgress?(Progress(stage: .assembling, fraction: 0.97))
-        let output = TranscriptAssembly.combine(groups, localUserName: localUserName)
+        var output = TranscriptAssembly.combine(
+            groups,
+            localUserName: localUserName,
+            embeddingsBySpeakerID: embeddingsBySpeakerID)
+        // Skip automatic voiceprint naming if diarization collapsed a multi-speaker call into
+        // one cluster, so a single person's name is never stamped onto everyone's lines.
+        if speakerSeparationNote != .collapsedToOneSpeaker, !voiceprints.profiles.isEmpty {
+            output.speakers = voiceprints.applyingMatches(to: output.speakers)
+        }
         onProgress?(Progress(stage: .assembling, fraction: 1.0))
 
         log.info(

@@ -15,7 +15,8 @@ public enum TranscriptAssembly {
     /// - Returns: Segments in time order, and the speakers referenced by them.
     public static func combine(
         _ groups: [[TranscriptSegment]],
-        localUserName: String
+        localUserName: String,
+        embeddingsBySpeakerID: [String: [Float]] = [:]
     ) -> Output {
         let segments =
             groups
@@ -45,7 +46,8 @@ public enum TranscriptAssembly {
                 speakers.append(
                     Speaker(
                         id: segment.speakerID, displayName: L10n.tr("참석자 %d", remoteCount),
-                        track: segment.track, colorIndex: speakers.count))
+                        track: segment.track, colorIndex: speakers.count,
+                        embedding: embeddingsBySpeakerID[segment.speakerID]))
             }
         }
 

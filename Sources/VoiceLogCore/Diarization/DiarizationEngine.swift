@@ -182,6 +182,18 @@ public final class DiarizationEngine: @unchecked Sendable {
         try await manager.prepareModels()
     }
 
+    /// Result of diarizing one track, pairing chronological spans with L2-normalized per-speaker
+    /// WeSpeaker embeddings keyed by VoiceLog's renumbered speaker IDs.
+    public struct DiarizationOutput: Sendable {
+        public let spans: [DiarizedSpan]
+        public let embeddingsBySpeakerID: [String: [Float]]
+
+        public init(spans: [DiarizedSpan], embeddingsBySpeakerID: [String: [Float]] = [:]) {
+            self.spans = spans
+            self.embeddingsBySpeakerID = embeddingsBySpeakerID
+        }
+    }
+
     /// - Parameters:
     ///   - fileURL: A mono 16 kHz WAV track, as written by ``TrackWriter``.
     ///   - speakerIDPrefix: Prefix for generated speaker identifiers, e.g. `"system"` yields
@@ -193,6 +205,18 @@ public final class DiarizationEngine: @unchecked Sendable {
         speakerIDPrefix: String,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> [DiarizedSpan] {
+        try await diarizeWithEmbeddings(
+            fileURL: fileURL, speakerIDPrefix: speakerIDPrefix, onProgress: onProgress
+        ).spans
+    }
+
+    /// Diarizes `fileURL` and returns both chronological spans and L2-normalized embeddings
+    /// per speaker from FluidAudio's `speakerDatabase`.
+    public func diarizeWithEmbeddings(
+        fileURL: URL,
+        speakerIDPrefix: String,
+        onProgress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> DiarizationOutput {
         let result = try await manager.process(fileURL) { processed, total in
             guard total > 0 else { return }
             onProgress?(Double(processed) / Double(total))
@@ -222,9 +246,22 @@ public final class DiarizationEngine: @unchecked Sendable {
                         end: TimeInterval(segment.endTimeSeconds))))
         }
 
+        // Normalize per-speaker mean embeddings (FluidAudio averages unit chunk embeddings
+        // without re-normalizing the centroid).
+        var embeddingsBySpeakerID: [String: [Float]] = [:]
+        if let database = result.speakerDatabase {
+            for (rawID, normalizedLabel) in labels {
+                if let rawEmbedding = database[rawID],
+                    let unit = VoiceprintMath.normalize(rawEmbedding)
+                {
+                    embeddingsBySpeakerID[normalizedLabel] = unit
+                }
+            }
+        }
+
         log.info(
-            "Diarized \(fileURL.lastPathComponent): \(labels.count) speaker(s), \(spans.count) span(s)."
+            "Diarized \(fileURL.lastPathComponent): \(labels.count) speaker(s), \(spans.count) span(s), \(embeddingsBySpeakerID.count) embedding(s)."
         )
-        return spans
+        return DiarizationOutput(spans: spans, embeddingsBySpeakerID: embeddingsBySpeakerID)
     }
 }

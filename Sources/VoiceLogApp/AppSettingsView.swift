@@ -235,6 +235,28 @@ struct AppSettingsView: View {
                 }
             }
 
+            Section(L10n.tr("화자 음성 프로필")) {
+                if model.voiceprints.profiles.isEmpty {
+                    Text(L10n.tr("settings.voiceprints.empty"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.voiceprints.profiles) { profile in
+                        VoiceprintProfileRow(
+                            profile: profile,
+                            onRename: { newName in
+                                Task { await model.renameVoiceprint(id: profile.id, to: newName) }
+                            },
+                            onDelete: {
+                                Task { await model.deleteVoiceprint(id: profile.id) }
+                            })
+                    }
+                    Text(L10n.tr("settings.voiceprints.hint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             Section(L10n.tr("전사 완료 후 AI 자동 실행")) {
                 Toggle(L10n.tr("AI 자동 제목 생성"), isOn: $intelligence.autoGenerateTitle)
                 Toggle(L10n.tr("AI 자동 요약 실행"), isOn: $intelligence.autoSummarize)
@@ -408,6 +430,55 @@ struct AppSettingsView: View {
         panel.message = L10n.tr("이 폴더에 들어오는 오디오·비디오 파일이 자동으로 전사됩니다.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         model.setWatchFolder(url)
+    }
+}
+
+private struct VoiceprintProfileRow: View {
+    let profile: VoiceprintProfile
+    let onRename: (String) -> Void
+    let onDelete: () -> Void
+
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "person.wave.2.fill")
+                .font(.caption)
+                .foregroundStyle(Color.accentColor)
+            TextField(L10n.tr("이름"), text: $draft)
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .onSubmit { commit() }
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { commit() }
+                }
+            Spacer()
+            Text(L10n.tr("voiceprint.sampleCount", profile.sampleCount))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button(role: .destructive, action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .help(L10n.tr("삭제"))
+            .accessibilityLabel(L10n.tr("음성 프로필 삭제"))
+        }
+        .onAppear { draft = profile.name }
+        .onChange(of: profile.name) { _, newName in
+            if !isFocused { draft = newName }
+        }
+    }
+
+    private func commit() {
+        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            draft = profile.name
+            return
+        }
+        guard trimmed != profile.name else { return }
+        onRename(trimmed)
     }
 }
 

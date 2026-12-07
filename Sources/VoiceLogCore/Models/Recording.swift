@@ -245,12 +245,49 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// undo the naming already done.
     public func mergingSpeaker(withID id: String, into targetID: String) -> Recording {
         guard id != targetID,
-            speakers.contains(where: { $0.id == id }),
-            speakers.contains(where: { $0.id == targetID })
+            let source = speakers.first(where: { $0.id == id }),
+            let target = speakers.first(where: { $0.id == targetID })
         else { return self }
 
+        // Combine speaker embeddings weighted by spoken duration so merging an over-split
+        // speaker produces a cleaner voiceprint before the user enrolls it.
+        let mergedEmbedding: [Float]?
+        switch (target.embedding, source.embedding) {
+        case (let targetEmb?, let sourceEmb?):
+            let targetDur = Float(
+                max(
+                    1.0,
+                    segments.filter { $0.speakerID == targetID }.reduce(0) {
+                        $0 + $1.range.duration
+                    }))
+            let sourceDur = Float(
+                max(
+                    1.0,
+                    segments.filter { $0.speakerID == id }.reduce(0) {
+                        $0 + $1.range.duration
+                    }))
+            mergedEmbedding =
+                VoiceprintMath.merge(
+                    existing: targetEmb, weight: targetDur,
+                    incoming: sourceEmb, incomingWeight: sourceDur) ?? targetEmb
+        case (let targetEmb?, nil):
+            mergedEmbedding = targetEmb
+        case (nil, let sourceEmb?):
+            mergedEmbedding = sourceEmb
+        case (nil, nil):
+            mergedEmbedding = nil
+        }
+
         var copy = self
-        copy.speakers.removeAll { $0.id == id }
+        copy.speakers = speakers.compactMap { speaker in
+            if speaker.id == id { return nil }
+            if speaker.id == targetID {
+                var updated = speaker
+                updated.embedding = mergedEmbedding
+                return updated
+            }
+            return speaker
+        }
         copy.segments = segments.map { segment in
             guard segment.speakerID == id else { return segment }
             var moved = segment
@@ -258,6 +295,27 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
             return moved
         }
         return copy
+    }
+
+    /// Renames any speakers whose embeddings match `library` above `threshold`.
+    public func applyingVoiceprints(
+        _ library: VoiceprintLibrary,
+        threshold: Float = VoiceprintLibrary.defaultSimilarityThreshold
+    ) -> (recording: Recording, matchedCount: Int) {
+        let matches = library.match(speakers: speakers, threshold: threshold)
+        guard !matches.isEmpty else { return (self, 0) }
+        var copy = self
+        var changed = 0
+        copy.speakers = speakers.map { speaker in
+            guard let matched = matches[speaker.id] else { return speaker }
+            var updated = speaker
+            if updated.displayName != matched.profileName {
+                updated.displayName = matched.profileName
+                changed += 1
+            }
+            return updated
+        }
+        return (copy, changed)
     }
 
     public func updatingSegment(withID id: UUID, text newText: String) -> Recording {

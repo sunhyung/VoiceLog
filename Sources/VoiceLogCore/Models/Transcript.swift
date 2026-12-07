@@ -83,14 +83,27 @@ public struct Speaker: Identifiable, Codable, Hashable, Sendable {
     public var track: AudioTrack
     /// Index into the UI palette, so a speaker keeps the same colour across views.
     public var colorIndex: Int
+    /// L2-normalized WeSpeaker embedding produced by diarization for this speaker, if available.
+    ///
+    /// Optional so recordings created before voiceprints existed (and manual or local-mic
+    /// speakers) decode cleanly as `nil`. Kept per-recording so the user can fix/merge speakers
+    /// first and explicitly enroll clean voiceprints into ``VoiceprintLibrary``.
+    public var embedding: [Float]?
 
     public static let localUserID = "me"
 
-    public init(id: String, displayName: String, track: AudioTrack, colorIndex: Int) {
+    public init(
+        id: String,
+        displayName: String,
+        track: AudioTrack,
+        colorIndex: Int,
+        embedding: [Float]? = nil
+    ) {
         self.id = id
         self.displayName = displayName
         self.track = track
         self.colorIndex = colorIndex
+        self.embedding = embedding
     }
 
     public static func localUser(displayName: String = L10n.tr("나")) -> Speaker {

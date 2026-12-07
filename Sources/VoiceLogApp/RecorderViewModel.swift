@@ -36,6 +36,7 @@ final class RecorderViewModel {
     private(set) var availableLocales: [Locale] = []
     private(set) var availableMicrophones: [AudioInputDevice] = []
     private(set) var availableAudioApps: [AudioTargetApp] = []
+    private(set) var voiceprints = VoiceprintLibrary()
     private(set) var modelsReady = false
     /// Why the models are not ready, when they are not. `nil` while a download is genuinely
     /// in flight or has never been attempted — the sidebar distinguishes "downloading" from
@@ -265,6 +266,7 @@ final class RecorderViewModel {
     // MARK: - Collaborators
 
     private let store = RecordingStore()
+    private let voiceprintStore = VoiceprintStore()
     private let log = Logger(subsystem: "app.voicelog", category: "RecorderViewModel")
 
     private var session: CaptureSession?
@@ -353,6 +355,7 @@ final class RecorderViewModel {
     func load() async {
         refreshMicrophones()
         refreshAudioApps()
+        voiceprints = await voiceprintStore.load()
         await refreshRecordings()
         await refreshLocales()
         startWatching()
@@ -558,7 +561,8 @@ final class RecorderViewModel {
                 engine: transcriptionEngine,
                 diarizesMicrophoneTrack: diarizesMicrophoneTrack,
                 vocabulary: vocabulary,
-                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
+                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil,
+                voiceprints: voiceprints)
             let output = try await processor.process(
                 capture: capture, locale: locale
             ) { [weak self] progress in
@@ -637,6 +641,60 @@ final class RecorderViewModel {
     /// Saves the user's personal scratchpad memo for `recording`.
     func updateUserMemo(_ text: String, for recording: Recording) async {
         await persist(recording.updatingUserMemo(text), from: recording)
+    }
+
+    // MARK: - Speaker Voiceprints
+
+    /// Enrolls (or updates) a voiceprint profile from `speaker`'s diarized WeSpeaker embedding.
+    @discardableResult
+    func enrollVoiceprint(for speaker: Speaker, named name: String? = nil) async -> Bool {
+        guard let embedding = speaker.embedding else { return false }
+        let targetName = (name ?? speaker.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !targetName.isEmpty else { return false }
+
+        var updated = voiceprints
+        guard updated.enroll(name: targetName, embedding: embedding) != nil else { return false }
+        do {
+            try await voiceprintStore.save(updated)
+            voiceprints = updated
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func renameVoiceprint(id: UUID, to newName: String) async {
+        var updated = voiceprints
+        updated.rename(id: id, to: newName)
+        guard updated != voiceprints else { return }
+        do {
+            try await voiceprintStore.save(updated)
+            voiceprints = updated
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func deleteVoiceprint(id: UUID) async {
+        var updated = voiceprints
+        updated.delete(id: id)
+        guard updated != voiceprints else { return }
+        do {
+            try await voiceprintStore.save(updated)
+            voiceprints = updated
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Applies saved voiceprints to `recording`'s speakers and persists any matched renames.
+    @discardableResult
+    func applyVoiceprints(to recording: Recording) async -> Int {
+        let (updated, count) = recording.applyingVoiceprints(voiceprints)
+        guard count > 0 else { return 0 }
+        await persist(updated, from: recording)
+        return count
     }
 
     /// Renames one speaker within a recording and saves.
@@ -810,7 +868,8 @@ final class RecorderViewModel {
                 // which is what makes a wrong choice at record time fixable afterwards.
                 diarizesMicrophoneTrack: diarizesMicrophoneTrack,
                 vocabulary: vocabulary,
-                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
+                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil,
+                voiceprints: voiceprints)
             let output = try await processor.process(
                 capture: capture, locale: Locale(identifier: localeIdentifier)
             ) { [weak self] progress in
@@ -1068,7 +1127,8 @@ final class RecorderViewModel {
                 let capture = CaptureResult(systemTrackURL: trackURL, duration: duration)
                 let processor = MeetingProcessor(
                     engine: transcriptionEngine, vocabulary: vocabulary,
-                    expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil)
+                    expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil,
+                    voiceprints: voiceprints)
                 let output = try await processor.process(
                     capture: capture, locale: Locale(identifier: localeIdentifier)
                 ) { [weak self] progress in
