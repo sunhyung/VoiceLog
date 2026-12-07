@@ -4,3 +4,4 @@
 "NSAccessibilityUsageDescription" = "VoiceLog uses Accessibility to detect the system-wide dictation shortcut and insert transcribed text into the active app. This is only requested if you enable Dictation.";
 "NSLocalNetworkUsageDescription" = "VoiceLog connects to AI models (such as Ollama or LM Studio) running on another device on your local network only at the address you configure.";
 "NSCalendarsFullAccessUsageDescription" = "VoiceLog reads your Calendar to suggest the current meeting's title and attendee names for speaker labeling. This is only requested if you enable Calendar integration.";
+"NSRemindersFullAccessUsageDescription" = "VoiceLog accesses Reminders to send action items you choose from your meetings to Apple Reminders. This is only requested when you send an item.";

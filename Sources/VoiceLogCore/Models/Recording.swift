@@ -34,6 +34,39 @@ public struct RecordingChapter: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// A trackable follow-up task extracted from or added to a meeting recording.
+public struct ActionItem: Identifiable, Codable, Hashable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var owner: String?
+    public var dueDateText: String?
+    public var isCompleted: Bool
+    public var sentToReminders: Bool?
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        text: String,
+        owner: String? = nil,
+        dueDateText: String? = nil,
+        isCompleted: Bool = false,
+        sentToReminders: Bool? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanOwner = owner?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.owner = cleanOwner.isEmpty ? nil : cleanOwner
+        let cleanDue = dueDateText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.dueDateText = cleanDue.isEmpty ? nil : cleanDue
+        self.isCompleted = isCompleted
+        self.sentToReminders = sentToReminders
+        self.createdAt = createdAt
+    }
+
+    public var isSentToReminders: Bool { sentToReminders == true }
+}
+
 /// One recorded meeting: its audio tracks, its transcript, and who was in it.
 ///
 /// Track files are stored as *filenames* rather than absolute URLs so a recording folder
@@ -100,6 +133,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     public var bookmarks: [RecordingBookmark]?
     /// AI-generated clickable topic chapters for fast navigation through long meetings.
     public var chapters: [RecordingChapter]?
+    /// Trackable follow-up action items (extracted from AI notes or added manually).
+    public var actionItems: [ActionItem]?
 
     public init(
         id: UUID = UUID(),
@@ -122,7 +157,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         suggestedSpeakers: [String]? = nil,
         userMemo: String? = nil,
         bookmarks: [RecordingBookmark]? = nil,
-        chapters: [RecordingChapter]? = nil
+        chapters: [RecordingChapter]? = nil,
+        actionItems: [ActionItem]? = nil
     ) {
         self.id = id
         self.title = title
@@ -145,6 +181,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.userMemo = userMemo
         self.bookmarks = bookmarks
         self.chapters = chapters
+        self.actionItems = actionItems
     }
 
     /// Convenience accessor treating `nil` as `false`.
@@ -199,6 +236,66 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         let sorted = newChapters.sorted { $0.startTime < $1.startTime }
         var copy = self
         copy.chapters = sorted.isEmpty ? nil : sorted
+        return copy
+    }
+
+    /// Action items tracked for this recording.
+    public var actionItemList: [ActionItem] { actionItems ?? [] }
+
+    public func addingActionItem(
+        text: String,
+        owner: String? = nil,
+        dueDateText: String? = nil
+    ) -> Recording {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return self }
+        var copy = self
+        var list = copy.actionItems ?? []
+        list.append(ActionItem(text: trimmed, owner: owner, dueDateText: dueDateText))
+        copy.actionItems = list
+        return copy
+    }
+
+    public func mergingActionItems(_ incoming: [ActionItem]) -> Recording {
+        guard !incoming.isEmpty else { return self }
+        var copy = self
+        var list = copy.actionItems ?? []
+        var existing = Set(list.map { $0.text.lowercased() })
+        for item in incoming where !item.text.isEmpty {
+            let key = item.text.lowercased()
+            if existing.insert(key).inserted {
+                list.append(item)
+            }
+        }
+        copy.actionItems = list.isEmpty ? nil : list
+        return copy
+    }
+
+    public func togglingActionItem(withID id: UUID) -> Recording {
+        guard var list = actionItems, let idx = list.firstIndex(where: { $0.id == id }) else {
+            return self
+        }
+        list[idx].isCompleted.toggle()
+        var copy = self
+        copy.actionItems = list
+        return copy
+    }
+
+    public func markingActionItemSentToReminders(withID id: UUID) -> Recording {
+        guard var list = actionItems, let idx = list.firstIndex(where: { $0.id == id }) else {
+            return self
+        }
+        list[idx].sentToReminders = true
+        var copy = self
+        copy.actionItems = list
+        return copy
+    }
+
+    public func deletingActionItem(withID id: UUID) -> Recording {
+        guard var list = actionItems else { return self }
+        list.removeAll { $0.id == id }
+        var copy = self
+        copy.actionItems = list.isEmpty ? nil : list
         return copy
     }
 

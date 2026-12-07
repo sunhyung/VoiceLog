@@ -173,6 +173,10 @@ final class RecorderViewModel {
     /// produced from the recorded file afterwards, by the engine they chose.
     private(set) var liveCaption: String = ""
 
+    /// Full accumulated live caption text for the current recording session, used as grounding
+    /// context by the Live Mid-Meeting AI Copilot.
+    private(set) var fullLiveCaption: String = ""
+
     /// Whether to caption while recording.
     var showsLiveCaptions: Bool = true {
         didSet {
@@ -180,6 +184,7 @@ final class RecorderViewModel {
             UserDefaults.standard.set(showsLiveCaptions, forKey: Self.liveCaptionDefaultsKey)
             if !showsLiveCaptions {
                 liveCaption = ""
+                fullLiveCaption = ""
                 Task { await captioner.stop() }
             }
         }
@@ -469,7 +474,10 @@ final class RecorderViewModel {
                 // delays or fails the recording itself.
                 await captioner.start(locale: Locale(identifier: localeIdentifier)) {
                     [weak self] buffer in
-                    Task { @MainActor in self?.liveCaption = buffer.tail(limit: 220) }
+                    Task { @MainActor in
+                        self?.liveCaption = buffer.tail(limit: 220)
+                        self?.fullLiveCaption = buffer.displayText
+                    }
                 }
             }
 
@@ -480,6 +488,7 @@ final class RecorderViewModel {
             self.elapsed = 0
             self.audioLevels = .zero
             self.liveCaption = ""
+            self.fullLiveCaption = ""
             self.phase = .recording
             startTicking(session)
         } catch {
@@ -511,9 +520,20 @@ final class RecorderViewModel {
         do {
             try await session.resume()
             if showsLiveCaptions {
+                let prior = fullLiveCaption
                 await captioner.start(locale: Locale(identifier: localeIdentifier)) {
                     [weak self] buffer in
-                    Task { @MainActor in self?.liveCaption = buffer.tail(limit: 220) }
+                    Task { @MainActor in
+                        self?.liveCaption = buffer.tail(limit: 220)
+                        let fresh = buffer.displayText
+                        if prior.isEmpty {
+                            self?.fullLiveCaption = fresh
+                        } else if fresh.isEmpty {
+                            self?.fullLiveCaption = prior
+                        } else {
+                            self?.fullLiveCaption = prior + "\n" + fresh
+                        }
+                    }
                 }
             }
             phase = .recording
@@ -540,6 +560,7 @@ final class RecorderViewModel {
         let rawMemo = liveMemoDraft
         let capturedBookmarks = liveBookmarks
         self.liveCaption = ""
+        self.fullLiveCaption = ""
         self.audioLevels = .zero
         self.session = nil
         self.activeRecordingID = nil
@@ -688,6 +709,78 @@ final class RecorderViewModel {
 
     func updateChapters(_ chapters: [RecordingChapter], for recording: Recording) async {
         await persist(recording.updatingChapters(chapters), from: recording)
+    }
+
+    // MARK: - Action Items
+
+    var openActionItemCount: Int {
+        recordings.reduce(0) { total, rec in
+            total + rec.actionItemList.filter { !$0.isCompleted }.count
+        }
+    }
+
+    func addActionItem(
+        text: String,
+        owner: String? = nil,
+        dueDateText: String? = nil,
+        to recording: Recording
+    ) async {
+        await persist(
+            recording.addingActionItem(text: text, owner: owner, dueDateText: dueDateText),
+            from: recording)
+    }
+
+    @discardableResult
+    func mergeActionItems(_ items: [ActionItem], into recording: Recording) async -> Int {
+        let before = recording.actionItemList.count
+        let updated = recording.mergingActionItems(items)
+        let added = updated.actionItemList.count - before
+        guard added > 0 else { return 0 }
+        await persist(updated, from: recording)
+        return added
+    }
+
+    func toggleActionItem(withID id: UUID, in recording: Recording) async {
+        await persist(recording.togglingActionItem(withID: id), from: recording)
+    }
+
+    func markActionItemSentToReminders(withID id: UUID, in recording: Recording) async {
+        await persist(recording.markingActionItemSentToReminders(withID: id), from: recording)
+    }
+
+    func deleteActionItem(withID id: UUID, from recording: Recording) async {
+        await persist(recording.deletingActionItem(withID: id), from: recording)
+    }
+
+    /// Deterministically scans every recording's existing AI notes for checklist / action-item
+    /// lines and merges any newly discovered items into each recording.
+    @discardableResult
+    func harvestActionItemsFromAllNotes() async -> Int {
+        var totalAdded = 0
+        for rec in recordings {
+            let notes = rec.notes ?? []
+            guard !notes.isEmpty else { continue }
+            var extracted: [ActionItem] = []
+            for note in notes {
+                extracted.append(contentsOf: ActionItemExtractor.parseFromMarkdown(note.text))
+            }
+            guard !extracted.isEmpty else { continue }
+            let before = rec.actionItemList.count
+            let updated = rec.mergingActionItems(extracted)
+            let added = updated.actionItemList.count - before
+            guard added > 0 else { continue }
+            do {
+                try await store.save(updated)
+                syncToMarkdownFolderIfEnabled(updated)
+                totalAdded += added
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        if totalAdded > 0 {
+            await refreshRecordings()
+        }
+        return totalAdded
     }
 
     // MARK: - Batch Library Operations

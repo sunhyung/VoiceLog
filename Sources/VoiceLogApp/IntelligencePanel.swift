@@ -27,6 +27,7 @@ struct IntelligencePanel: View {
     @State private var question = ""
     @State private var isShowingSettings = false
     @State private var copiedNoteID: UUID?
+    @State private var actionExtractToast: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -296,6 +297,11 @@ struct IntelligencePanel: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    if let toast = actionExtractToast {
+                        Label(toast, systemImage: "checklist.checked")
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    }
                     if recording.hasUserMemo, !recording.segments.isEmpty,
                         !(recording.notes ?? []).contains(where: {
                             $0.promptTitle == PromptLibrary.enhanceNotes.title
@@ -358,6 +364,11 @@ struct IntelligencePanel: View {
                     generateChapters()
                 } label: {
                     Label(L10n.tr("챕터 목차 생성"), systemImage: "list.bullet.indent")
+                }
+                Button {
+                    extractActionItems()
+                } label: {
+                    Label(L10n.tr("액션 아이템 추출"), systemImage: "checklist.checked")
                 }
             } label: {
                 Label(L10n.tr("프롬프트"), systemImage: "wand.and.stars")
@@ -663,6 +674,21 @@ struct IntelligencePanel: View {
         Task {
             if let chapters = await intelligence.generateChapters(for: recording) {
                 await model.updateChapters(chapters, for: recording)
+            }
+        }
+    }
+
+    private func extractActionItems() {
+        Task {
+            if let items = await intelligence.extractActionItems(for: recording) {
+                let added = await model.mergeActionItems(items, into: recording)
+                let msg =
+                    added > 0
+                    ? L10n.tr("actions.extractAI.added", added)
+                    : L10n.tr("actions.harvest.none")
+                actionExtractToast = msg
+                try? await Task.sleep(for: .seconds(4))
+                if actionExtractToast == msg { actionExtractToast = nil }
             }
         }
     }

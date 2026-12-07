@@ -124,6 +124,12 @@ struct AppCommands: Commands {
             .keyboardShortcut("k", modifiers: [.command, .shift])
             .disabled(windowState == nil)
 
+            Button(L10n.tr("전체 액션 아이템…")) {
+                windowState?.isShowingActionItems = true
+            }
+            .keyboardShortcut("t", modifiers: [.command, .shift])
+            .disabled(windowState == nil)
+
             Divider()
         }
 

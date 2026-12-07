@@ -41,6 +41,9 @@ final class WindowState {
     /// Whether the Apple Voice Memos importer sheet (`⇧⌘I`) is presented.
     var isShowingVoiceMemos = false
 
+    /// Whether the unified Action Items dashboard (`⇧⌘T`) is presented.
+    var isShowingActionItems = false
+
     var isSidebarVisible: Bool { columnVisibility != .detailOnly }
 
     func toggleSidebar() {

@@ -35,6 +35,7 @@ struct TranscriptView: View {
     @State private var findDraft = ""
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
+    @State private var isShowingInsights = false
     @State private var voiceprintFeedback: String?
     @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
@@ -353,6 +354,27 @@ struct TranscriptView: View {
                     .help(L10n.tr("참석자 이름 수정 및 합치기"))
                     .popover(isPresented: $isManagingSpeakers, arrowEdge: .bottom) {
                         speakerManagerPopover
+                    }
+                }
+
+                if !recording.segments.isEmpty {
+                    Text("·")
+                    Button {
+                        isShowingInsights.toggle()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chart.bar.xaxis")
+                                .font(.caption)
+                            Text(L10n.tr("insights.button"))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.45), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr("insights.button.help"))
+                    .popover(isPresented: $isShowingInsights, arrowEdge: .bottom) {
+                        meetingInsightsPopover
                     }
                 }
             }
@@ -798,14 +820,133 @@ struct TranscriptView: View {
         }
     }
 
+    private var meetingInsightsPopover: some View {
+        let insights = MeetingInsights.analyze(recording)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label(L10n.tr("insights.title"), systemImage: "chart.bar.xaxis")
+                    .font(.headline)
+                Spacer()
+                Text(L10n.tr("insights.speakingDensity", Int((insights.speakingRatio * 100).rounded())))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(.quaternary.opacity(0.5), in: .capsule)
+            }
+
+            if !insights.speakers.isEmpty {
+                talkRatioBar(for: insights.speakers)
+                    .frame(height: 12)
+                    .clipShape(Capsule())
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(insights.speakers) { stat in
+                            insightSpeakerRow(stat)
+                        }
+                    }
+                }
+                .frame(maxHeight: 240)
+            }
+
+            Divider()
+
+            HStack(spacing: 12) {
+                insightMetric(
+                    label: L10n.tr("insights.metric.spoken"),
+                    value: shortDuration(insights.totalSpokenDuration))
+                insightMetric(
+                    label: L10n.tr("insights.metric.turns"),
+                    value: L10n.tr("insights.turnsCount", insights.totalTurns))
+                insightMetric(
+                    label: L10n.tr("insights.metric.words"),
+                    value: "\(insights.totalWords)")
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    private func talkRatioBar(for stats: [SpeakerTalkStats]) -> some View {
+        GeometryReader { geo in
+            HStack(spacing: 2) {
+                ForEach(stats) { stat in
+                    let width = max(4, geo.size.width * CGFloat(stat.share))
+                    Rectangle()
+                        .fill(SpeakerPalette.color(for: stat.colorIndex))
+                        .frame(width: width)
+                }
+            }
+        }
+    }
+
+    private func insightSpeakerRow(_ stat: SpeakerTalkStats) -> some View {
+        let pct = Int((stat.share * 100).rounded())
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(SpeakerPalette.color(for: stat.colorIndex))
+                    .frame(width: 8, height: 8)
+                Text(stat.displayName)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
+                Spacer()
+                Text("\(pct)%")
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                Text(shortDuration(stat.spokenDuration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 46, alignment: .trailing)
+            }
+            HStack(spacing: 10) {
+                Text(L10n.tr("insights.turnsCount", stat.turnCount))
+                Text("·")
+                Text(L10n.tr("insights.avgTurn", shortDuration(stat.averageTurnDuration)))
+                if stat.wordCount > 0 {
+                    Text("·")
+                    Text(L10n.tr("insights.wordsCount", stat.wordCount))
+                }
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 14)
+        }
+    }
+
+    private func insightMetric(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.caption.weight(.semibold).monospacedDigit())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func shortDuration(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds.rounded()))
+        let mins = total / 60
+        let secs = total % 60
+        if mins == 0 { return L10n.tr("insights.secondsShort", secs) }
+        return String(format: "%d:%02d", mins, secs)
+    }
+
     private var speakerManagerPopover: some View {
         let suggested = unusedSuggestedSpeakers
+        let insights = MeetingInsights.analyze(recording)
         let hasMatchableEmbeddings = recording.speakers.contains {
             $0.id != Speaker.localUserID && $0.embedding != nil
         }
         return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.tr("참석자 관리 (%d명)", recording.speakers.count))
                 .font(.headline)
+            if insights.speakers.count >= 2 {
+                talkRatioBar(for: insights.speakers)
+                    .frame(height: 8)
+                    .clipShape(Capsule())
+            }
             Text(L10n.tr("speaker.manager.hint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)

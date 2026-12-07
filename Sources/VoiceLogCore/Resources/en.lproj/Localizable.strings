@@ -623,3 +623,82 @@
 "전체 디스크 접근 권한 열기" = "Open Full Disk Access";
 "폴더 선택" = "Choose Folder";
 "표시할 음성 메모가 없습니다" = "No Voice Memos to Show";
+
+/* Live Mid-Meeting AI Copilot */
+"방금 무슨 얘기 했지?" = "What Did I Just Miss?";
+"지금까지 핵심 정리" = "Summarize So Far";
+"질문" = "Ask";
+"copilot.button" = "AI Copilot";
+"copilot.help" = "Quickly catch up or ask a question using live captions and your notes without interrupting recording.";
+"copilot.help.notReady" = "Configure an AI provider in Settings › AI Provider first.";
+"copilot.mode.recentCatchup" = "What Did I Just Miss? (Recent)";
+"copilot.mode.meetingSoFar" = "Summarize Meeting So Far";
+"copilot.mode.askCustom" = "Ask a Custom Question…";
+"copilot.custom.placeholder" = "Ask about the live meeting (e.g. What deadline was agreed?)";
+"copilot.error.noContext" = "No live captions or notes yet. Enable live captions and try again in a moment.";
+"prompt.liveCopilot.system" = "You are a concise live mid-meeting AI copilot. Answer solely from the provided live captions and user notes in clear bullet points with no filler.";
+"prompt.liveCopilot.recentCatchup" = "Summarize what was just discussed in 3–4 short bullet points, highlighting any decisions or open questions I shouldn't miss.";
+"prompt.liveCopilot.meetingSoFar" = "Summarize the key topics, decisions, and open issues from the meeting so far in concise bullet points.";
+"prompt.liveCopilot.custom" = "Using the live meeting captions and notes below, concisely answer: %@";
+
+/* Unified Action Items Dashboard & Apple Reminders */
+"액션 아이템 추출" = "Extract Action Items";
+"액션 아이템 추출 중…" = "Extracting action items…";
+"전사된 내용이 없어 액션 아이템을 추출할 수 없습니다." = "There is no transcript to extract action items from.";
+"전체 액션 아이템" = "All Action Items";
+"전체 액션 아이템 (⇧⌘T)" = "All Action Items (⇧⌘T)";
+"전체 액션 아이템…" = "All Action Items…";
+"prompt.extractActions.system" = "You extract concrete, actionable tasks from meeting transcripts. Never invent items not grounded in the transcript.";
+"prompt.extractActions.template" = "Extract only concrete action items from the transcript below. Output one item per line strictly in the format `OWNER | TASK | DUE` (use `-` when owner or due date is unspecified). Do not include any preamble or extra commentary.\n\n{{transcript}}";
+"actions.sheet.title" = "All Action Items";
+"actions.sheet.subtitle" = "Track follow-ups across every meeting and send them to Apple Reminders in one click.";
+"actions.openCount" = "%d open";
+"actions.filter.open" = "Open";
+"actions.filter.all" = "All";
+"actions.filter.completed" = "Done";
+"actions.search.placeholder" = "Search tasks, owners, or meetings";
+"actions.harvest.button" = "Collect from AI Notes";
+"actions.harvest.help" = "Instantly scan existing AI notes across all recordings for checklists and action items without calling an LLM.";
+"actions.harvest.added" = "Collected %d new action item(s) from AI notes.";
+"actions.harvest.none" = "No new action items found.";
+"actions.extractAI.button" = "AI Extract Current";
+"actions.extractAI.help" = "Use AI to extract action items from “%@”.";
+"actions.extractAI.added" = "Added %d new action item(s).";
+"actions.owner.all" = "All Owners";
+"actions.empty.title" = "No action items yet";
+"actions.empty.filtered" = "No action items match your filter";
+"actions.empty.hint" = "Click “Collect from AI Notes” or “AI Extract Current” above, or add a task manually below.";
+"actions.openMeeting" = "Jump to Meeting";
+"actions.reminders.send" = "Reminders";
+"actions.reminders.sent" = "In Reminders";
+"actions.reminders.help" = "Add to your default Apple Reminders list.";
+"actions.reminders.addedToast" = "Added to Apple Reminders.";
+"actions.add.placeholder" = "Add a new action item…";
+"actions.add.ownerPlaceholder" = "Owner (optional)";
+"reminders.error.denied" = "Apple Reminders access is denied. Enable it in System Settings.";
+"reminders.error.noDefaultList" = "Could not find a default list in Apple Reminders.";
+"reminders.note.source" = "Meeting: %@ (%@)";
+"reminders.note.due" = "Due: %@";
+
+/* Global Recording Hotkeys & Floating HUD */
+"hotkeys.error.conflict" = "Some global hotkeys could not be registered. Another app may already be using the same shortcut.";
+"hud.openWindow" = "Open VoiceLog Window";
+"settings.hotkeysHUD.section" = "Global Recording Hotkeys & Floating HUD";
+"settings.hotkeys.toggle" = "Enable Global Recording Hotkeys";
+"settings.hotkeys.list" = "⌃⌥R Start/Stop · ⌃⌥P Pause/Resume · ⌃⌥M Bookmark";
+"settings.hotkeys.hint" = "Control recording from Zoom, Meet, or any app with zero Accessibility permission required.";
+"settings.hud.toggle" = "Show Floating Mini HUD While Recording";
+"settings.hud.hint" = "Displays a compact translucent pill above other apps during recording for elapsed time, bookmarks, pause, and stop.";
+
+/* Speaker Talk-Ratio & Meeting Insights */
+"insights.button" = "Talk Ratio";
+"insights.button.help" = "View per-speaker talk share, duration, turn counts, and speaking density.";
+"insights.title" = "Talk Ratio & Meeting Insights";
+"insights.speakingDensity" = "Speech %d%%";
+"insights.metric.spoken" = "Spoken Time";
+"insights.metric.turns" = "Turns";
+"insights.metric.words" = "Words";
+"insights.turnsCount" = "%d turns";
+"insights.avgTurn" = "avg %@";
+"insights.wordsCount" = "%d words";
+"insights.secondsShort" = "%ds";

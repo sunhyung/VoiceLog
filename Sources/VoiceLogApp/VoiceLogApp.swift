@@ -13,11 +13,17 @@ struct VoiceLogApp: App {
     @State private var updater = UpdateController()
     @State private var meetingMonitor: MeetingMonitor
     @State private var calendar = CalendarService()
+    @State private var reminders = RemindersService()
+    @State private var globalHotkeys: GlobalHotkeysController
+    @State private var floatingHUD: FloatingHUDController
 
     init() {
         let model = RecorderViewModel()
         let intelligence = IntelligenceViewModel()
         let calendar = CalendarService()
+        let reminders = RemindersService()
+        let floatingHUD = FloatingHUDController(model: model)
+        let globalHotkeys = GlobalHotkeysController()
         let meetingMonitor = MeetingMonitor { [weak model] in
             model?.phase.isRecordingOrPaused ?? false
         }
@@ -29,15 +35,33 @@ struct VoiceLogApp: App {
         model.calendarMeetingProvider = { [weak calendar] in
             calendar?.currentMeeting()
         }
-        model.onPhaseChanged = { [weak meetingMonitor] phase in
+        model.onPhaseChanged = { [weak meetingMonitor, weak floatingHUD] phase in
             meetingMonitor?.recorderPhaseDidChange(isRecording: phase.isRecordingOrPaused)
+            floatingHUD?.update(isRecording: phase.isRecordingOrPaused)
         }
         meetingMonitor.onStartRecording = { [weak model] in
             await model?.startRecording()
         }
+        globalHotkeys.onToggleRecording = { [weak model] in
+            guard let model else { return }
+            if model.phase.isRecordingOrPaused {
+                await model.stopRecording()
+            } else if model.phase == .idle {
+                await model.startRecording()
+            }
+        }
+        globalHotkeys.onTogglePause = { [weak model] in
+            await model?.togglePause()
+        }
+        globalHotkeys.onAddBookmark = { [weak model] in
+            model?.addLiveBookmark()
+        }
         _model = State(initialValue: model)
         _intelligence = State(initialValue: intelligence)
         _calendar = State(initialValue: calendar)
+        _reminders = State(initialValue: reminders)
+        _floatingHUD = State(initialValue: floatingHUD)
+        _globalHotkeys = State(initialValue: globalHotkeys)
         _meetingMonitor = State(initialValue: meetingMonitor)
         _dictation = State(
             initialValue: DictationController {
@@ -49,7 +73,7 @@ struct VoiceLogApp: App {
         WindowGroup("VoiceLog", id: "main") {
             ContentView(
                 model: model, intelligence: intelligence, dictation: dictation, updater: updater,
-                meetingMonitor: meetingMonitor, calendar: calendar
+                meetingMonitor: meetingMonitor, calendar: calendar, reminders: reminders
             )
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)
@@ -87,7 +111,8 @@ struct VoiceLogApp: App {
         Settings {
             AppSettingsView(
                 model: model, intelligence: intelligence, dictation: dictation, updater: updater,
-                meetingMonitor: meetingMonitor, calendar: calendar
+                meetingMonitor: meetingMonitor, calendar: calendar,
+                globalHotkeys: globalHotkeys, floatingHUD: floatingHUD
             )
                 .id(model.appLanguage)
                 .environment(\.locale, model.appLanguage.effectiveLocale)

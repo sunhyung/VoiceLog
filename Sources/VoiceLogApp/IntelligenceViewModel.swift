@@ -121,12 +121,20 @@ final class IntelligenceViewModel {
     private(set) var crossMeetingSources: [Recording] = []
     var crossMeetingError: String?
 
+    // MARK: - Live Mid-Meeting Copilot State
+
+    private(set) var isRunningLiveCopilot = false
+    private(set) var liveCopilotTitle = ""
+    private(set) var liveCopilotAnswer = ""
+    var liveCopilotError: String?
+
     // MARK: - Collaborators
 
     private let service = IntelligenceService()
     private let log = Logger(subsystem: "app.voicelog", category: "Intelligence")
     private var runTask: Task<Void, Never>?
     private var crossMeetingTask: Task<Void, Never>?
+    private var liveCopilotTask: Task<Void, Never>?
 
     private static let configurationKey = "VoiceLog.llmConfiguration"
     private static let promptsKey = "VoiceLog.customPrompts"
@@ -355,6 +363,64 @@ final class IntelligenceViewModel {
             return nil
         }
         return chapters
+    }
+
+    /// Extracts structured action items (`ActionItem`) from `recording` using the configured LLM.
+    func extractActionItems(for recording: Recording) async -> [ActionItem]? {
+        guard !isRunning else { return nil }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
+        guard isReady else {
+            errorMessage = notReadyErrorMessage
+            return nil
+        }
+        guard !recording.segments.isEmpty else {
+            errorMessage = L10n.tr("전사된 내용이 없어 액션 아이템을 추출할 수 없습니다.")
+            return nil
+        }
+
+        isRunning = true
+        activeRecordingID = recording.id
+        status = L10n.tr("액션 아이템 추출 중…")
+        streamedText = ""
+        errorMessage = nil
+        runningPromptTitle = ActionItemExtractor.prompt.title
+        defer {
+            isRunning = false
+            status = ""
+            runTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+        var raw = ""
+
+        let task = Task { @MainActor in
+            do {
+                for try await event in service.run(
+                    prompt: ActionItemExtractor.prompt,
+                    on: recording,
+                    configuration: configuration,
+                    apiKey: apiKey)
+                {
+                    switch event {
+                    case .status(let text): self.status = text
+                    case .text(let piece): raw += piece
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                self.errorMessage = error.localizedDescription
+                self.log.error("Action item extraction failed: \(error.localizedDescription)")
+            }
+        }
+        runTask = task
+        await task.value
+
+        guard errorMessage == nil else { return nil }
+        return ActionItemExtractor.parseLLMOutput(raw)
     }
 
     // MARK: - Post-Transcription Automation
@@ -587,6 +653,80 @@ final class IntelligenceViewModel {
         crossMeetingAnswer = ""
         crossMeetingSources = []
         crossMeetingError = nil
+    }
+
+    // MARK: - Live Mid-Meeting AI Copilot
+
+    /// Runs a quick mid-meeting AI catch-up or custom question against the live caption buffer
+    /// and live scratchpad memo without disturbing audio capture.
+    func runLiveCopilot(
+        mode: LiveCopilotMode,
+        captionText: String,
+        memo: String
+    ) async {
+        guard !isRunningLiveCopilot else { return }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
+        guard isReady else {
+            liveCopilotError = notReadyErrorMessage
+            return
+        }
+
+        guard
+            let userPrompt = LiveCopilot.userPrompt(
+                mode: mode,
+                liveCaption: captionText,
+                memo: memo,
+                characterLimit: configuration.provider.recommendedCrossMeetingLimit)
+        else {
+            liveCopilotError = L10n.tr("copilot.error.noContext")
+            return
+        }
+
+        isRunningLiveCopilot = true
+        liveCopilotTitle = mode.displayTitle
+        liveCopilotAnswer = ""
+        liveCopilotError = nil
+        defer {
+            isRunningLiveCopilot = false
+            liveCopilotTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+
+        let task = Task { @MainActor in
+            do {
+                for try await piece in service.streamPrompt(
+                    system: LiveCopilot.systemPrompt,
+                    user: userPrompt,
+                    configuration: configuration,
+                    apiKey: apiKey)
+                {
+                    self.liveCopilotAnswer += piece
+                }
+            } catch is CancellationError {
+            } catch {
+                self.liveCopilotError = error.localizedDescription
+                self.log.error("Live copilot failed: \(error.localizedDescription)")
+            }
+        }
+        liveCopilotTask = task
+        await task.value
+    }
+
+    func cancelLiveCopilot() {
+        liveCopilotTask?.cancel()
+        liveCopilotTask = nil
+    }
+
+    func clearLiveCopilot() {
+        cancelLiveCopilot()
+        liveCopilotTitle = ""
+        liveCopilotAnswer = ""
+        liveCopilotError = nil
     }
 
     // MARK: - Custom prompts

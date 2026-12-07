@@ -169,7 +169,21 @@ public struct IntelligenceService: Sendable {
             languageIdentifier: languageIdentifier, texts: texts, model: configuration.model)
     }
 
-    // MARK: - Cross-Meeting Q&A
+    // MARK: - Cross-Meeting Q&A & Raw Prompt Streaming
+
+    /// Streams an answer for arbitrary system + user prompts (used by Live Copilot).
+    public func streamPrompt(
+        system: String,
+        user: String,
+        configuration: LLMConfiguration,
+        apiKey: String?
+    ) -> AsyncThrowingStream<String, Error> {
+        client.stream(
+            system: system,
+            user: user,
+            configuration: configuration,
+            apiKey: apiKey)
+    }
 
     /// Streams an answer to `question` across multiple meetings packed by ``CrossMeetingContext``.
     public func askAcrossMeetings(

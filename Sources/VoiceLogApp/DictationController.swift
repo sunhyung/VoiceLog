@@ -108,8 +108,20 @@ final class DictationController {
         let context = Unmanaged.passUnretained(self).toOpaque()
         InstallEventHandler(
             GetEventDispatcherTarget(),
-            { _, _, context in
-                guard let context else { return noErr }
+            { _, event, context in
+                guard let event, let context else { return OSStatus(eventNotHandledErr) }
+                var hotKeyID = EventHotKeyID()
+                let status = GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID)
+                guard status == noErr, hotKeyID.signature == DictationController.hotkeySignature else {
+                    return OSStatus(eventNotHandledErr)
+                }
                 // Carbon dispatches hotkeys on the main thread, which is where this object lives.
                 MainActor.assumeIsolated {
                     Unmanaged<DictationController>.fromOpaque(context)

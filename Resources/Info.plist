@@ -65,6 +65,11 @@
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>현재 진행 중인 캘린더 일정의 회의 제목과 참석자 이름을 자동으로 제안하기 위해 캘린더를 읽습니다. 이 기능을 켜지 않으면 요청하지 않습니다.</string>
 
+	<!-- Optional Apple Reminders integration (EventKit): lets the user send extracted
+	     action items to Apple Reminders with one click. Requested only on explicit click. -->
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>회의에서 추출한 액션 아이템을 Apple 미리 알림에 추가하기 위해 미리 알림 접근 권한을 사용합니다. 직접 보내기를 누를 때만 요청합니다.</string>
+
 	<!-- Local model servers speak plain HTTP. Scoped to local hostnames only: connections to
 	     the public internet still require TLS. -->
 	<key>NSAppTransportSecurity</key>

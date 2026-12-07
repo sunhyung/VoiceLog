@@ -8,6 +8,7 @@ struct ContentView: View {
     @Bindable var updater: UpdateController
     @Bindable var meetingMonitor: MeetingMonitor
     @Bindable var calendar: CalendarService
+    @Bindable var reminders: RemindersService
 
     @State private var isDropTargeted = false
     /// Sidebar and sheet state. Owned per-window here and read by the menu bar through
@@ -31,7 +32,8 @@ struct ContentView: View {
         } detail: {
             VStack(spacing: 0) {
                 if model.phase.isRecordingOrPaused {
-                    LiveRecordingMemoBar(model: model, isExpanded: $isLiveMemoExpanded)
+                    LiveRecordingMemoBar(
+                        model: model, intelligence: intelligence, isExpanded: $isLiveMemoExpanded)
                     Divider()
                 }
                 if let recording = model.selectedRecording {
@@ -86,6 +88,15 @@ struct ContentView: View {
         }
         .sheet(isPresented: $windowState.isShowingVoiceMemos) {
             VoiceMemosSheet(model: model)
+        }
+        .sheet(isPresented: $windowState.isShowingActionItems) {
+            ActionItemsSheet(
+                model: model,
+                intelligence: intelligence,
+                reminders: reminders
+            ) { id in
+                model.selectedRecordingID = id
+            }
         }
         // Confirmed rather than done outright: the existing transcript is replaced, and any
         // corrections typed into it or speaker names given to it go with it. Presented here
@@ -195,7 +206,17 @@ struct ContentView: View {
 /// can jot rough keywords or thoughts that AI will expand using the finished transcript.
 private struct LiveRecordingMemoBar: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var intelligence: IntelligenceViewModel
     @Binding var isExpanded: Bool
+
+    @State private var isAskingCustom = false
+    @State private var customQuestion = ""
+
+    private var hasCopilotOutput: Bool {
+        intelligence.isRunningLiveCopilot
+            || !intelligence.liveCopilotAnswer.isEmpty
+            || intelligence.liveCopilotError != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -219,8 +240,11 @@ private struct LiveRecordingMemoBar: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .frame(maxWidth: 260, alignment: .trailing)
+                    .frame(maxWidth: 220, alignment: .trailing)
                 }
+
+                copilotMenu
+
                 Button {
                     model.addLiveBookmark()
                 } label: {
@@ -255,6 +279,14 @@ private struct LiveRecordingMemoBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
+
+            if isAskingCustom {
+                copilotQuestionBar
+            }
+
+            if hasCopilotOutput {
+                copilotResultBox
+            }
 
             if !model.liveBookmarks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -311,6 +343,144 @@ private struct LiveRecordingMemoBar: View {
             }
         }
         .background(Color.accentColor.opacity(0.05))
+    }
+
+    private var copilotMenu: some View {
+        Menu {
+            Button {
+                triggerCopilot(.recentCatchup)
+            } label: {
+                Label(L10n.tr("copilot.mode.recentCatchup"), systemImage: "clock.arrow.circlepath")
+            }
+            Button {
+                triggerCopilot(.meetingSoFar)
+            } label: {
+                Label(L10n.tr("copilot.mode.meetingSoFar"), systemImage: "list.bullet.rectangle")
+            }
+            Divider()
+            Button {
+                isAskingCustom.toggle()
+            } label: {
+                Label(L10n.tr("copilot.mode.askCustom"), systemImage: "questionmark.bubble")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if intelligence.isRunningLiveCopilot {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.caption2.weight(.semibold))
+                }
+                Text(L10n.tr("copilot.button"))
+                    .font(.caption.weight(.medium))
+            }
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.accentColor.opacity(0.14), in: .capsule)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(!intelligence.isReady || intelligence.isRunningLiveCopilot)
+        .help(
+            intelligence.isReady
+                ? L10n.tr("copilot.help")
+                : L10n.tr("copilot.help.notReady"))
+    }
+
+    private var copilotQuestionBar: some View {
+        HStack(spacing: 6) {
+            TextField(L10n.tr("copilot.custom.placeholder"), text: $customQuestion)
+                .textFieldStyle(.roundedBorder)
+                .font(.callout)
+                .onSubmit(submitCustomCopilot)
+            Button(L10n.tr("질문"), action: submitCustomCopilot)
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(
+                    customQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || intelligence.isRunningLiveCopilot)
+            Button {
+                isAskingCustom = false
+                customQuestion = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private var copilotResultBox: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(
+                    intelligence.liveCopilotTitle.isEmpty
+                        ? L10n.tr("copilot.button")
+                        : intelligence.liveCopilotTitle
+                )
+                .font(.caption.weight(.semibold))
+                if intelligence.isRunningLiveCopilot {
+                    ProgressView().controlSize(.mini)
+                }
+                Spacer()
+                if intelligence.isRunningLiveCopilot {
+                    Button(L10n.tr("중지")) {
+                        intelligence.cancelLiveCopilot()
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                } else {
+                    Button {
+                        intelligence.clearLiveCopilot()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if let error = intelligence.liveCopilotError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            } else if !intelligence.liveCopilotAnswer.isEmpty {
+                ScrollView {
+                    MarkdownNoteView(text: intelligence.liveCopilotAnswer)
+                }
+                .frame(maxHeight: 150)
+            }
+        }
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color.accentColor.opacity(0.28), lineWidth: 1)
+        )
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func triggerCopilot(_ mode: LiveCopilotMode) {
+        let caption = model.fullLiveCaption.isEmpty ? model.liveCaption : model.fullLiveCaption
+        let memo = model.liveMemoDraft
+        Task {
+            await intelligence.runLiveCopilot(mode: mode, captionText: caption, memo: memo)
+        }
+    }
+
+    private func submitCustomCopilot() {
+        let q = customQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        customQuestion = ""
+        isAskingCustom = false
+        triggerCopilot(.custom(q))
     }
 
     private var headerTitle: String {
@@ -776,6 +946,30 @@ private struct SidebarView: View {
             .buttonStyle(.plain)
             .help(L10n.tr("전체 회의에 질문하기 (⇧⌘K)"))
             .accessibilityLabel(L10n.tr("전체 회의에 질문하기"))
+
+            Button {
+                windowState.isShowingActionItems = true
+            } label: {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "checklist.checked")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(model.openActionItemCount > 0 ? Color.accentColor : Color.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+                    if model.openActionItemCount > 0 {
+                        Text("\(min(model.openActionItemCount, 99))")
+                            .font(.system(size: 8, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor, in: .capsule)
+                            .offset(x: 4, y: -4)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("전체 액션 아이템 (⇧⌘T)"))
+            .accessibilityLabel(L10n.tr("전체 액션 아이템"))
 
             if !model.recordings.isEmpty {
                 Button {

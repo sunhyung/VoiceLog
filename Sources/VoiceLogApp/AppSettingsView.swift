@@ -14,6 +14,8 @@ struct AppSettingsView: View {
     @Bindable var updater: UpdateController
     @Bindable var meetingMonitor: MeetingMonitor
     @Bindable var calendar: CalendarService
+    @Bindable var globalHotkeys: GlobalHotkeysController
+    @Bindable var floatingHUD: FloatingHUDController
 
     @State private var mcpCopyConfirmation: String?
     @State private var syncConfirmation: String?
@@ -319,6 +321,30 @@ struct AppSettingsView: View {
                     }
                 }
                 Text(L10n.tr("settings.mcp.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(L10n.tr("settings.hotkeysHUD.section")) {
+                Toggle(L10n.tr("settings.hotkeys.toggle"), isOn: $globalHotkeys.isEnabled)
+                if globalHotkeys.isEnabled {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L10n.tr("settings.hotkeys.list"))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let error = globalHotkeys.lastError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Text(L10n.tr("settings.hotkeys.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(L10n.tr("settings.hud.toggle"), isOn: $floatingHUD.isEnabled)
+                Text(L10n.tr("settings.hud.hint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
