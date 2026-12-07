@@ -53,11 +53,15 @@ struct MenuBarLabelView: View {
 /// Quick-control popover opened from the macOS menu bar item.
 struct MenuBarPopoverView: View {
     @Bindable var model: RecorderViewModel
+    @Bindable var meetingMonitor: MeetingMonitor
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if model.phase == .idle, let app = meetingMonitor.detectedApp {
+                detectedCallBanner(for: app)
+            }
             controls
             if !recentRecordings.isEmpty {
                 Divider()
@@ -68,6 +72,42 @@ struct MenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 280)
+    }
+
+    private func detectedCallBanner(for app: DetectedCallApp) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "video.badge.waveform")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(L10n.tr("meetingDetector.banner.title", app.displayName))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                Button {
+                    meetingMonitor.dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.tr("무시"))
+            }
+            Button {
+                meetingMonitor.acceptAndStartRecording()
+            } label: {
+                Label(L10n.tr("녹음 시작"), systemImage: "mic.fill")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .foregroundStyle(Color.white)
+                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(8)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
     }
 
     // MARK: - Header

@@ -106,6 +106,12 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("a", modifiers: [.control, .command])
 
+            Button(L10n.tr("전체 회의에 질문하기…")) {
+                windowState?.isShowingCrossMeetingAsk = true
+            }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .disabled(windowState == nil)
+
             Divider()
         }
 

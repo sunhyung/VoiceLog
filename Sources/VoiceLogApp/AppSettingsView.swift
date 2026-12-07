@@ -12,6 +12,8 @@ struct AppSettingsView: View {
     @Bindable var intelligence: IntelligenceViewModel
     @Bindable var dictation: DictationController
     @Bindable var updater: UpdateController
+    @Bindable var meetingMonitor: MeetingMonitor
+    @Bindable var calendar: CalendarService
 
     @State private var mcpCopyConfirmation: String?
 
@@ -179,6 +181,60 @@ struct AppSettingsView: View {
 
     private var automationTab: some View {
         Form {
+            Section(L10n.tr("화상 회의 자동 감지")) {
+                Toggle(L10n.tr("회의 앱 마이크 사용 시 녹음 알림"), isOn: $meetingMonitor.isEnabled)
+                Text(L10n.tr("settings.meetingDetector.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if meetingMonitor.isEnabled && meetingMonitor.notificationsDenied {
+                    Label(
+                        L10n.tr("settings.meetingDetector.notificationsDenied"),
+                        systemImage: "bell.slash"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                }
+            }
+
+            Section(L10n.tr("캘린더 연동")) {
+                Toggle(
+                    L10n.tr("현재 캘린더 일정으로 제목·참석자 자동 채우기"),
+                    isOn: $calendar.isEnabled)
+                Text(L10n.tr("settings.calendar.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if calendar.isEnabled {
+                    switch calendar.accessState {
+                    case .authorized:
+                        Label(
+                            L10n.tr("캘린더 접근 허용됨"),
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    case .notDetermined:
+                        Button(L10n.tr("캘린더 접근 허용하기")) {
+                            Task { _ = await calendar.requestAccess() }
+                        }
+                        .controlSize(.small)
+                    case .denied:
+                        HStack(spacing: 8) {
+                            Label(
+                                L10n.tr("캘린더 접근 권한 필요"),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            Spacer()
+                            Button(L10n.tr("시스템 설정 열기")) {
+                                calendar.openCalendarPrivacySettings()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+
             Section(L10n.tr("전사 완료 후 AI 자동 실행")) {
                 Toggle(L10n.tr("AI 자동 제목 생성"), isOn: $intelligence.autoGenerateTitle)
                 Toggle(L10n.tr("AI 자동 요약 실행"), isOn: $intelligence.autoSummarize)
@@ -319,6 +375,9 @@ struct AppSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear {
+            calendar.refreshAuthorizationStatus()
+        }
     }
 
     private var mcpBinaryPath: String {

@@ -95,11 +95,20 @@ final class IntelligenceViewModel {
     private(set) var runningPromptTitle = ""
     var errorMessage: String?
 
+    // MARK: - Cross-Meeting Q&A State
+
+    private(set) var isAskingAcrossMeetings = false
+    private(set) var crossMeetingQuestion = ""
+    private(set) var crossMeetingAnswer = ""
+    private(set) var crossMeetingSources: [Recording] = []
+    var crossMeetingError: String?
+
     // MARK: - Collaborators
 
     private let service = IntelligenceService()
     private let log = Logger(subsystem: "app.voicelog", category: "Intelligence")
     private var runTask: Task<Void, Never>?
+    private var crossMeetingTask: Task<Void, Never>?
 
     private static let configurationKey = "VoiceLog.llmConfiguration"
     private static let promptsKey = "VoiceLog.customPrompts"
@@ -400,6 +409,84 @@ final class IntelligenceViewModel {
         status = ""
         runningPromptTitle = ""
         activeRecordingID = nil
+    }
+
+    // MARK: - Cross-Meeting Q&A
+
+    /// Streams an answer to `question` across recordings matched by `scope`.
+    func askAcrossMeetings(
+        question: String,
+        recordings: [Recording],
+        scope: CrossMeetingScope
+    ) async {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isAskingAcrossMeetings else { return }
+        guard isReady else {
+            crossMeetingError =
+                configuration.provider.requiresAPIKey && !hasAPIKey
+                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
+                : LLMError.notConfigured.localizedDescription
+            return
+        }
+
+        let selection = CrossMeetingContext.build(
+            question: trimmed,
+            recordings: recordings,
+            scope: scope)
+
+        guard !selection.recordings.isEmpty, !selection.contextText.isEmpty else {
+            crossMeetingError = L10n.tr("crossMeeting.error.noSources")
+            crossMeetingSources = []
+            return
+        }
+
+        isAskingAcrossMeetings = true
+        crossMeetingQuestion = trimmed
+        crossMeetingAnswer = ""
+        crossMeetingSources = selection.recordings
+        crossMeetingError = nil
+        defer {
+            isAskingAcrossMeetings = false
+            crossMeetingTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+        let contextText = selection.contextText
+
+        let task = Task { @MainActor in
+            do {
+                for try await piece in service.askAcrossMeetings(
+                    question: trimmed,
+                    context: contextText,
+                    configuration: configuration,
+                    apiKey: apiKey)
+                {
+                    self.crossMeetingAnswer += piece
+                }
+            } catch is CancellationError {
+                // Leave partial streamed answer visible on user cancel.
+            } catch {
+                self.crossMeetingError = error.localizedDescription
+                self.log.error("Cross-meeting ask failed: \(error.localizedDescription)")
+            }
+        }
+        crossMeetingTask = task
+        await task.value
+    }
+
+    func cancelCrossMeetingAsk() {
+        crossMeetingTask?.cancel()
+        crossMeetingTask = nil
+    }
+
+    func clearCrossMeetingAsk() {
+        cancelCrossMeetingAsk()
+        crossMeetingQuestion = ""
+        crossMeetingAnswer = ""
+        crossMeetingSources = []
+        crossMeetingError = nil
     }
 
     // MARK: - Custom prompts

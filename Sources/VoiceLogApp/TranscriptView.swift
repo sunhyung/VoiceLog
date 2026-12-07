@@ -667,11 +667,20 @@ struct TranscriptView: View {
             : String(format: "%02d:%02d", minutes, secs)
     }
 
+    /// Calendar attendees stored on the recording that haven't been assigned to a speaker yet.
+    private var unusedSuggestedSpeakers: [String] {
+        guard let suggested = recording.suggestedSpeakers, !suggested.isEmpty else { return [] }
+        let existingNames = Set(
+            recording.speakers.map { $0.displayName.lowercased() })
+        return suggested.filter { !existingNames.contains($0.lowercased()) }
+    }
+
     /// Speaker names are editable in place. For an in-person recording this is the only way
     /// the transcript can gain a "나" — the diarizer separates the voices in a shared room but
     /// cannot know which one is the person holding the Mac.
     private var speakerLegend: some View {
-        SpeakerFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+        let suggested = unusedSuggestedSpeakers
+        return SpeakerFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
             ForEach(recording.speakers) { speaker in
                 // The merge control lives on the chip itself as a visible menu, not a
                 // right-click: this chip is mostly a TextField, and on macOS a
@@ -679,6 +688,7 @@ struct TranscriptView: View {
                 SpeakerNameField(
                     speaker: speaker,
                     mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                    suggestedNames: suggested,
                     onCommit: { newName in
                         Task {
                             await model.renameSpeaker(
@@ -697,7 +707,8 @@ struct TranscriptView: View {
     }
 
     private var speakerManagerPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let suggested = unusedSuggestedSpeakers
+        return VStack(alignment: .leading, spacing: 10) {
             Text(L10n.tr("참석자 관리 (%d명)", recording.speakers.count))
                 .font(.headline)
             Text(L10n.tr("speaker.manager.hint"))
@@ -710,6 +721,7 @@ struct TranscriptView: View {
                         SpeakerNameField(
                             speaker: speaker,
                             mergeTargets: recording.speakers.filter { $0.id != speaker.id },
+                            suggestedNames: suggested,
                             onCommit: { newName in
                                 Task {
                                     await model.renameSpeaker(
@@ -727,6 +739,19 @@ struct TranscriptView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxHeight: 260)
+
+            if !suggested.isEmpty {
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(L10n.tr("캘린더 참석자 추천"), systemImage: "calendar")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(suggested.joined(separator: ", "))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .padding(14)
         .frame(width: 260)
@@ -1068,6 +1093,8 @@ private struct SpeakerNameField: View {
     /// Everyone else in the recording — the merge candidates. Empty when there is nobody
     /// to merge into, and then no merge control is shown.
     let mergeTargets: [Speaker]
+    /// Calendar attendee names not yet assigned to another speaker, offered as 1-click renames.
+    var suggestedNames: [String] = []
     let onCommit: (String) -> Void
     let onMerge: (Speaker) -> Void
 
@@ -1091,13 +1118,25 @@ private struct SpeakerNameField: View {
                 .onChange(of: isFocused) { _, focused in
                     if !focused { commit() }
                 }
-            if !mergeTargets.isEmpty {
+            if !mergeTargets.isEmpty || !suggestedNames.isEmpty {
                 Menu {
-                    // Every other speaker is a candidate, so the question stays "who is
-                    // this really?" rather than a separate merge mode to enter and leave.
-                    ForEach(mergeTargets) { other in
-                        Button(L10n.tr("‘%@’(으)로 합치기", other.displayName)) {
-                            onMerge(other)
+                    if !suggestedNames.isEmpty {
+                        Section(L10n.tr("캘린더 참석자로 이름 변경")) {
+                            ForEach(suggestedNames, id: \.self) { name in
+                                Button(name) {
+                                    draft = name
+                                    onCommit(name)
+                                }
+                            }
+                        }
+                    }
+                    if !mergeTargets.isEmpty {
+                        // Every other speaker is a candidate, so the question stays "who is
+                        // this really?" rather than a separate merge mode to enter and leave.
+                        ForEach(mergeTargets) { other in
+                            Button(L10n.tr("‘%@’(으)로 합치기", other.displayName)) {
+                                onMerge(other)
+                            }
                         }
                     }
                 } label: {
@@ -1107,8 +1146,8 @@ private struct SpeakerNameField: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
-                .accessibilityLabel(L10n.tr("%@ 합치기", speaker.displayName))
-                .help(L10n.tr("다른 참석자와 합치기"))
+                .accessibilityLabel(L10n.tr("%@ 작업", speaker.displayName))
+                .help(L10n.tr("참석자 이름 추천 및 합치기"))
             }
         }
         .padding(.horizontal, 6)

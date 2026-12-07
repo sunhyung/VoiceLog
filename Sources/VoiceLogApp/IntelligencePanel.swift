@@ -396,7 +396,7 @@ struct IntelligencePanel: View {
 
 /// Renders LLM-generated Markdown notes (headings, bullet/numbered lists, inline emphasis/code)
 /// without pulling in a web view or third-party parser.
-private struct MarkdownNoteView: View {
+struct MarkdownNoteView: View {
     let text: String
     var onSeekToTimestamp: ((TimeInterval) -> Void)? = nil
 

@@ -35,6 +35,9 @@ final class WindowState {
     /// Record menu; presented once by `ContentView` so neither path can skip the confirm.
     var isConfirmingReprocess = false
 
+    /// Whether the cross-meeting AI Q&A sheet (`⇧⌘K`) is presented.
+    var isShowingCrossMeetingAsk = false
+
     var isSidebarVisible: Bool { columnVisibility != .detailOnly }
 
     func toggleSidebar() {

@@ -24,7 +24,13 @@ final class RecorderViewModel {
     // MARK: - Observable state
 
     private(set) var recordings: [Recording] = []
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase = .idle {
+        didSet {
+            if phase != oldValue {
+                onPhaseChanged?(phase)
+            }
+        }
+    }
     private(set) var elapsed: TimeInterval = 0
     private(set) var audioLevels: AudioLevels = .zero
     private(set) var availableLocales: [Locale] = []
@@ -201,6 +207,17 @@ final class RecorderViewModel {
     /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
     /// The second parameter is `true` when the recording still carries the generated date title.
     var onTranscriptionCompleted: (@MainActor (Recording, Bool) async -> Void)?
+
+    /// Optional provider that returns the currently active macOS Calendar meeting when a
+    /// recording starts (wired by `VoiceLogApp` when opt-in Calendar integration is enabled).
+    var calendarMeetingProvider: (@MainActor () -> CalendarMeeting?)?
+
+    /// Notified whenever `phase` changes so background monitors (e.g. call detection) react
+    /// immediately even if the main window is closed.
+    var onPhaseChanged: (@MainActor (Phase) -> Void)?
+
+    /// Calendar meeting captured at the moment the current live recording started, if any.
+    private(set) var activeCalendarMeeting: CalendarMeeting?
 
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
@@ -427,6 +444,7 @@ final class RecorderViewModel {
 
             self.session = session
             self.activeRecordingID = id
+            self.activeCalendarMeeting = calendarMeetingProvider?()
             self.elapsed = 0
             self.audioLevels = .zero
             self.liveCaption = ""
@@ -477,10 +495,12 @@ final class RecorderViewModel {
 
         stopTicking()
         await captioner.stop()
+        let calendarMeeting = activeCalendarMeeting
         self.liveCaption = ""
         self.audioLevels = .zero
         self.session = nil
         self.activeRecordingID = nil
+        self.activeCalendarMeeting = nil
 
         let capture: CaptureResult
         do {
@@ -494,18 +514,24 @@ final class RecorderViewModel {
 
         let locale = Locale(identifier: localeIdentifier)
         let createdAt = Date()
+        let hasDefaultTitle = calendarMeeting == nil
+        let initialTitle = calendarMeeting?.title ?? Recording.defaultTitle(for: createdAt)
+        let suggestedSpeakers = calendarMeeting.flatMap {
+            $0.attendees.isEmpty ? nil : $0.attendees
+        }
 
         // Persist the audio before any processing runs. Transcription or diarization can
         // fail — the irreplaceable part is the recording itself, so it is saved first.
         var recording = Recording(
             id: id,
-            title: Recording.defaultTitle(for: createdAt),
+            title: initialTitle,
             createdAt: createdAt,
             duration: capture.duration,
             localeIdentifier: localeIdentifier,
             transcriptionEngine: transcriptionEngine,
             microphoneTrackFilename: capture.microphoneTrackURL?.lastPathComponent,
-            systemTrackFilename: capture.systemTrackURL?.lastPathComponent)
+            systemTrackFilename: capture.systemTrackURL?.lastPathComponent,
+            suggestedSpeakers: suggestedSpeakers)
 
         do {
             try await store.save(recording)
@@ -554,7 +580,7 @@ final class RecorderViewModel {
         if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
             let completed = recording
             Task { @MainActor in
-                await hook(completed, true)
+                await hook(completed, hasDefaultTitle)
             }
         }
     }

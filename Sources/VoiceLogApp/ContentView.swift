@@ -6,6 +6,7 @@ struct ContentView: View {
     @Bindable var intelligence: IntelligenceViewModel
     @Bindable var dictation: DictationController
     @Bindable var updater: UpdateController
+    @Bindable var meetingMonitor: MeetingMonitor
 
     @State private var isDropTargeted = false
     /// Sidebar and sheet state. Owned per-window here and read by the menu bar through
@@ -15,7 +16,9 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $windowState.columnVisibility) {
-            SidebarView(model: model, dictation: dictation, windowState: windowState)
+            SidebarView(
+                model: model, dictation: dictation, meetingMonitor: meetingMonitor,
+                windowState: windowState)
                 .navigationSplitViewColumnWidth(min: 250, ideal: 280, max: 350)
                 // SwiftUI's own sidebar button crashed the app every time the sidebar was
                 // reopened. Pressing it re-vends the toolbar from inside the window's layout
@@ -67,6 +70,11 @@ struct ContentView: View {
         }
         .sheet(isPresented: $updater.isPresentingSheet) {
             UpdateCheckSheet(updater: updater)
+        }
+        .sheet(isPresented: $windowState.isShowingCrossMeetingAsk) {
+            CrossMeetingAskSheet(model: model, intelligence: intelligence) { id in
+                model.selectedRecordingID = id
+            }
         }
         // Confirmed rather than done outright: the existing transcript is replaced, and any
         // corrections typed into it or speaker names given to it go with it. Presented here
@@ -175,6 +183,7 @@ struct ContentView: View {
 private struct SidebarView: View {
     @Bindable var model: RecorderViewModel
     @Bindable var dictation: DictationController
+    @Bindable var meetingMonitor: MeetingMonitor
     @Bindable var windowState: WindowState
 
     @State private var renaming: Recording?
@@ -361,6 +370,42 @@ private struct SidebarView: View {
     @ViewBuilder
     private var statusBanners: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if model.phase == .idle, let detected = meetingMonitor.detectedApp {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "video.badge.waveform")
+                            .font(.caption)
+                            .foregroundStyle(Color.accentColor)
+                        Text(L10n.tr("meetingDetector.banner.title", detected.displayName))
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(2)
+                        Spacer(minLength: 0)
+                        Button {
+                            meetingMonitor.dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.tr("무시"))
+                    }
+                    HStack(spacing: 6) {
+                        Button(L10n.tr("녹음 시작")) {
+                            meetingMonitor.acceptAndStartRecording()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                        Button(L10n.tr("무시")) {
+                            meetingMonitor.dismiss()
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .padding(8)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+
             if model.phase == .recording && model.showsLiveCaptions {
                 VStack(alignment: .leading, spacing: 3) {
                     Label(L10n.tr("실시간 캡션"), systemImage: "captions.bubble")
@@ -435,7 +480,8 @@ private struct SidebarView: View {
     }
 
     private var hasVisibleStatusBanner: Bool {
-        (model.phase == .recording && model.showsLiveCaptions)
+        (model.phase == .idle && meetingMonitor.detectedApp != nil)
+            || (model.phase == .recording && model.showsLiveCaptions)
             || (model.phase == .idle && !model.modelsReady)
             || dictation.session.isRunning
             || dictation.clipboardNotice != nil
@@ -455,27 +501,42 @@ private struct SidebarView: View {
 
     private var searchField: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-            TextField(L10n.tr("검색"), text: $model.searchQuery)
-                .textFieldStyle(.plain)
-                .font(.callout)
-            if !model.searchQuery.isEmpty {
-                Button {
-                    model.searchQuery = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                TextField(L10n.tr("검색"), text: $model.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                if !model.searchQuery.isEmpty {
+                    Button {
+                        model.searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.tr("검색어 지우기"))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.tr("검색어 지우기"))
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+
+            Button {
+                windowState.isShowingCrossMeetingAsk = true
+            } label: {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 28, height: 28)
+                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("전체 회의에 질문하기 (⇧⌘K)"))
+            .accessibilityLabel(L10n.tr("전체 회의에 질문하기"))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
     }

@@ -56,6 +56,9 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     ///
     /// Optional so recordings written before tagging existed still decode cleanly.
     public var tags: [String]?
+    /// Attendee names captured from the active macOS Calendar event when recording started,
+    /// offered as one-click rename suggestions in the speaker manager.
+    public var suggestedSpeakers: [String]?
 
     public init(
         id: UUID = UUID(),
@@ -74,7 +77,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         emptyTranscriptReason: EmptyTranscriptReason? = nil,
         speakerSeparationNote: SpeakerSeparationNote? = nil,
         isPinned: Bool? = nil,
-        tags: [String]? = nil
+        tags: [String]? = nil,
+        suggestedSpeakers: [String]? = nil
     ) {
         self.id = id
         self.title = title
@@ -93,6 +97,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.speakerSeparationNote = speakerSeparationNote
         self.isPinned = isPinned
         self.tags = tags
+        self.suggestedSpeakers = suggestedSpeakers
     }
 
     /// Convenience accessor treating `nil` as `false`.

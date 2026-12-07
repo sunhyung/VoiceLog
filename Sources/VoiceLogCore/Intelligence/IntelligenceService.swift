@@ -158,6 +158,22 @@ public struct IntelligenceService: Sendable {
             languageIdentifier: languageIdentifier, texts: texts, model: configuration.model)
     }
 
+    // MARK: - Cross-Meeting Q&A
+
+    /// Streams an answer to `question` across multiple meetings packed by ``CrossMeetingContext``.
+    public func askAcrossMeetings(
+        question: String,
+        context: String,
+        configuration: LLMConfiguration,
+        apiKey: String?
+    ) -> AsyncThrowingStream<String, Error> {
+        client.stream(
+            system: CrossMeetingContext.systemPrompt,
+            user: CrossMeetingContext.userPrompt(context: context, question: question),
+            configuration: configuration,
+            apiKey: apiKey)
+    }
+
     /// The map step of the long-meeting path.
     ///
     /// The instruction insists on keeping speaker names and timecodes: without them the final
