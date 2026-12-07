@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import VoiceLogCore
 
@@ -66,13 +67,57 @@ struct AIProviderSettingsView: View {
                 .foregroundStyle(
                     intelligence.configuration.provider.isLocal ? Color.secondary : Color.orange)
 
-                TextField(L10n.tr("모델"), text: $intelligence.configuration.model)
-                if !intelligence.configuration.provider.usesHeadlessCLI {
-                    TextField(
-                        L10n.tr("엔드포인트 (비우면 기본값)"),
-                        text: $intelligence.configuration.baseURLOverride,
-                        prompt: Text(intelligence.configuration.provider.defaultBaseURL))
+                if !intelligence.configuration.provider.usesAppleIntelligence {
+                    TextField(L10n.tr("모델"), text: $intelligence.configuration.model)
+                    if !intelligence.configuration.provider.usesHeadlessCLI {
+                        TextField(
+                            L10n.tr("엔드포인트 (비우면 기본값)"),
+                            text: $intelligence.configuration.baseURLOverride,
+                            prompt: Text(intelligence.configuration.provider.defaultBaseURL))
+                    }
                 }
+            }
+
+            if intelligence.configuration.provider.usesAppleIntelligence {
+                Section(L10n.tr("Apple Intelligence 상태")) {
+                    HStack(spacing: 8) {
+                        Image(
+                            systemName: intelligence.appleIntelligenceStatus.isAvailable
+                                ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                        )
+                        .foregroundStyle(
+                            intelligence.appleIntelligenceStatus.isAvailable
+                                ? Color.green : Color.orange)
+                        Text(intelligence.appleIntelligenceStatus.localizedDescription)
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !intelligence.appleIntelligenceStatus.isAvailable {
+                        HStack(spacing: 8) {
+                            if intelligence.appleIntelligenceStatus == .notEnabled {
+                                Button(L10n.tr("시스템 설정 열기")) {
+                                    if let url = URL(
+                                        string:
+                                            "x-apple.systempreferences:com.apple.Siri-Settings.extension"
+                                    ) {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }
+                                .controlSize(.small)
+                            }
+                            Button(L10n.tr("다시 확인")) {
+                                intelligence.refreshAppleIntelligenceStatus()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    Text(L10n.tr("ai.appleIntelligence.chunkHint"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .onAppear { intelligence.refreshAppleIntelligenceStatus() }
             }
 
             if intelligence.configuration.provider.usesHeadlessCLI {
@@ -130,23 +175,30 @@ struct AIProviderSettingsView: View {
                 }
             }
 
-            Section(L10n.tr("고급")) {
-                if intelligence.configuration.provider == .anthropic {
-                    Toggle(L10n.tr("확장 사고 사용"), isOn: $intelligence.configuration.adaptiveThinking)
-                    Text(L10n.tr("Claude 4.6 이전 모델을 쓴다면 꺼야 합니다."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if !intelligence.configuration.provider.usesAppleIntelligence {
+                Section(L10n.tr("고급")) {
+                    if intelligence.configuration.provider == .anthropic {
+                        Toggle(
+                            L10n.tr("확장 사고 사용"),
+                            isOn: $intelligence.configuration.adaptiveThinking)
+                        Text(L10n.tr("Claude 4.6 이전 모델을 쓴다면 꺼야 합니다."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Stepper(
+                        L10n.tr("최대 응답 길이: %d 토큰", intelligence.configuration.maxOutputTokens),
+                        value: $intelligence.configuration.maxOutputTokens,
+                        in: 512...32768, step: 1024)
                 }
-                Stepper(
-                    L10n.tr("최대 응답 길이: %d 토큰", intelligence.configuration.maxOutputTokens),
-                    value: $intelligence.configuration.maxOutputTokens,
-                    in: 512...32768, step: 1024)
             }
         }
         .formStyle(.grouped)
         // The Keychain is shared state; something else may have changed it since this sheet
         // was built.
-        .onAppear { intelligence.refreshKeyPresence() }
+        .onAppear {
+            intelligence.refreshKeyPresence()
+            intelligence.refreshAppleIntelligenceStatus()
+        }
     }
 }
 

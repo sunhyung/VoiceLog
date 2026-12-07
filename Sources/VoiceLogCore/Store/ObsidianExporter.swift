@@ -76,6 +76,13 @@ public enum ObsidianExporter {
             }
         }
 
+        if recording.hasUserMemo {
+            lines.append("## \(L10n.tr("내 메모"))")
+            lines.append("")
+            lines.append(recording.trimmedUserMemo)
+            lines.append("")
+        }
+
         for note in recording.notes ?? [] {
             lines.append("## \(note.promptTitle)")
             lines.append("")

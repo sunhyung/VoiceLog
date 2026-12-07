@@ -13,6 +13,7 @@ struct ContentView: View {
     /// `focusedSceneValue`, so each window keeps its own.
     @State private var windowState = WindowState()
     @State private var didAutoSelectInitialRecording = false
+    @State private var isLiveMemoExpanded = true
 
     var body: some View {
         NavigationSplitView(columnVisibility: $windowState.columnVisibility) {
@@ -27,15 +28,21 @@ struct ContentView: View {
                 // through the toolbar, so the built-in control is replaced by one that does that.
                 .toolbar(removing: .sidebarToggle)
         } detail: {
-            if let recording = model.selectedRecording {
-                TranscriptView(
-                    model: model, intelligence: intelligence, recording: recording,
-                    windowState: windowState
-                )
-                .navigationTitle(recording.title)
-            } else {
-                EmptyDetailView(model: model, windowState: windowState)
-                    .navigationTitle("VoiceLog")
+            VStack(spacing: 0) {
+                if model.phase.isRecordingOrPaused {
+                    LiveRecordingMemoBar(model: model, isExpanded: $isLiveMemoExpanded)
+                    Divider()
+                }
+                if let recording = model.selectedRecording {
+                    TranscriptView(
+                        model: model, intelligence: intelligence, recording: recording,
+                        windowState: windowState
+                    )
+                    .navigationTitle(recording.title)
+                } else {
+                    EmptyDetailView(model: model, windowState: windowState)
+                        .navigationTitle("VoiceLog")
+                }
             }
         }
         // Dropping a file anywhere on the window imports it — the gesture people reach for
@@ -175,6 +182,101 @@ struct ContentView: View {
             // The ⌃⌘S shortcut lives on the View menu item in `AppCommands`, which is what
             // advertises it. Declaring it here too would register the same key twice.
         }
+    }
+}
+
+// MARK: - Live Recording Scratchpad (Granola-Style)
+
+/// Collapsible scratchpad docked above the detail view during a live recording so the user
+/// can jot rough keywords or thoughts that AI will expand using the finished transcript.
+private struct LiveRecordingMemoBar: View {
+    @Bindable var model: RecorderViewModel
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(model.phase == .paused ? Color.orange : Color.red)
+                    .frame(width: 8, height: 8)
+                Text(headerTitle)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Text(timecode(model.elapsed))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if !isExpanded, !model.liveMemoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(
+                        model.liveMemoDraft
+                            .replacingOccurrences(of: "\n", with: " ")
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 260, alignment: .trailing)
+                }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    Label(
+                        isExpanded ? L10n.tr("메모 접기") : L10n.tr("메모 펼치기"),
+                        systemImage: isExpanded ? "chevron.up" : "chevron.down"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+
+            if isExpanded {
+                ZStack(alignment: .topLeading) {
+                    if model.liveMemoDraft.isEmpty {
+                        Text(L10n.tr("memo.live.placeholder"))
+                            .font(.callout)
+                            .foregroundStyle(.tertiary)
+                            .padding(.top, 7)
+                            .padding(.leading, 9)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $model.liveMemoDraft)
+                        .font(.callout)
+                        .scrollContentBackground(.hidden)
+                        .padding(4)
+                }
+                .frame(height: 116)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(.quaternary, lineWidth: 1)
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+            }
+        }
+        .background(Color.accentColor.opacity(0.05))
+    }
+
+    private var headerTitle: String {
+        if let meeting = model.activeCalendarMeeting {
+            return L10n.tr("memo.live.headerWithTitle", meeting.title)
+        }
+        return L10n.tr("녹음 중 메모")
+    }
+
+    private func timecode(_ seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        return hours > 0
+            ? String(format: "%d:%02d:%02d", hours, minutes, secs)
+            : String(format: "%02d:%02d", minutes, secs)
     }
 }
 

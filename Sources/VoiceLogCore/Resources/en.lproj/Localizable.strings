@@ -493,3 +493,31 @@
 "현재 캘린더 일정으로 제목·참석자 자동 채우기" = "Auto-fill title & attendees from active Calendar event";
 "화상 회의 자동 감지" = "Automatic Call Detection";
 "회의 앱 마이크 사용 시 녹음 알림" = "Notify to record when a call app uses the microphone";
+
+/* Scratchpad Memo, Enhance My Notes & Apple Intelligence */
+"AI 노트" = "AI Notes";
+"Apple Intelligence (온디바이스)" = "Apple Intelligence (On-Device)";
+"Apple Intelligence 상태" = "Apple Intelligence Status";
+"ai.appleIntelligence.chunkHint" = "Long meetings are automatically condensed in chunks and synthesized to fit the on-device context window.";
+"ai.appleIntelligence.status.available" = "Ready — works immediately with no setup or API keys.";
+"ai.appleIntelligence.status.deviceNotEligible" = "This Mac does not support Apple Intelligence (Apple Silicon required).";
+"ai.appleIntelligence.status.modelNotReady" = "The on-device language model is still preparing. Check again shortly.";
+"ai.appleIntelligence.status.notEnabled" = "Apple Intelligence is turned off. Enable it in System Settings › Apple Intelligence & Siri.";
+"ai.appleIntelligence.status.unavailable" = "Apple Intelligence is currently unavailable.";
+"llm.provider.appleIntelligence.summary" = "Runs on macOS's built-in on-device model with zero setup or API keys. Data never leaves this Mac.";
+"memo.live.headerWithTitle" = "Live Notes · %@";
+"memo.live.placeholder" = "Jot quick keywords, bullets, or thoughts while recording. Once finished, AI expands your notes with verified context from the transcript.";
+"memo.panel.hint" = "Write rough bullets or key points here; AI will use your notes as the outline and enrich them with verified context from the transcript.";
+"memo.panel.placeholder" = "- Jot down key points, decisions, or follow-ups…";
+"prompt.enhanceNotes.system" = "You are a meeting notes assistant that expands a user's rough personal scratchpad notes using a verified meeting transcript. Treat the user's notes (<my_notes>) as the primary outline and priority signal, enriching each point with concrete context, decisions, numbers, owners, and clickable [MM:SS] timestamp citations verified in <transcript>. Never invent facts not present in the notes or transcript. If major decisions or action items were not in the user's notes, add a brief 'Additional Key Points' section at the end. Answer in the same language as the transcript.";
+"prompt.enhanceNotes.template" = "Expand <my_notes> into clear, structured meeting notes grounded in the details from <transcript>.\n\n<my_notes>\n{{notes}}\n</my_notes>\n\n<transcript>\n{{transcript}}\n</transcript>";
+"내 메모" = "My Notes";
+"내 메모 확장" = "Enhanced Notes";
+"내 메모 확장하기" = "Enhance My Notes";
+"녹음 중 메모" = "Live Notes";
+"다시 확인" = "Check Again";
+"메모 접기" = "Collapse";
+"메모 펼치기" = "Expand";
+"자동 저장됨" = "Saved";
+"작성한 메모가 있습니다" = "You have meeting notes";
+"저장 중…" = "Saving…";

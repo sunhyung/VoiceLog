@@ -13,6 +13,7 @@ import Foundation
 /// of thing that should not leave it by accident. Ollama and LM Studio keep that property, so
 /// they are the default and the cloud providers are an explicit choice.
 public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
+    case appleIntelligence
     case ollama
     case lmStudio
     case claudeCode
@@ -29,11 +30,15 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
     /// How the request and response are shaped on the wire.
     public var wireFormat: LLMWireFormat {
         switch self {
+        case .appleIntelligence: return .appleFoundationModels
         case .anthropic: return .anthropicMessages
         case .claudeCode: return .commandLine
         default: return .openAIChatCompletions
         }
     }
+
+    /// True when answered directly by macOS's built-in Apple Intelligence model (`FoundationModels`).
+    public var usesAppleIntelligence: Bool { self == .appleIntelligence }
 
     /// True when the answer comes from a local subprocess rather than HTTP.
     public var usesHeadlessCLI: Bool { self == .claudeCode }
@@ -43,7 +48,7 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
     /// The CLI runs here but sends the transcript to Anthropic under the user's own login,
     /// so it is cloud, not local.
     public var isLocal: Bool {
-        self == .ollama || self == .lmStudio
+        self == .appleIntelligence || self == .ollama || self == .lmStudio
     }
 
     /// True when a key must be supplied before the provider will answer.
@@ -53,13 +58,14 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
     /// `claudeCode` is `false` because auth belongs to the CLI (`claude login`), not to this app.
     public var requiresAPIKey: Bool {
         switch self {
-        case .ollama, .lmStudio, .custom, .claudeCode: return false
+        case .appleIntelligence, .ollama, .lmStudio, .custom, .claudeCode: return false
         case .anthropic, .openAI, .groq, .openRouter, .deepSeek, .xAI: return true
         }
     }
 
     public var displayName: String {
         switch self {
+        case .appleIntelligence: return L10n.tr("Apple Intelligence (온디바이스)")
         case .ollama: return L10n.tr("Ollama (로컬)")
         case .lmStudio: return L10n.tr("LM Studio (로컬)")
         case .claudeCode: return "Claude Code CLI"
@@ -75,9 +81,10 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
 
     /// Where requests go when the user has not overridden the base URL.
     ///
-    /// Empty for the CLI: there is no URL, only a command.
+    /// Empty for the CLI and Apple Intelligence: there is no URL.
     public var defaultBaseURL: String {
         switch self {
+        case .appleIntelligence: return ""
         case .ollama: return "http://localhost:11434"
         case .lmStudio: return "http://localhost:1234"
         case .claudeCode: return ""
@@ -97,6 +104,7 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
     /// is omitted rather than sent blank.
     public var defaultModel: String {
         switch self {
+        case .appleIntelligence: return "Apple Intelligence"
         case .ollama: return "llama3.1:8b"
         case .lmStudio: return "local-model"
         case .claudeCode: return ""
@@ -110,7 +118,27 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// Character budget per transcript chunk before map-reduce condensation kicks in.
+    /// Apple Intelligence's on-device 4K-token context window needs tighter chunking so long
+    /// meetings still summarize reliably without overflowing the context window.
+    public var recommendedChunkLimit: Int {
+        usesAppleIntelligence ? 4_500 : TranscriptPrompt.defaultChunkLimit
+    }
+
+    /// Character budget for cross-meeting Q&A context packing.
+    public var recommendedCrossMeetingLimit: Int {
+        usesAppleIntelligence ? 5_000 : CrossMeetingContext.defaultCharacterLimit
+    }
+
+    /// Character budget per translation batch.
+    public var recommendedTranslationBatchLimit: Int {
+        usesAppleIntelligence ? 1_800 : TranscriptTranslator.defaultBatchLimit
+    }
+
     public var summary: String {
+        if usesAppleIntelligence {
+            return L10n.tr("llm.provider.appleIntelligence.summary")
+        }
         if usesHeadlessCLI {
             return L10n.tr("llm.provider.cli.summary")
         }
@@ -121,6 +149,8 @@ public enum LLMProvider: String, Codable, Sendable, CaseIterable, Identifiable {
 }
 
 public enum LLMWireFormat: String, Codable, Sendable {
+    /// macOS built-in `FoundationModels` (`SystemLanguageModel`), zero HTTP or subprocesses.
+    case appleFoundationModels
     /// `POST /v1/messages` — Anthropic's own API.
     case anthropicMessages
     /// `POST /v1/chat/completions` — the shape every other provider here accepts.
@@ -189,9 +219,11 @@ public struct LLMConfiguration: Codable, Sendable, Equatable {
     }
 
     /// The full URL a request is sent to, or `nil` when the base is unusable — and always
-    /// `nil` for CLI providers, which have no URL to send anything to.
+    /// `nil` for CLI and Apple Intelligence providers, which have no URL to send anything to.
     public var endpointURL: URL? {
-        guard !provider.usesHeadlessCLI, !baseURL.isEmpty else { return nil }
+        guard !provider.usesHeadlessCLI, !provider.usesAppleIntelligence, !baseURL.isEmpty else {
+            return nil
+        }
         let path =
             provider.wireFormat == .anthropicMessages ? "/v1/messages" : "/v1/chat/completions"
         return URL(string: baseURL + path)
@@ -199,10 +231,14 @@ public struct LLMConfiguration: Codable, Sendable, Equatable {
 
     /// Whether this configuration is complete enough to attempt a request.
     ///
+    /// For Apple Intelligence, usability tracks `AppleIntelligenceRunner.isAvailable`.
     /// For the CLI the bar is a non-blank command: whether the binary actually resolves is
     /// checked when it runs, and the failure names the missing command rather than a vague
     /// "not configured".
     public func isUsable(hasAPIKey: Bool) -> Bool {
+        if provider.usesAppleIntelligence {
+            return AppleIntelligenceRunner.isAvailable
+        }
         if provider.usesHeadlessCLI {
             return !cliCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }

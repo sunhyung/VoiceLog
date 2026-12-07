@@ -69,7 +69,9 @@ public struct LLMClient: Sendable {
         apiKey: String?,
         stream: Bool = true
     ) throws -> URLRequest {
-        guard !configuration.provider.usesHeadlessCLI else { throw LLMError.notConfigured }
+        guard !configuration.provider.usesHeadlessCLI,
+            !configuration.provider.usesAppleIntelligence
+        else { throw LLMError.notConfigured }
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let hasKey = !key.isEmpty
         guard configuration.isUsable(hasAPIKey: hasKey) else {
@@ -97,9 +99,9 @@ public struct LLMClient: Sendable {
             if hasKey { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
             body = Self.openAIBody(
                 system: system, user: user, configuration: configuration, stream: stream)
-        case .commandLine:
-            // Unreachable: `makeRequest` rejects CLI providers up front, and `stream`
-            // routes them to the runner. Present only for exhaustiveness.
+        case .commandLine, .appleFoundationModels:
+            // Unreachable: `makeRequest` rejects non-HTTP providers up front, and `stream`
+            // routes them to their dedicated runners. Present only for exhaustiveness.
             throw LLMError.notConfigured
         }
 
@@ -152,6 +154,12 @@ public struct LLMClient: Sendable {
         configuration: LLMConfiguration,
         apiKey: String?
     ) -> AsyncThrowingStream<String, Error> {
+        if configuration.provider.usesAppleIntelligence {
+            return AppleIntelligenceRunner().stream(
+                system: system,
+                user: user,
+                maxOutputTokens: configuration.maxOutputTokens)
+        }
         if configuration.provider.usesHeadlessCLI {
             return HeadlessCLIRunner().run(
                 command: configuration.cliCommand,
@@ -247,7 +255,7 @@ enum SSEParser {
         switch format {
         case .anthropicMessages: return anthropicText(object)
         case .openAIChatCompletions: return openAIText(object)
-        case .commandLine: return nil
+        case .commandLine, .appleFoundationModels: return nil
         }
     }
 

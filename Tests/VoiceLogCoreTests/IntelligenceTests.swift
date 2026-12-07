@@ -41,8 +41,9 @@ struct LLMConfigurationTests {
     func wireFormats() {
         #expect(LLMProvider.anthropic.wireFormat == .anthropicMessages)
         #expect(LLMProvider.claudeCode.wireFormat == .commandLine)
+        #expect(LLMProvider.appleIntelligence.wireFormat == .appleFoundationModels)
         for provider in LLMProvider.allCases
-        where provider != .anthropic && !provider.usesHeadlessCLI
+        where provider != .anthropic && !provider.usesHeadlessCLI && !provider.usesAppleIntelligence
         {
             #expect(provider.wireFormat == .openAIChatCompletions)
         }

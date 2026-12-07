@@ -59,6 +59,9 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
     /// Attendee names captured from the active macOS Calendar event when recording started,
     /// offered as one-click rename suggestions in the speaker manager.
     public var suggestedSpeakers: [String]?
+    /// Free-form personal notes jotted down during or after the meeting (Granola-style
+    /// scratchpad), used as the primary outline when expanding notes with AI.
+    public var userMemo: String?
 
     public init(
         id: UUID = UUID(),
@@ -78,7 +81,8 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         speakerSeparationNote: SpeakerSeparationNote? = nil,
         isPinned: Bool? = nil,
         tags: [String]? = nil,
-        suggestedSpeakers: [String]? = nil
+        suggestedSpeakers: [String]? = nil,
+        userMemo: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -98,6 +102,7 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         self.isPinned = isPinned
         self.tags = tags
         self.suggestedSpeakers = suggestedSpeakers
+        self.userMemo = userMemo
     }
 
     /// Convenience accessor treating `nil` as `false`.
@@ -105,6 +110,23 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
 
     /// Convenience accessor treating `nil` as `[]`.
     public var tagList: [String] { tags ?? [] }
+
+    /// Trimmed personal scratchpad memo text, or empty when unset.
+    public var trimmedUserMemo: String {
+        (userMemo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public var hasUserMemo: Bool { !trimmedUserMemo.isEmpty }
+
+    /// Returns a copy with `userMemo` updated (`nil` when blank/whitespace-only).
+    public func updatingUserMemo(_ text: String) -> Recording {
+        let normalized: String? =
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+        guard normalized != userMemo else { return self }
+        var copy = self
+        copy.userMemo = normalized
+        return copy
+    }
 
     public var locale: Locale { Locale(identifier: localeIdentifier) }
 

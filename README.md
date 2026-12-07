@@ -8,13 +8,13 @@ A native macOS meeting recorder, transcriber, and speaker diarization app. Every
 
 | | |
 |---|---|
-| **Recording** | Dual-track microphone + system audio (or per-app audio) capture, opt-in video-call start detection & notifications, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
+| **Recording** | Dual-track microphone + system audio (or per-app audio) capture, live meeting scratchpad, opt-in video-call start detection & notifications, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters, live captions |
 | **Transcription** | 3 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
 | **Speakers** | Automatic diarization + speaker merging, per-segment reassignment, opt-in macOS Calendar title & 1-click attendee rename suggestions, mid-sentence split detector (see real-world limits below) |
 | **Import** | Audio/video files, video URLs via `yt-dlp`, automatic watch-folder ingestion |
-| **Review & Edit** | Docked mini player with waveform seek bar (1x–2x speed, `←/→` 5s jump), tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
-| **Export** | Markdown, Plain Text, SRT, VTT, FCPXML, HTML, JSON, CSV, PDF, Word (`.docx`), Obsidian vault (with tags), generic webhooks |
-| **AI** (Opt-in) | Summaries, Q&A, **cross-meeting Q&A (`⇧⌘K`)** with clickable source links, translation, auto-title/auto-summary, clickable `[03:12]` timestamp citations. Local (Ollama, LM Studio), Claude Code CLI, or cloud APIs |
+| **Review & Edit** | Docked mini player with waveform seek bar (1x–2x speed, `←/→` 5s jump), personal meeting memo scratchpad, tags & pinning with sidebar filters, inline text editing, segment split/merge, find & replace |
+| **Export** | Markdown, Plain Text, SRT, VTT, FCPXML, HTML, JSON, CSV, PDF, Word (`.docx`), Obsidian vault (with tags & memo), generic webhooks |
+| **AI** (Opt-in) | **Enhance My Notes** (expands your scratchpad with transcript context), summaries, Q&A, **cross-meeting Q&A (`⇧⌘K`)**, translation, auto-title/auto-summary, clickable `[03:12]` timestamp citations. **Apple Intelligence (on-device, zero-config)**, Ollama, LM Studio, Claude Code CLI, or cloud APIs |
 | **MCP Server** | Built-in read-only local stdio MCP server (`voicelog-mcp`) with tag/pin filtering for Claude Code, Claude Desktop, and Cursor |
 | **Dictation** | System-wide hotkey dictation anywhere on macOS (optional) |
 | **Localization** | Full English & Korean UI + prompts (follows macOS language or switches live in Settings) |

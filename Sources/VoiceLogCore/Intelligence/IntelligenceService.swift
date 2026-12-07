@@ -57,14 +57,17 @@ public struct IntelligenceService: Sendable {
         prompt: IntelligencePrompt,
         on recording: Recording,
         question: String = "",
+        notes: String = "",
         configuration: LLMConfiguration,
         apiKey: String?,
-        chunkLimit: Int = TranscriptPrompt.defaultChunkLimit
+        chunkLimit: Int? = nil
     ) -> AsyncThrowingStream<IntelligenceEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let chunks = TranscriptPrompt.chunks(recording, limit: chunkLimit)
+                    let effectiveChunkLimit =
+                        chunkLimit ?? configuration.provider.recommendedChunkLimit
+                    let chunks = TranscriptPrompt.chunks(recording, limit: effectiveChunkLimit)
                     guard !chunks.isEmpty else { throw LLMError.emptyResponse }
 
                     let header = TranscriptPrompt.header(for: recording)
@@ -74,6 +77,7 @@ public struct IntelligenceService: Sendable {
                         transcript = "\(header)\n\n\(chunks[0])"
                     } else {
                         var digests: [String] = []
+                        let focusHint = notes.isEmpty ? question : notes
                         for (index, chunk) in chunks.enumerated() {
                             try Task.checkCancellation()
                             continuation.yield(
@@ -85,7 +89,7 @@ public struct IntelligenceService: Sendable {
                                 system: prompt.system,
                                 user: Self.condensePrompt(
                                     chunk: chunk, index: index, total: chunks.count,
-                                    question: question),
+                                    question: focusHint),
                                 configuration: configuration,
                                 apiKey: apiKey)
                             digests.append(
@@ -96,7 +100,8 @@ public struct IntelligenceService: Sendable {
                     }
 
                     try Task.checkCancellation()
-                    let user = prompt.filled(transcript: transcript, question: question)
+                    let user = prompt.filled(
+                        transcript: transcript, question: question, notes: notes)
                     for try await piece in client.stream(
                         system: prompt.system, user: user,
                         configuration: configuration, apiKey: apiKey)
@@ -131,10 +136,13 @@ public struct IntelligenceService: Sendable {
         to languageIdentifier: String,
         configuration: LLMConfiguration,
         apiKey: String?,
-        batchLimit: Int = TranscriptTranslator.defaultBatchLimit,
+        batchLimit: Int? = nil,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async throws -> TranslatedTranscript {
-        let batches = TranscriptTranslator.batches(recording.segments, limit: batchLimit)
+        let effectiveBatchLimit =
+            batchLimit ?? configuration.provider.recommendedTranslationBatchLimit
+        let batches = TranscriptTranslator.batches(
+            recording.segments, limit: effectiveBatchLimit)
         guard !batches.isEmpty else { throw LLMError.emptyResponse }
 
         let system = TranscriptTranslator.systemPrompt(targetLanguage: languageIdentifier)

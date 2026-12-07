@@ -80,6 +80,7 @@ public enum RecordingSearch {
             return true
         }
         if recording.speakers.contains(where: { contains($0.displayName, needle) }) { return true }
+        if recording.hasUserMemo, contains(recording.trimmedUserMemo, needle) { return true }
         return recording.segments.contains { contains($0.text, needle) }
     }
 

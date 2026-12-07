@@ -66,10 +66,28 @@ final class IntelligenceViewModel {
     /// observable object, and a field that shows a stored secret invites shoulder-surfing.
     private(set) var hasAPIKey = false
 
+    /// Current readiness of macOS's built-in Apple Intelligence model.
+    private(set) var appleIntelligenceStatus: AppleIntelligenceStatus =
+        AppleIntelligenceRunner.availabilityStatus
+
     var prompts: [IntelligencePrompt] { PromptLibrary.all(customPrompts: customPrompts) }
 
     /// True when a request would actually be sent rather than failing on missing settings.
-    var isReady: Bool { configuration.isUsable(hasAPIKey: hasAPIKey) }
+    var isReady: Bool {
+        if configuration.provider.usesAppleIntelligence {
+            return appleIntelligenceStatus.isAvailable
+        }
+        return configuration.isUsable(hasAPIKey: hasAPIKey)
+    }
+
+    private var notReadyErrorMessage: String {
+        if configuration.provider.usesAppleIntelligence {
+            return appleIntelligenceStatus.localizedDescription
+        }
+        return configuration.provider.requiresAPIKey && !hasAPIKey
+            ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
+            : LLMError.notConfigured.localizedDescription
+    }
 
     /// Warning to show before anything is sent off this machine.
     var privacyWarning: String? {
@@ -124,6 +142,9 @@ final class IntelligenceViewModel {
             let saved = try? decoder.decode(LLMConfiguration.self, from: data)
         {
             configuration = saved
+        } else if AppleIntelligenceRunner.isAvailable {
+            // Zero-config on-device default on Macs where Apple Intelligence is ready.
+            configuration = LLMConfiguration(provider: .appleIntelligence)
         } else {
             // Local by default. Everything else this app does stays on the Mac; the AI features
             // should not be the one place that quietly starts uploading meeting transcripts.
@@ -153,6 +174,10 @@ final class IntelligenceViewModel {
 
     func refreshKeyPresence() {
         hasAPIKey = APIKeyStore.hasKey(for: configuration.provider)
+    }
+
+    func refreshAppleIntelligenceStatus() {
+        appleIntelligenceStatus = AppleIntelligenceRunner.availabilityStatus
     }
 
     /// Where the CLI binary resolved to. Display-only: the run itself re-resolves and its
@@ -199,14 +224,17 @@ final class IntelligenceViewModel {
     /// belongs to `RecorderViewModel` and duplicating write access to it in two places is how
     /// two views end up saving conflicting copies.
     func run(
-        _ prompt: IntelligencePrompt, on recording: Recording, question: String = ""
+        _ prompt: IntelligencePrompt,
+        on recording: Recording,
+        question: String = "",
+        notes: String = ""
     ) async -> IntelligenceNote? {
         guard !isRunning else { return nil }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
         guard isReady else {
-            errorMessage =
-                configuration.provider.requiresAPIKey && !hasAPIKey
-                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
-                : LLMError.notConfigured.localizedDescription
+            errorMessage = notReadyErrorMessage
             return nil
         }
         guard !recording.segments.isEmpty else {
@@ -235,7 +263,7 @@ final class IntelligenceViewModel {
         let task = Task { @MainActor in
             do {
                 for try await event in service.run(
-                    prompt: prompt, on: recording, question: question,
+                    prompt: prompt, on: recording, question: question, notes: notes,
                     configuration: configuration, apiKey: apiKey)
                 {
                     switch event {
@@ -256,6 +284,14 @@ final class IntelligenceViewModel {
         let text = streamedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, errorMessage == nil else { return nil }
         return IntelligenceNote(promptTitle: prompt.title, text: text, model: configuration.model)
+    }
+
+    /// Expands the user's personal meeting scratchpad notes (`recording.userMemo`) using the
+    /// verified transcript as grounding context (Granola-style hybrid note enhancement).
+    func enhanceNotes(on recording: Recording) async -> IntelligenceNote? {
+        let memo = recording.trimmedUserMemo
+        guard !memo.isEmpty else { return nil }
+        return await run(PromptLibrary.enhanceNotes, on: recording, notes: memo)
     }
 
     // MARK: - Post-Transcription Automation
@@ -339,11 +375,11 @@ final class IntelligenceViewModel {
         -> TranslatedTranscript?
     {
         guard !isRunning else { return nil }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
         guard isReady else {
-            errorMessage =
-                configuration.provider.requiresAPIKey && !hasAPIKey
-                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
-                : LLMError.notConfigured.localizedDescription
+            errorMessage = notReadyErrorMessage
             return nil
         }
         guard !recording.segments.isEmpty else {
@@ -421,18 +457,19 @@ final class IntelligenceViewModel {
     ) async {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isAskingAcrossMeetings else { return }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
         guard isReady else {
-            crossMeetingError =
-                configuration.provider.requiresAPIKey && !hasAPIKey
-                ? LLMError.missingAPIKey(configuration.provider.displayName).localizedDescription
-                : LLMError.notConfigured.localizedDescription
+            crossMeetingError = notReadyErrorMessage
             return
         }
 
         let selection = CrossMeetingContext.build(
             question: trimmed,
             recordings: recordings,
-            scope: scope)
+            scope: scope,
+            characterLimit: configuration.provider.recommendedCrossMeetingLimit)
 
         guard !selection.recordings.isEmpty, !selection.contextText.isEmpty else {
             crossMeetingError = L10n.tr("crossMeeting.error.noSources")

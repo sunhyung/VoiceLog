@@ -29,12 +29,14 @@ public struct IntelligencePrompt: Identifiable, Codable, Hashable, Sendable {
         self.isBuiltIn = isBuiltIn
     }
 
-    /// The template with `{{transcript}}` (and optionally `{{question}}`) replaced.
+    /// The template with `{{transcript}}` (and optionally `{{question}}` and `{{notes}}`) replaced.
     ///
     /// A template that forgot the placeholder would otherwise send the model instructions with
     /// nothing to apply them to, so the transcript is appended rather than dropped.
-    public func filled(transcript: String, question: String = "") -> String {
-        var text = template.replacingOccurrences(of: "{{question}}", with: question)
+    public func filled(transcript: String, question: String = "", notes: String = "") -> String {
+        var text = template
+            .replacingOccurrences(of: "{{question}}", with: question)
+            .replacingOccurrences(of: "{{notes}}", with: notes)
         if text.contains("{{transcript}}") {
             text = text.replacingOccurrences(of: "{{transcript}}", with: transcript)
         } else {
@@ -106,6 +108,18 @@ public enum PromptLibrary {
             title: L10n.tr("제목 생성"),
             system: L10n.tr("prompt.title.system"),
             template: L10n.tr("prompt.title.template"),
+            isBuiltIn: true)
+    }
+
+    /// Granola-style hybrid prompt: uses the user's own meeting scratchpad notes (`{{notes}}`)
+    /// as the primary outline and enriches every point with verified context, decisions, and
+    /// `[MM:SS]` citations from the transcript.
+    public static var enhanceNotes: IntelligencePrompt {
+        IntelligencePrompt(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000FD")!,
+            title: L10n.tr("내 메모 확장"),
+            system: L10n.tr("prompt.enhanceNotes.system"),
+            template: L10n.tr("prompt.enhanceNotes.template"),
             isBuiltIn: true)
     }
 

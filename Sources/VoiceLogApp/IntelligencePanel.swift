@@ -14,6 +14,16 @@ struct IntelligencePanel: View {
     /// Invoked when the user clicks a `[mm:ss]` timestamp citation inside an AI note.
     var onSeekToTimestamp: ((TimeInterval) -> Void)? = nil
 
+    private enum PanelTab: String, CaseIterable, Identifiable {
+        case ai
+        case memo
+        var id: String { rawValue }
+    }
+
+    @State private var activeTab: PanelTab = .ai
+    @State private var memoDraft = ""
+    @State private var memoSaveTask: Task<Void, Never>?
+    @State private var isSavingMemo = false
     @State private var question = ""
     @State private var isShowingSettings = false
     @State private var copiedNoteID: UUID?
@@ -21,16 +31,39 @@ struct IntelligencePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+            tabStrip
             Divider()
-            if intelligence.isReady {
-                content
-            } else {
-                notConfigured
+            switch activeTab {
+            case .ai:
+                if intelligence.isReady {
+                    content
+                } else {
+                    notConfigured
+                }
+            case .memo:
+                memoTabContent
             }
         }
         .frame(width: 340)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.background.secondary)
+        .onAppear {
+            memoDraft = recording.userMemo ?? ""
+        }
+        .onChange(of: recording.id) { _, _ in
+            memoSaveTask?.cancel()
+            memoSaveTask = nil
+            memoDraft = recording.userMemo ?? ""
+        }
+        .onChange(of: recording.userMemo) { _, newValue in
+            let incoming = newValue ?? ""
+            if memoSaveTask == nil && incoming != memoDraft {
+                memoDraft = incoming
+            }
+        }
+        .onDisappear {
+            flushMemoIfNeeded()
+        }
         .sheet(isPresented: $isShowingSettings) {
             AISettingsView(intelligence: intelligence)
         }
@@ -71,7 +104,155 @@ struct IntelligencePanel: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 20)
-        .padding(.bottom, 12)
+        .padding(.bottom, 8)
+    }
+
+    private var tabStrip: some View {
+        HStack(spacing: 4) {
+            tabButton(.ai, title: L10n.tr("AI 노트"), hasDot: false)
+            tabButton(.memo, title: L10n.tr("내 메모"), hasDot: recording.hasUserMemo)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 10)
+    }
+
+    private func tabButton(_ tab: PanelTab, title: String, hasDot: Bool) -> some View {
+        let selected = activeTab == tab
+        return Button {
+            activeTab = tab
+        } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.caption.weight(selected ? .semibold : .medium))
+                if hasDot {
+                    Circle()
+                        .fill(selected ? Color.white : Color.accentColor)
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .foregroundStyle(selected ? Color.white : Color.secondary)
+            .background(
+                selected
+                    ? AnyShapeStyle(Color.accentColor)
+                    : AnyShapeStyle(.quaternary.opacity(0.35)),
+                in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Scratchpad Memo Tab (Granola-Style)
+
+    private var memoTabContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.tr("memo.panel.hint"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ZStack(alignment: .topLeading) {
+                if memoDraft.isEmpty {
+                    Text(L10n.tr("memo.panel.placeholder"))
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 8)
+                        .padding(.leading, 9)
+                        .allowsHitTesting(false)
+                }
+                TextEditor(text: $memoDraft)
+                    .font(.callout)
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .onChange(of: memoDraft) { _, newValue in
+                        scheduleMemoSave(newValue)
+                    }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.background, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .strokeBorder(.quaternary, lineWidth: 1)
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    enhanceMyNotes()
+                } label: {
+                    Label(L10n.tr("내 메모 확장하기"), systemImage: "sparkles")
+                        .font(.callout.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(
+                    memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || recording.segments.isEmpty
+                        || !intelligence.isReady
+                        || intelligence.isRunning)
+
+                HStack {
+                    if isSavingMemo {
+                        Text(L10n.tr("저장 중…"))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    } else if !memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(L10n.tr("자동 저장됨"))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Spacer()
+                    if !intelligence.isReady {
+                        Button(L10n.tr("AI 설정")) { isShowingSettings = true }
+                            .buttonStyle(.link)
+                            .font(.caption2)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func scheduleMemoSave(_ text: String) {
+        memoSaveTask?.cancel()
+        isSavingMemo = true
+        let targetRecording = recording
+        memoSaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            await model.updateUserMemo(text, for: targetRecording)
+            isSavingMemo = false
+            memoSaveTask = nil
+        }
+    }
+
+    private func flushMemoIfNeeded() {
+        memoSaveTask?.cancel()
+        memoSaveTask = nil
+        isSavingMemo = false
+        let current = memoDraft
+        let target = recording
+        if current != (target.userMemo ?? "") {
+            Task { await model.updateUserMemo(current, for: target) }
+        }
+    }
+
+    private func enhanceMyNotes() {
+        let draft = memoDraft
+        let target = recording.updatingUserMemo(draft)
+        guard target.hasUserMemo, !target.segments.isEmpty, !intelligence.isRunning else { return }
+        memoSaveTask?.cancel()
+        memoSaveTask = nil
+        isSavingMemo = false
+        activeTab = .ai
+        Task {
+            await model.updateUserMemo(draft, for: recording)
+            if let note = await intelligence.enhanceNotes(on: target) {
+                await model.addNote(note, to: target)
+                intelligence.clearOutput()
+            }
+        }
     }
 
     private var notConfigured: some View {
@@ -115,6 +296,14 @@ struct IntelligencePanel: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    if recording.hasUserMemo, !recording.segments.isEmpty,
+                        !(recording.notes ?? []).contains(where: {
+                            $0.promptTitle == PromptLibrary.enhanceNotes.title
+                        }),
+                        !(isCurrentRecordingActive && intelligence.isRunning)
+                    {
+                        enhanceMemoBanner
+                    }
                     ForEach(recording.translations ?? []) { translation in
                         translationRow(translation)
                     }
@@ -142,6 +331,14 @@ struct IntelligencePanel: View {
     private var promptBar: some View {
         HStack(spacing: 10) {
             Menu {
+                if recording.hasUserMemo {
+                    Button {
+                        enhanceMyNotes()
+                    } label: {
+                        Label(PromptLibrary.enhanceNotes.title, systemImage: "sparkles")
+                    }
+                    Divider()
+                }
                 ForEach(intelligence.prompts) { prompt in
                     Button(prompt.title) { run(prompt) }
                 }
@@ -212,6 +409,42 @@ struct IntelligencePanel: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8))
+    }
+
+    private var enhanceMemoBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "note.text.badge.plus")
+                    .font(.caption)
+                    .foregroundStyle(Color.accentColor)
+                Text(L10n.tr("작성한 메모가 있습니다"))
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Button(L10n.tr("편집")) { activeTab = .memo }
+                    .buttonStyle(.link)
+                    .font(.caption2)
+            }
+            Text(
+                recording.trimmedUserMemo
+                    .replacingOccurrences(of: "\n", with: " ")
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(2)
+
+            Button {
+                enhanceMyNotes()
+            } label: {
+                Label(L10n.tr("내 메모 확장하기"), systemImage: "sparkles")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .disabled(intelligence.isRunning)
+        }
+        .padding(10)
+        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private var quickStartChips: some View {

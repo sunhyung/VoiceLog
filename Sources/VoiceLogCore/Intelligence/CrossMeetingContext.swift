@@ -73,7 +73,7 @@ public enum CrossMeetingContext {
         characterLimit: Int = defaultCharacterLimit
     ) -> CrossMeetingSelection {
         let scoped = filter(recordings, by: scope)
-            .filter { !$0.segments.isEmpty || !($0.notes ?? []).isEmpty }
+            .filter { !$0.segments.isEmpty || !($0.notes ?? []).isEmpty || $0.hasUserMemo }
         guard !scoped.isEmpty else {
             return CrossMeetingSelection(recordings: [], contextText: "")
         }
@@ -104,6 +104,9 @@ public enum CrossMeetingContext {
                 }
                 if rec.speakers.contains(where: { $0.displayName.localizedCaseInsensitiveContains(kw) }) {
                     score += 4
+                }
+                if rec.hasUserMemo, rec.trimmedUserMemo.localizedCaseInsensitiveContains(kw) {
+                    score += 5
                 }
             }
 
@@ -215,6 +218,10 @@ public enum CrossMeetingContext {
         lines.append("=== \(header) ===")
         if !recording.tagList.isEmpty {
             lines.append("Tags: " + recording.tagList.map { "#\($0)" }.joined(separator: " "))
+        }
+        if recording.hasUserMemo {
+            let memoSnippet = String(recording.trimmedUserMemo.prefix(800))
+            lines.append("[\(L10n.tr("내 메모"))]\n\(memoSnippet)")
         }
         for note in notes {
             let snippet = String(note.text.prefix(1200))

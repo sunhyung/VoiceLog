@@ -219,6 +219,10 @@ final class RecorderViewModel {
     /// Calendar meeting captured at the moment the current live recording started, if any.
     private(set) var activeCalendarMeeting: CalendarMeeting?
 
+    /// Granola-style free-form notes typed while a recording is in progress; persisted onto
+    /// the finished recording's `userMemo` when recording stops.
+    var liveMemoDraft: String = ""
+
     /// Live filter over the library. Not persisted — a search is about the moment, and
     /// restoring yesterday's query would hide most of the library on launch.
     var searchQuery: String = ""
@@ -496,11 +500,13 @@ final class RecorderViewModel {
         stopTicking()
         await captioner.stop()
         let calendarMeeting = activeCalendarMeeting
+        let rawMemo = liveMemoDraft
         self.liveCaption = ""
         self.audioLevels = .zero
         self.session = nil
         self.activeRecordingID = nil
         self.activeCalendarMeeting = nil
+        self.liveMemoDraft = ""
 
         let capture: CaptureResult
         do {
@@ -519,6 +525,8 @@ final class RecorderViewModel {
         let suggestedSpeakers = calendarMeeting.flatMap {
             $0.attendees.isEmpty ? nil : $0.attendees
         }
+        let userMemo: String? =
+            rawMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : rawMemo
 
         // Persist the audio before any processing runs. Transcription or diarization can
         // fail — the irreplaceable part is the recording itself, so it is saved first.
@@ -531,7 +539,8 @@ final class RecorderViewModel {
             transcriptionEngine: transcriptionEngine,
             microphoneTrackFilename: capture.microphoneTrackURL?.lastPathComponent,
             systemTrackFilename: capture.systemTrackURL?.lastPathComponent,
-            suggestedSpeakers: suggestedSpeakers)
+            suggestedSpeakers: suggestedSpeakers,
+            userMemo: userMemo)
 
         do {
             try await store.save(recording)
@@ -623,6 +632,11 @@ final class RecorderViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Saves the user's personal scratchpad memo for `recording`.
+    func updateUserMemo(_ text: String, for recording: Recording) async {
+        await persist(recording.updatingUserMemo(text), from: recording)
     }
 
     /// Renames one speaker within a recording and saves.
