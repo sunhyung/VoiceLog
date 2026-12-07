@@ -36,6 +36,7 @@ struct TranscriptView: View {
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
     @State private var voiceprintFeedback: String?
+    @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
     @State private var newTagDraft = ""
     @FocusState private var isFindFocused: Bool
@@ -354,6 +355,19 @@ struct TranscriptView: View {
 
             if !recording.speakers.isEmpty, recording.speakers.count < 4 {
                 speakerLegend
+            }
+
+            if isEnrollingVoiceprint {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(L10n.tr("음성 프로필 추출 중…"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let feedback = voiceprintFeedback {
+                Label(feedback, systemImage: "person.wave.2")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 24)
@@ -690,13 +704,17 @@ struct TranscriptView: View {
     }
 
     private func speakerField(for speaker: Speaker, suggested: [String]) -> some View {
-        let canEnroll = speaker.embedding != nil && speaker.id != Speaker.localUserID
+        let hasAudioForSpeaker =
+            speaker.embedding != nil
+            || (speaker.track == .microphone
+                ? recording.microphoneTrackFilename != nil
+                : recording.systemTrackFilename != nil)
         let isEnrolled = model.voiceprints.profile(named: speaker.displayName) != nil
         return SpeakerNameField(
             speaker: speaker,
             mergeTargets: recording.speakers.filter { $0.id != speaker.id },
             suggestedNames: suggested,
-            canEnrollVoiceprint: canEnroll,
+            canEnrollVoiceprint: hasAudioForSpeaker,
             isVoiceprintEnrolled: isEnrolled,
             onCommit: { newName in
                 Task {
@@ -712,11 +730,19 @@ struct TranscriptView: View {
             },
             onEnrollVoiceprint: { name in
                 Task {
+                    isEnrollingVoiceprint = (speaker.embedding == nil)
+                    defer { isEnrollingVoiceprint = false }
                     if name != speaker.displayName {
                         await model.renameSpeaker(withID: speaker.id, in: recording, to: name)
                     }
-                    if await model.enrollVoiceprint(for: speaker, named: name) {
+                    let currentRecording =
+                        model.recordings.first(where: { $0.id == recording.id }) ?? recording
+                    if await model.enrollVoiceprint(
+                        for: speaker, in: currentRecording, named: name)
+                    {
                         showVoiceprintFeedback(L10n.tr("voiceprint.enrolled.toast", name))
+                    } else {
+                        showVoiceprintFeedback(L10n.tr("voiceprint.tooShort.toast"))
                     }
                 }
             })
@@ -752,7 +778,14 @@ struct TranscriptView: View {
             }
             .frame(maxHeight: 260)
 
-            if let feedback = voiceprintFeedback {
+            if isEnrollingVoiceprint {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(L10n.tr("음성 프로필 추출 중…"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if let feedback = voiceprintFeedback {
                 Label(feedback, systemImage: "checkmark.circle.fill")
                     .font(.caption)
                     .foregroundStyle(.green)

@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 
@@ -142,5 +143,81 @@ struct VoiceprintLibraryTests {
         let reloaded = await store.load()
         #expect(reloaded.profiles.count == 2)
         #expect(reloaded.profiles.map(\.name) == ["Alice", "Minjun"])
+    }
+
+    @Test("VoiceprintExtractor selects longest speaker ranges chronologically within budget")
+    func extractorSelectsRanges() {
+        let segments = [
+            TranscriptSegment(
+                track: .system, speakerID: "s1",
+                range: TimeRange(start: 0, end: 0.2), text: "uh", isFinal: true),
+            TranscriptSegment(
+                track: .system, speakerID: "s1",
+                range: TimeRange(start: 2, end: 6), text: "Four seconds", isFinal: true),
+            TranscriptSegment(
+                track: .system, speakerID: "s2",
+                range: TimeRange(start: 6, end: 20), text: "Other speaker", isFinal: true),
+            TranscriptSegment(
+                track: .system, speakerID: "s1",
+                range: TimeRange(start: 25, end: 40), text: "Fifteen seconds", isFinal: true),
+            TranscriptSegment(
+                track: .system, speakerID: "s1",
+                range: TimeRange(start: 50, end: 60), text: "Ten seconds", isFinal: true),
+        ]
+
+        // Budget of 20s picks 15s (25..40) + 5s trimmed from 10s (50..55), ignoring 0.2s and 4s
+        let selected = VoiceprintExtractor.selectRanges(
+            forSpeakerID: "s1", in: segments, maxDuration: 20)
+        #expect(selected.count == 2)
+        #expect(selected[0] == TimeRange(start: 25, end: 40))
+        #expect(selected[1] == TimeRange(start: 50, end: 55))
+    }
+
+    @Test("VoiceprintExtractor writes exact sliced duration from a WAV file")
+    func extractorWritesSpeakerClip() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voicelog_clip_test_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let srcURL = tempDir.appendingPathComponent("source.wav")
+        let outURL = tempDir.appendingPathComponent("clip.wav")
+
+        // Write a 6-second 16kHz mono Float32 WAV
+        let format = try #require(
+            AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+        do {
+            let file = try AVAudioFile(forWriting: srcURL, settings: format.settings)
+            let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 96_000))
+            buffer.frameLength = 96_000
+            if let ch = buffer.floatChannelData?[0] {
+                for i in 0..<96_000 { ch[i] = sin(Float(i) * 0.05) * 0.25 }
+            }
+            try file.write(from: buffer)
+        }
+
+        let written = try VoiceprintExtractor.writeSpeakerClip(
+            from: srcURL,
+            ranges: [TimeRange(start: 1.0, end: 2.5), TimeRange(start: 4.0, end: 5.0)],
+            to: outURL)
+        #expect(abs(written - 2.5) < 0.05)
+
+        let check = try AVAudioFile(forReading: outURL)
+        #expect(check.length == 40_000)
+    }
+
+    @Test("Recording.updatingSpeakerEmbedding stores normalized vector on target speaker")
+    func updatingSpeakerEmbedding() throws {
+        let rec = Recording(
+            title: "Legacy",
+            duration: 60,
+            localeIdentifier: "ko-KR",
+            speakers: [
+                Speaker(id: "s1", displayName: "Minjun", track: .system, colorIndex: 0)
+            ])
+        let updated = rec.updatingSpeakerEmbedding(withID: "s1", embedding: [3, 4])
+        let emb = try #require(updated.speakers[0].embedding)
+        #expect(abs(emb[0] - 0.6) < 1e-5)
+        #expect(abs(emb[1] - 0.8) < 1e-5)
     }
 }

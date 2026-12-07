@@ -645,12 +645,40 @@ final class RecorderViewModel {
 
     // MARK: - Speaker Voiceprints
 
-    /// Enrolls (or updates) a voiceprint profile from `speaker`'s diarized WeSpeaker embedding.
+    /// Enrolls (or updates) a voiceprint profile from `speaker`'s diarized WeSpeaker embedding,
+    /// extracting an embedding on demand from the stored audio track when the recording predates
+    /// v1.1.0 or the speaker is the local microphone track.
     @discardableResult
-    func enrollVoiceprint(for speaker: Speaker, named name: String? = nil) async -> Bool {
-        guard let embedding = speaker.embedding else { return false }
+    func enrollVoiceprint(
+        for speaker: Speaker,
+        in recording: Recording,
+        named name: String? = nil
+    ) async -> Bool {
         let targetName = (name ?? speaker.displayName).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !targetName.isEmpty else { return false }
+
+        let embedding: [Float]
+        if let existing = speaker.embedding {
+            embedding = existing
+        } else {
+            guard let trackURL = await store.trackURL(for: recording, track: speaker.track) else {
+                return false
+            }
+            do {
+                guard
+                    let extracted = try await VoiceprintExtractor.extractEmbedding(
+                        forSpeakerID: speaker.id, in: recording, trackURL: trackURL)
+                else { return false }
+                embedding = extracted
+                await persist(
+                    recording.updatingSpeakerEmbedding(withID: speaker.id, embedding: extracted),
+                    from: recording)
+            } catch {
+                log.warning("On-demand voiceprint extraction failed: \(error.localizedDescription)")
+                errorMessage = error.localizedDescription
+                return false
+            }
+        }
 
         var updated = voiceprints
         guard updated.enroll(name: targetName, embedding: embedding) != nil else { return false }

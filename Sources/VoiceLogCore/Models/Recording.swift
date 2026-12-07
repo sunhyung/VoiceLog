@@ -297,6 +297,22 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// Stores a normalized voiceprint embedding on one speaker (e.g. after on-demand extraction
+    /// from an older recording's audio track).
+    public func updatingSpeakerEmbedding(withID id: String, embedding: [Float]) -> Recording {
+        guard let normalized = VoiceprintMath.normalize(embedding),
+            speakers.contains(where: { $0.id == id })
+        else { return self }
+        var copy = self
+        copy.speakers = speakers.map { speaker in
+            guard speaker.id == id else { return speaker }
+            var updated = speaker
+            updated.embedding = normalized
+            return updated
+        }
+        return copy
+    }
+
     /// Renames any speakers whose embeddings match `library` above `threshold`.
     public func applyingVoiceprints(
         _ library: VoiceprintLibrary,

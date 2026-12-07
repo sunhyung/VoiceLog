@@ -529,8 +529,10 @@
 "voiceprint.matched.toast" = "Matched %d speaker(s) automatically";
 "voiceprint.noMatch.toast" = "No saved voiceprints matched";
 "voiceprint.sampleCount" = "%d meeting(s)";
+"voiceprint.tooShort.toast" = "Not enough speech or missing audio track to build a voiceprint";
 "음성 프로필 삭제" = "Delete voiceprint";
 "음성 프로필 업데이트" = "Update Voiceprint";
+"음성 프로필 추출 중…" = "Extracting voiceprint…";
 "음성 프로필로 기억하기" = "Save Voiceprint";
 "저장된 음성 프로필로 자동 매칭" = "Auto-Match Saved Voiceprints";
 "참석자 음성 프로필·이름 추천·합치기" = "Voiceprint, calendar suggestions & merge";
