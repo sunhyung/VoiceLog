@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VoiceLogCore
 
 /// Unified macOS Settings window (⌘,).
@@ -19,6 +20,8 @@ struct AppSettingsView: View {
 
     @State private var mcpCopyConfirmation: String?
     @State private var syncConfirmation: String?
+    @State private var storageNotice: String?
+    @State private var isConfirmingAudioCleanup = false
 
     var body: some View {
         TabView {
@@ -31,13 +34,16 @@ struct AppSettingsView: View {
             automationTab
                 .tabItem { Label(L10n.tr("자동화"), systemImage: "bolt") }
 
+            storageTab
+                .tabItem { Label(L10n.tr("storage.tab"), systemImage: "externaldrive") }
+
             AIProviderSettingsView(intelligence: intelligence)
                 .tabItem { Label(L10n.tr("AI 제공자"), systemImage: "sparkles") }
 
             AIPromptsSettingsView(intelligence: intelligence)
                 .tabItem { Label(L10n.tr("프롬프트"), systemImage: "text.badge.star") }
         }
-        .frame(width: 560, height: 500)
+        .frame(width: 600, height: 520)
     }
 
     // MARK: - Recording & Transcription
@@ -494,6 +500,176 @@ struct AppSettingsView: View {
         .formStyle(.grouped)
         .onAppear {
             calendar.refreshAuthorizationStatus()
+        }
+    }
+
+    // MARK: - Storage & Backup
+
+    private var storageTab: some View {
+        let summary = model.storageSummary
+        return Form {
+            Section(L10n.tr("storage.section.overview")) {
+                LabeledContent(L10n.tr("storage.metric.recordings")) {
+                    Text(L10n.tr("storage.countFormat", summary.recordingCount))
+                        .monospacedDigit()
+                }
+                LabeledContent(L10n.tr("storage.metric.totalSize")) {
+                    Text(formattedBytes(summary.totalBytes))
+                        .monospacedDigit()
+                }
+                LabeledContent(L10n.tr("storage.metric.audioSize")) {
+                    Text(formattedBytes(summary.audioBytes))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Section(L10n.tr("storage.section.optimize")) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.tr("storage.wav.title"))
+                            .font(.callout)
+                        Text(
+                            summary.wavRecordingCount > 0
+                                ? L10n.tr(
+                                    "storage.wav.savings",
+                                    summary.wavRecordingCount,
+                                    formattedBytes(summary.estimatedSavingsBytes))
+                                : L10n.tr("storage.wav.none")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(L10n.tr("storage.wav.button")) {
+                        Task {
+                            let count = await model.compressAllWAVRecordings()
+                            showStorageNotice(L10n.tr("storage.wav.done", count))
+                        }
+                    }
+                    .disabled(
+                        summary.wavRecordingCount == 0 || model.isRunningStorageOperation
+                            || model.phase.isBusy)
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.tr("storage.archiveAudio.title"))
+                            .font(.callout)
+                        Text(
+                            summary.olderAudioRecordingCount > 0
+                                ? L10n.tr(
+                                    "storage.archiveAudio.detail",
+                                    summary.olderAudioRecordingCount,
+                                    formattedBytes(summary.olderAudioBytes))
+                                : L10n.tr("storage.archiveAudio.none")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(L10n.tr("storage.archiveAudio.button"), role: .destructive) {
+                        isConfirmingAudioCleanup = true
+                    }
+                    .disabled(
+                        summary.olderAudioRecordingCount == 0 || model.isRunningStorageOperation
+                            || model.phase.isBusy)
+                }
+            }
+
+            Section(L10n.tr("storage.section.backup")) {
+                HStack(spacing: 10) {
+                    Button(L10n.tr("storage.backup.create")) {
+                        exportLibraryBackup()
+                    }
+                    .disabled(model.isRunningStorageOperation || model.phase.isBusy)
+
+                    Button(L10n.tr("storage.backup.restore")) {
+                        importLibraryBackup()
+                    }
+                    .disabled(model.isRunningStorageOperation || model.phase.isBusy)
+
+                    if model.isRunningStorageOperation {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                if let notice = storageNotice {
+                    Label(notice, systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                }
+                Text(L10n.tr("storage.backup.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .task {
+            await model.refreshStorageSummary()
+        }
+        .confirmationDialog(
+            L10n.tr("storage.archiveAudio.confirmTitle", summary.olderAudioRecordingCount),
+            isPresented: $isConfirmingAudioCleanup,
+            titleVisibility: .visible
+        ) {
+            Button(L10n.tr("storage.archiveAudio.confirmButton"), role: .destructive) {
+                Task {
+                    let result = await model.deleteAudioOlderThan(days: 30)
+                    showStorageNotice(
+                        L10n.tr(
+                            "storage.archiveAudio.done",
+                            result.cleanedCount,
+                            formattedBytes(result.freedBytes)))
+                }
+            }
+            Button(L10n.tr("취소"), role: .cancel) {}
+        } message: {
+            Text(L10n.tr("storage.archiveAudio.confirmMessage"))
+        }
+    }
+
+    private func formattedBytes(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: max(0, bytes), countStyle: .file)
+    }
+
+    private func showStorageNotice(_ message: String) {
+        storageNotice = message
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if storageNotice == message { storageNotice = nil }
+        }
+    }
+
+    private func exportLibraryBackup() {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "VoiceLog-Backup-\(formatter.string(from: Date())).zip"
+        panel.allowedContentTypes = [.zip]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        Task {
+            if let count = await model.createLibraryBackup(to: url) {
+                showStorageNotice(L10n.tr("storage.backup.createdToast", count))
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
+    }
+
+    private func importLibraryBackup() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.zip]
+        panel.prompt = L10n.tr("storage.backup.restore")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        Task {
+            if let count = await model.restoreLibraryBackup(from: url) {
+                showStorageNotice(L10n.tr("storage.backup.restoredToast", count))
+            }
         }
     }
 

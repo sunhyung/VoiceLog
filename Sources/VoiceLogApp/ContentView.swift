@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 import VoiceLogCore
 
@@ -120,6 +121,17 @@ struct ContentView: View {
         }
         .onAppear {
             autoSelectIfNeeded()
+        }
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = SpotlightIndexer.recordingID(from: activity) {
+                model.selectedRecordingID = id
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .voiceLogShortcutStartRecording)) { _ in
+            Task { await model.startRecording() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .voiceLogShortcutStopRecording)) { _ in
+            Task { await model.stopRecording() }
         }
         .focusedSceneValue(\.windowState, windowState)
         .toolbar { sidebarToggle }

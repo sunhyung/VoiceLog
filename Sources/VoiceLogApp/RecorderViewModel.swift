@@ -271,6 +271,10 @@ final class RecorderViewModel {
     /// Post-recording notice shown after prolonged silence automatically stopped a recording.
     private(set) var autoStopNotice: String?
 
+    /// Aggregated local disk-usage breakdown displayed in Settings › Storage.
+    private(set) var storageSummary: LibraryStorageSummary = .empty
+    private(set) var isRunningStorageOperation = false
+
     /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
     /// The second parameter is `true` when the recording still carries the generated date title.
     var onTranscriptionCompleted: (@MainActor (Recording, Bool) async -> Void)?
@@ -761,6 +765,7 @@ final class RecorderViewModel {
     func delete(_ recording: Recording) async {
         do {
             try await store.delete(id: recording.id)
+            SpotlightIndexer.remove(ids: [recording.id])
             if selectedRecordingID == recording.id { selectedRecordingID = nil }
             await refreshRecordings()
         } catch {
@@ -891,6 +896,7 @@ final class RecorderViewModel {
                 errorMessage = error.localizedDescription
             }
         }
+        SpotlightIndexer.remove(ids: Array(ids))
         await refreshRecordings()
     }
 
@@ -1654,6 +1660,7 @@ final class RecorderViewModel {
     private func refreshRecordings() async {
         do {
             recordings = try await store.list()
+            SpotlightIndexer.index(recordings)
         } catch {
             errorMessage = error.localizedDescription
             log.error("Failed to list recordings: \(error.localizedDescription)")
@@ -1729,6 +1736,123 @@ final class RecorderViewModel {
         await persist(
             recording.settingHighlight(color, forSegmentWithID: segmentID),
             from: recording)
+    }
+
+    // MARK: - Audio Clip Export & Trim
+
+    /// Exports one segment's audio span (with slight padding) as an `.m4a` or `.wav` clip.
+    @discardableResult
+    func exportAudioClip(
+        for segment: TranscriptSegment,
+        in recording: Recording,
+        to destinationURL: URL
+    ) async -> Bool {
+        guard let trackURL = await store.trackURL(for: recording, track: segment.track),
+            FileManager.default.fileExists(atPath: trackURL.path)
+        else {
+            errorMessage = AudioClipEditor.ClipError.noAudioTracks.localizedDescription
+            return false
+        }
+        let paddedStart = max(0, segment.range.start - 0.15)
+        let paddedEnd = min(
+            max(recording.duration, segment.range.end),
+            segment.range.end + 0.25)
+        do {
+            _ = try await AudioClipEditor.exportClip(
+                from: trackURL,
+                start: paddedStart,
+                end: paddedEnd,
+                to: destinationURL)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Trims all audio tracks of `recording` to `[start, end]` and shifts timestamps.
+    @discardableResult
+    func trimRecording(
+        _ recording: Recording,
+        start: TimeInterval,
+        end: TimeInterval
+    ) async -> Bool {
+        do {
+            let updated = try await AudioClipEditor.trimRecording(
+                recording, in: store, keepingStart: start, keepingEnd: end)
+            syncToMarkdownFolderIfEnabled(updated)
+            await refreshRecordings()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    // MARK: - Storage Management & Backup / Restore
+
+    func refreshStorageSummary(olderThanDays: Int = 30) async {
+        storageSummary = await LibraryStorageManager.analyze(
+            recordings: recordings, in: store, olderThanDays: olderThanDays)
+    }
+
+    @discardableResult
+    func compressAllWAVRecordings() async -> Int {
+        guard !isRunningStorageOperation else { return 0 }
+        isRunningStorageOperation = true
+        defer { isRunningStorageOperation = false }
+        let ids = Set(recordings.map(\.id))
+        let count = await compressRecordings(withIDs: ids)
+        await refreshStorageSummary()
+        return count
+    }
+
+    @discardableResult
+    func deleteAudioOlderThan(days: Int = 30) async -> (cleanedCount: Int, freedBytes: Int64) {
+        guard !isRunningStorageOperation else { return (0, 0) }
+        isRunningStorageOperation = true
+        defer { isRunningStorageOperation = false }
+        do {
+            let result = try await LibraryStorageManager.deleteAudioOlderThan(
+                days: days, in: store)
+            await refreshRecordings()
+            await refreshStorageSummary()
+            return result
+        } catch {
+            errorMessage = error.localizedDescription
+            return (0, 0)
+        }
+    }
+
+    @discardableResult
+    func createLibraryBackup(to zipURL: URL) async -> Int? {
+        guard !isRunningStorageOperation else { return nil }
+        isRunningStorageOperation = true
+        defer { isRunningStorageOperation = false }
+        do {
+            return try await LibraryStorageManager.createBackupArchive(from: store, to: zipURL)
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    @discardableResult
+    func restoreLibraryBackup(from zipURL: URL) async -> Int? {
+        guard !isRunningStorageOperation else { return nil }
+        isRunningStorageOperation = true
+        defer { isRunningStorageOperation = false }
+        do {
+            let count = try await LibraryStorageManager.restoreBackupArchive(
+                from: zipURL, into: store)
+            voiceprints = await voiceprintStore.load()
+            await refreshRecordings()
+            await refreshStorageSummary()
+            return count
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
     }
 
     private func evaluateHealthTick(delta: TimeInterval, levels: AudioLevels) {

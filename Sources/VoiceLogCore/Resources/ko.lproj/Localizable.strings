@@ -768,3 +768,54 @@
 "insights.wpm" = "%d WPM";
 "insights.countTimes" = "%d회";
 "insights.fillersShort" = "습관어 %d";
+
+/* Audio Clip Export & Trim */
+"이 녹음의 오디오 파일을 찾을 수 없습니다." = "이 녹음의 오디오 파일을 찾을 수 없습니다.";
+"clip.error.invalidRange" = "선택한 오디오 구간이 너무 짧거나 올바르지 않습니다.";
+"clip.exportMenu" = "이 발언 오디오 클립 저장 (.m4a)…";
+"clip.exportedToast" = "오디오 클립을 저장했습니다.";
+"trim.menu" = "오디오 구간 트림…";
+"trim.sheet.title" = "오디오 앞뒤 구간 트림";
+"trim.sheet.subtitle" = "불필요한 앞뒤 무음·대기 구간을 잘라내고 전사문·북마크·챕터 시각을 자동으로 보정합니다.";
+"trim.start" = "시작 시각";
+"trim.end" = "종료 시각";
+"trim.kept" = "유지 길이: %@";
+"trim.removed" = "%@ 잘라냄";
+"trim.reset" = "초기화";
+"trim.apply" = "트림 적용";
+"trim.completedToast" = "오디오와 전사문 타임스탬프를 트림했습니다.";
+"trim.error.failed" = "오디오 트림에 실패했습니다.";
+
+/* Apple Shortcuts */
+"shortcut.start.dialog" = "VoiceLog 녹음을 시작합니다.";
+"shortcut.stop.dialog" = "VoiceLog 녹음을 중지하고 전사를 시작합니다.";
+
+/* Storage Management & Library Backup */
+"storage.tab" = "저장 공간";
+"storage.section.overview" = "라이브러리 사용량";
+"storage.metric.recordings" = "저장된 녹음";
+"storage.countFormat" = "%d개";
+"storage.metric.totalSize" = "전체 용량";
+"storage.metric.audioSize" = "오디오 파일 용량";
+"storage.section.optimize" = "용량 최적화";
+"storage.wav.title" = "미압축 WAV 일괄 압축 (.m4a)";
+"storage.wav.savings" = "WAV 녹음 %d개 · 약 %@ 절약 가능";
+"storage.wav.none" = "압축할 미압축 WAV 파일이 없습니다.";
+"storage.wav.button" = "모두 압축";
+"storage.wav.done" = "녹음 %d개의 오디오를 .m4a로 압축했습니다.";
+"storage.archiveAudio.title" = "30일 이상 지난 오디오만 삭제 (전사문·노트 보존)";
+"storage.archiveAudio.detail" = "대상 녹음 %d개 · %@ 확보 가능";
+"storage.archiveAudio.none" = "30일 이상 지난 오디오 파일이 없습니다.";
+"storage.archiveAudio.button" = "오디오만 정리…";
+"storage.archiveAudio.confirmTitle" = "%d개 녹음의 오디오 파일만 삭제할까요?";
+"storage.archiveAudio.confirmButton" = "오디오만 삭제";
+"storage.archiveAudio.confirmMessage" = "전사문, AI 요약 노트, 액션 아이템, 하이라이트, 메모는 모두 그대로 유지되며 오디오 파일만 삭제됩니다.";
+"storage.archiveAudio.done" = "녹음 %d개의 오디오(%@)를 정리했습니다.";
+"storage.section.backup" = "라이브러리 백업 & 복원";
+"storage.backup.create" = "라이브러리 백업 (.zip)…";
+"storage.backup.restore" = "백업에서 복원…";
+"storage.backup.hint" = "모든 녹음·전사문·AI 노트·음성 프로필을 단일 .zip으로 백업하거나 다른 Mac으로 복원합니다.";
+"storage.backup.createdToast" = "녹음 %d개를 백업 파일로 저장했습니다.";
+"storage.backup.restoredToast" = "백업에서 녹음 %d개를 복원했습니다.";
+"storage.error.backupFailed" = "백업 처리에 실패했습니다: %@";
+"storage.error.invalidBackup" = "올바른 VoiceLog 백업 파일이 아닙니다.";

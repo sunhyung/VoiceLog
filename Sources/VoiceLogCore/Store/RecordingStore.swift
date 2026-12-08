@@ -39,6 +39,9 @@ public actor RecordingStore {
         self.recordingsDirectory = root.appendingPathComponent("Recordings", isDirectory: true)
     }
 
+    public var recordingsDirectoryURL: URL { recordingsDirectory }
+    public var rootDirectoryURL: URL { recordingsDirectory.deletingLastPathComponent() }
+
     public func directory(for id: UUID) -> URL {
         recordingsDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
     }

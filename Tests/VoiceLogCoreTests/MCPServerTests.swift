@@ -78,7 +78,7 @@ struct MCPServerTests {
         #expect(notifReply == nil)
     }
 
-    @Test("tools/list advertises all six read-only tools")
+    @Test("tools/list advertises all ten MCP v2 tools")
     func toolsListContainsAllTools() async throws {
         let server = MCPServer()
         let response = await server.handleLine(
@@ -95,6 +95,10 @@ struct MCPServerTests {
             "get_transcript",
             "get_notes",
             "get_recent_summary",
+            "list_action_items",
+            "add_action_item",
+            "toggle_action_item",
+            "list_highlights",
         ])
     }
 

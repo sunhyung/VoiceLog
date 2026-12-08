@@ -768,3 +768,54 @@
 "insights.wpm" = "%d WPM";
 "insights.countTimes" = "%d";
 "insights.fillersShort" = "%d fillers";
+
+/* Audio Clip Export & Trim */
+"이 녹음의 오디오 파일을 찾을 수 없습니다." = "Audio files for this recording could not be found.";
+"clip.error.invalidRange" = "The selected audio range is invalid or too short.";
+"clip.exportMenu" = "Export Audio Clip (.m4a)…";
+"clip.exportedToast" = "Saved audio clip.";
+"trim.menu" = "Trim Audio Range…";
+"trim.sheet.title" = "Trim Audio Start & End";
+"trim.sheet.subtitle" = "Remove leading or trailing dead air and automatically shift transcript, bookmark, and chapter timestamps.";
+"trim.start" = "Start Time";
+"trim.end" = "End Time";
+"trim.kept" = "Kept: %@";
+"trim.removed" = "Trimming %@";
+"trim.reset" = "Reset";
+"trim.apply" = "Apply Trim";
+"trim.completedToast" = "Trimmed audio and shifted transcript timestamps.";
+"trim.error.failed" = "Failed to trim audio.";
+
+/* Apple Shortcuts */
+"shortcut.start.dialog" = "Starting VoiceLog recording.";
+"shortcut.stop.dialog" = "Stopping VoiceLog recording and starting transcription.";
+
+/* Storage Management & Library Backup */
+"storage.tab" = "Storage";
+"storage.section.overview" = "Library Usage";
+"storage.metric.recordings" = "Recordings";
+"storage.countFormat" = "%d";
+"storage.metric.totalSize" = "Total Size";
+"storage.metric.audioSize" = "Audio Files";
+"storage.section.optimize" = "Optimize Space";
+"storage.wav.title" = "Batch-Compress Uncompressed WAV (.m4a)";
+"storage.wav.savings" = "%d WAV recording(s) · est. %@ savings";
+"storage.wav.none" = "No uncompressed WAV tracks remaining.";
+"storage.wav.button" = "Compress All";
+"storage.wav.done" = "Compressed audio tracks for %d recording(s).";
+"storage.archiveAudio.title" = "Remove Audio Older Than 30 Days (Keep Transcripts)";
+"storage.archiveAudio.detail" = "%d eligible recording(s) · reclaim %@";
+"storage.archiveAudio.none" = "No audio files older than 30 days.";
+"storage.archiveAudio.button" = "Clean Audio Only…";
+"storage.archiveAudio.confirmTitle" = "Delete audio files for %d recording(s)?";
+"storage.archiveAudio.confirmButton" = "Delete Audio Only";
+"storage.archiveAudio.confirmMessage" = "Transcripts, AI summaries, action items, highlights, and memos remain intact. Only the audio files will be removed.";
+"storage.archiveAudio.done" = "Removed audio from %d recording(s), freeing %@.";
+"storage.section.backup" = "Library Backup & Restore";
+"storage.backup.create" = "Export Library Backup (.zip)…";
+"storage.backup.restore" = "Restore from Backup…";
+"storage.backup.hint" = "Archive all recordings, transcripts, AI notes, and voiceprints into a single .zip or merge-restore onto another Mac.";
+"storage.backup.createdToast" = "Backed up %d recording(s) to archive.";
+"storage.backup.restoredToast" = "Restored %d recording(s) from backup.";
+"storage.error.backupFailed" = "Backup operation failed: %@";
+"storage.error.invalidBackup" = "Not a valid VoiceLog backup archive.";

@@ -849,6 +849,54 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// Returns a copy trimmed to `[start, end]`, shifting segment, bookmark, and chapter
+    /// timestamps so the trimmed start becomes `00:00`.
+    public func trimming(start: TimeInterval, end: TimeInterval) -> Recording {
+        let clampedStart = max(0, start)
+        let clampedEnd = max(clampedStart, end)
+        let newDuration = max(0, clampedEnd - clampedStart)
+        guard newDuration > 0 else { return self }
+
+        var copy = self
+        copy.duration = newDuration
+        copy.segments = segments.compactMap { seg in
+            guard seg.range.end > clampedStart && seg.range.start < clampedEnd else { return nil }
+            var shifted = seg
+            let s = max(0, seg.range.start - clampedStart)
+            let e = min(newDuration, max(s, seg.range.end - clampedStart))
+            shifted.range = TimeRange(start: s, end: e)
+            return shifted
+        }
+        if let existingBookmarks = bookmarks {
+            let shiftedBookmarks: [RecordingBookmark] = existingBookmarks.compactMap { bm in
+                guard bm.time >= clampedStart && bm.time <= clampedEnd else { return nil }
+                var b = bm
+                b.time = max(0, bm.time - clampedStart)
+                return b
+            }
+            copy.bookmarks = shiftedBookmarks.isEmpty ? nil : shiftedBookmarks
+        }
+        if let existingChapters = chapters {
+            let shiftedChapters: [RecordingChapter] = existingChapters.compactMap { ch in
+                guard ch.startTime >= clampedStart && ch.startTime <= clampedEnd else { return nil }
+                var c = ch
+                c.startTime = max(0, ch.startTime - clampedStart)
+                return c
+            }
+            copy.chapters = shiftedChapters.isEmpty ? nil : shiftedChapters
+        }
+        return copy
+    }
+
+    /// Returns a copy with stored audio filenames cleared while preserving transcript, AI notes,
+    /// action items, highlights, bookmarks, and memos.
+    public func clearingAudioTracks() -> Recording {
+        var copy = self
+        copy.microphoneTrackFilename = nil
+        copy.systemTrackFilename = nil
+        return copy
+    }
+
     /// A default title built from when the meeting happened.
     public static func defaultTitle(for date: Date, locale: Locale = .current) -> String {
         let formatter = DateFormatter()

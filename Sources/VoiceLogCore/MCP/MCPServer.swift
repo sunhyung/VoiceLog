@@ -8,7 +8,7 @@ import Foundation
 public actor MCPServer {
 
     public static let serverName = "voicelog-mcp"
-    public static let serverVersion = "1.0.0"
+    public static let serverVersion = "2.0.0"
     public static let supportedProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"]
 
     private let store: RecordingStore
@@ -99,6 +99,14 @@ public actor MCPServer {
                 return try await toolGetNotes(arguments: arguments)
             case "get_recent_summary":
                 return try await toolGetRecentSummary(arguments: arguments)
+            case "list_action_items":
+                return try await toolListActionItems(arguments: arguments)
+            case "add_action_item":
+                return try await toolAddActionItem(arguments: arguments)
+            case "toggle_action_item":
+                return try await toolToggleActionItem(arguments: arguments)
+            case "list_highlights":
+                return try await toolListHighlights(arguments: arguments)
             default:
                 return toolError("Unknown tool: \(name)")
             }
@@ -110,12 +118,17 @@ public actor MCPServer {
     private func toolListRecordings(arguments: [String: Any]) async throws -> [String: Any] {
         let query = (arguments["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let tag = (arguments["tag"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let speaker = (arguments["speaker"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let afterDate = parseDateArg(arguments["after"])
+        let beforeDate = parseDateArg(arguments["before"])
         let pinnedOnly = boolArg(arguments["pinned_only"]) ?? false
         let limit = min(max(intArg(arguments["limit"]) ?? 20, 1), 100)
 
         let all = try await store.list()
-        let filtered = RecordingSearch.filter(
+        let baseFiltered = RecordingSearch.filter(
             all, query: query, tag: tag, pinnedOnly: pinnedOnly)
+        let filtered = applyAdvancedFilters(
+            baseFiltered, speaker: speaker, after: afterDate, before: beforeDate)
         let slice = Array(filtered.prefix(limit))
 
         let items: [[String: Any]] = slice.map { rec in
@@ -149,12 +162,17 @@ public actor MCPServer {
             return toolError("Missing required argument: query")
         }
         let tag = (arguments["tag"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let speaker = (arguments["speaker"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let afterDate = parseDateArg(arguments["after"])
+        let beforeDate = parseDateArg(arguments["before"])
         let pinnedOnly = boolArg(arguments["pinned_only"]) ?? false
         let limit = min(max(intArg(arguments["limit"]) ?? 10, 1), 50)
 
         let all = try await store.list()
-        let matches = RecordingSearch.filter(
+        let baseMatches = RecordingSearch.filter(
             all, query: query, tag: tag, pinnedOnly: pinnedOnly)
+        let matches = applyAdvancedFilters(
+            baseMatches, speaker: speaker, after: afterDate, before: beforeDate)
         let slice = Array(matches.prefix(limit))
 
         let results: [[String: Any]] = slice.map { rec in
@@ -318,6 +336,166 @@ public actor MCPServer {
         ])
     }
 
+    private func toolListActionItems(arguments: [String: Any]) async throws -> [String: Any] {
+        let statusFilter = (arguments["status"] as? String ?? "open").lowercased()
+        let ownerFilter = (arguments["owner"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recordings: [Recording]
+        if let idStr = arguments["recording_id"] as? String, !idStr.isEmpty {
+            guard let uuid = UUID(uuidString: idStr) else {
+                return toolError("Invalid UUID argument: recording_id")
+            }
+            recordings = [try await store.load(id: uuid)]
+        } else {
+            recordings = try await store.list()
+        }
+
+        var items: [[String: Any]] = []
+        for rec in recordings {
+            for item in rec.actionItemList {
+                switch statusFilter {
+                case "open": if item.isCompleted { continue }
+                case "completed": if !item.isCompleted { continue }
+                default: break
+                }
+                if let ownerFilter, !ownerFilter.isEmpty {
+                    guard item.owner?.localizedCaseInsensitiveContains(ownerFilter) == true else {
+                        continue
+                    }
+                }
+                var entry: [String: Any] = [
+                    "item_id": item.id.uuidString,
+                    "recording_id": rec.id.uuidString,
+                    "recording_title": rec.title,
+                    "text": item.text,
+                    "is_completed": item.isCompleted,
+                    "created_at": isoDate(item.createdAt),
+                ]
+                if let owner = item.owner { entry["owner"] = owner }
+                if let due = item.dueDateText { entry["due_date"] = due }
+                items.append(entry)
+            }
+        }
+
+        return toolJSON([
+            "count": items.count,
+            "status": statusFilter,
+            "action_items": items,
+        ])
+    }
+
+    private func toolAddActionItem(arguments: [String: Any]) async throws -> [String: Any] {
+        guard let idStr = arguments["recording_id"] as? String, let uuid = UUID(uuidString: idStr)
+        else {
+            return toolError("Invalid or missing UUID argument: recording_id")
+        }
+        let text = (arguments["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            return toolError("Missing required argument: text")
+        }
+        let owner = arguments["owner"] as? String
+        let due = arguments["due_date"] as? String
+
+        let rec = try await store.load(id: uuid)
+        let updated = rec.addingActionItem(text: text, owner: owner, dueDateText: due)
+        try await store.save(updated)
+        let created = updated.actionItemList.last
+
+        return toolJSON([
+            "recording_id": updated.id.uuidString,
+            "item_id": created?.id.uuidString ?? "",
+            "text": created?.text ?? text,
+            "owner": created?.owner ?? "",
+            "due_date": created?.dueDateText ?? "",
+            "is_completed": created?.isCompleted ?? false,
+        ])
+    }
+
+    private func toolToggleActionItem(arguments: [String: Any]) async throws -> [String: Any] {
+        guard let recIDStr = arguments["recording_id"] as? String,
+            let recUUID = UUID(uuidString: recIDStr)
+        else {
+            return toolError("Invalid or missing UUID argument: recording_id")
+        }
+        guard let itemIDStr = arguments["item_id"] as? String,
+            let itemUUID = UUID(uuidString: itemIDStr)
+        else {
+            return toolError("Invalid or missing UUID argument: item_id")
+        }
+
+        var rec = try await store.load(id: recUUID)
+        guard let current = rec.actionItemList.first(where: { $0.id == itemUUID }) else {
+            return toolError("Action item not found: \(itemIDStr)")
+        }
+
+        let desired = boolArg(arguments["completed"])
+        if let desired {
+            if current.isCompleted != desired {
+                rec = rec.togglingActionItem(withID: itemUUID)
+                try await store.save(rec)
+            }
+        } else {
+            rec = rec.togglingActionItem(withID: itemUUID)
+            try await store.save(rec)
+        }
+
+        let finalItem = rec.actionItemList.first(where: { $0.id == itemUUID })
+        return toolJSON([
+            "recording_id": rec.id.uuidString,
+            "item_id": itemUUID.uuidString,
+            "text": finalItem?.text ?? current.text,
+            "is_completed": finalItem?.isCompleted ?? !current.isCompleted,
+        ])
+    }
+
+    private func toolListHighlights(arguments: [String: Any]) async throws -> [String: Any] {
+        let colorFilter = (arguments["color"] as? String)?.lowercased()
+        let recordings: [Recording]
+        if let idStr = arguments["recording_id"] as? String, !idStr.isEmpty {
+            guard let uuid = UUID(uuidString: idStr) else {
+                return toolError("Invalid UUID argument: recording_id")
+            }
+            recordings = [try await store.load(id: uuid)]
+        } else {
+            recordings = try await store.list()
+        }
+
+        var highlights: [[String: Any]] = []
+        var bookmarks: [[String: Any]] = []
+
+        for rec in recordings {
+            for seg in rec.highlightedSegments {
+                if let colorFilter, !colorFilter.isEmpty, seg.highlight?.rawValue != colorFilter {
+                    continue
+                }
+                highlights.append([
+                    "recording_id": rec.id.uuidString,
+                    "recording_title": rec.title,
+                    "segment_id": seg.id.uuidString,
+                    "start_seconds": Int(seg.range.start.rounded()),
+                    "speaker": rec.displayName(forSpeakerID: seg.speakerID),
+                    "color": seg.highlight?.rawValue ?? "yellow",
+                    "text": seg.text,
+                ])
+            }
+            for bm in rec.bookmarkList {
+                bookmarks.append([
+                    "recording_id": rec.id.uuidString,
+                    "recording_title": rec.title,
+                    "bookmark_id": bm.id.uuidString,
+                    "time_seconds": Int(bm.time.rounded()),
+                    "note": bm.note ?? "",
+                ])
+            }
+        }
+
+        return toolJSON([
+            "highlight_count": highlights.count,
+            "bookmark_count": bookmarks.count,
+            "highlights": highlights,
+            "bookmarks": bookmarks,
+        ])
+    }
+
     // MARK: - Tool Schema Definitions
 
     private var toolDefinitions: [[String: Any]] {
@@ -336,6 +514,18 @@ public actor MCPServer {
                             "type": "string",
                             "description": "Optional tag filter (with or without leading '#').",
                         ],
+                        "speaker": [
+                            "type": "string",
+                            "description": "Optional speaker name filter (case-insensitive substring).",
+                        ],
+                        "after": [
+                            "type": "string",
+                            "description": "Optional ISO-8601 date or YYYY-MM-DD lower bound (inclusive).",
+                        ],
+                        "before": [
+                            "type": "string",
+                            "description": "Optional ISO-8601 date or YYYY-MM-DD upper bound (inclusive).",
+                        ],
                         "pinned_only": [
                             "type": "boolean",
                             "description": "When true, return only pinned recordings.",
@@ -349,7 +539,7 @@ public actor MCPServer {
             ],
             [
                 "name": "search_recordings",
-                "description": "Search across all VoiceLog meetings by keyword and return matching transcript snippets and notes.",
+                "description": "Search across all VoiceLog meetings by keyword with optional tag, speaker, date range, or pinned filters.",
                 "inputSchema": [
                     "type": "object",
                     "properties": [
@@ -360,6 +550,18 @@ public actor MCPServer {
                         "tag": [
                             "type": "string",
                             "description": "Optional tag filter (with or without leading '#').",
+                        ],
+                        "speaker": [
+                            "type": "string",
+                            "description": "Optional speaker name filter (case-insensitive substring).",
+                        ],
+                        "after": [
+                            "type": "string",
+                            "description": "Optional ISO-8601 date or YYYY-MM-DD lower bound.",
+                        ],
+                        "before": [
+                            "type": "string",
+                            "description": "Optional ISO-8601 date or YYYY-MM-DD upper bound.",
                         ],
                         "pinned_only": [
                             "type": "boolean",
@@ -437,10 +639,129 @@ public actor MCPServer {
                     ],
                 ],
             ],
+            [
+                "name": "list_action_items",
+                "description": "List action items across all meetings or for one recording, filterable by completion status and owner.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "recording_id": [
+                            "type": "string",
+                            "description": "Optional recording UUID to scope results to a single meeting.",
+                        ],
+                        "status": [
+                            "type": "string",
+                            "enum": ["open", "completed", "all"],
+                            "description": "Filter by completion status (default: open).",
+                        ],
+                        "owner": [
+                            "type": "string",
+                            "description": "Optional owner name filter.",
+                        ],
+                    ],
+                ],
+            ],
+            [
+                "name": "add_action_item",
+                "description": "Add a new action item to a VoiceLog recording and persist it locally.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "recording_id": [
+                            "type": "string",
+                            "description": "Recording UUID.",
+                        ],
+                        "text": [
+                            "type": "string",
+                            "description": "Action item description.",
+                        ],
+                        "owner": [
+                            "type": "string",
+                            "description": "Optional owner/assignee name.",
+                        ],
+                        "due_date": [
+                            "type": "string",
+                            "description": "Optional due date label.",
+                        ],
+                    ],
+                    "required": ["recording_id", "text"],
+                ],
+            ],
+            [
+                "name": "toggle_action_item",
+                "description": "Mark an action item completed or incomplete in a VoiceLog recording.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "recording_id": [
+                            "type": "string",
+                            "description": "Recording UUID.",
+                        ],
+                        "item_id": [
+                            "type": "string",
+                            "description": "Action item UUID from list_action_items.",
+                        ],
+                        "completed": [
+                            "type": "boolean",
+                            "description": "Optional explicit target completion state; omits to toggle.",
+                        ],
+                    ],
+                    "required": ["recording_id", "item_id"],
+                ],
+            ],
+            [
+                "name": "list_highlights",
+                "description": "List highlighted transcript segments and timestamp bookmarks across all meetings or one recording.",
+                "inputSchema": [
+                    "type": "object",
+                    "properties": [
+                        "recording_id": [
+                            "type": "string",
+                            "description": "Optional recording UUID.",
+                        ],
+                        "color": [
+                            "type": "string",
+                            "enum": ["yellow", "green", "blue", "pink"],
+                            "description": "Optional highlight color filter.",
+                        ],
+                    ],
+                ],
+            ],
         ]
     }
 
     // MARK: - Helpers
+
+    private func applyAdvancedFilters(
+        _ recordings: [Recording],
+        speaker: String?,
+        after: Date?,
+        before: Date?
+    ) -> [Recording] {
+        recordings.filter { rec in
+            if let speaker, !speaker.isEmpty {
+                let matched = rec.speakers.contains {
+                    $0.displayName.localizedCaseInsensitiveContains(speaker)
+                }
+                if !matched { return false }
+            }
+            if let after, rec.createdAt < after { return false }
+            if let before, rec.createdAt > before { return false }
+            return true
+        }
+    }
+
+    private func parseDateArg(_ value: Any?) -> Date? {
+        guard let raw = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        else { return nil }
+        let iso = ISO8601DateFormatter()
+        if let d = iso.date(from: raw) { return d }
+        let dayFormatter = DateFormatter()
+        dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        dayFormatter.dateFormat = "yyyy-MM-dd"
+        return dayFormatter.date(from: raw)
+    }
 
     private func previewLine(for recording: Recording) -> String {
         recording.segments.first(where: {

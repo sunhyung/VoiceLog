@@ -2,6 +2,7 @@ import AVFoundation
 import AppKit
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 import VoiceLogCore
 
 struct TranscriptView: View {
@@ -36,6 +37,7 @@ struct TranscriptView: View {
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
     @State private var isShowingInsights = false
+    @State private var isTrimmingAudio = false
     @State private var showsHighlightsOnly = false
     @State private var shareFeedback: String?
     @State private var voiceprintFeedback: String?
@@ -166,6 +168,17 @@ struct TranscriptView: View {
                             Label(L10n.tr("highlight.copyOnly"), systemImage: "highlighter")
                         }
                     }
+                    if recording.microphoneTrackFilename != nil
+                        || recording.systemTrackFilename != nil
+                    {
+                        Button {
+                            player.stop()
+                            isTrimmingAudio = true
+                        } label: {
+                            Label(L10n.tr("trim.menu"), systemImage: "scissors")
+                        }
+                        .disabled(model.phase.isBusy || recording.duration < 2)
+                    }
                     Divider()
                     // Formats first, translations as sub-menus. A translated transcript is the
                     // point of translating at all — subtitles in the viewer's language — so it
@@ -207,6 +220,11 @@ struct TranscriptView: View {
                     Label(L10n.tr("내보내기"), systemImage: "square.and.arrow.up")
                 }
                 .disabled(recording.segments.isEmpty)
+            }
+        }
+        .sheet(isPresented: $isTrimmingAudio) {
+            AudioTrimSheet(model: model, recording: recording) {
+                showShareFeedback(L10n.tr("trim.completedToast"))
             }
         }
         // The reprocess confirm lives in `ContentView`, shared with the Record menu.
@@ -1347,6 +1365,9 @@ struct TranscriptView: View {
                         showsHighlightsOnly = false
                     }
                 }
+            },
+            onExportClip: {
+                exportSegmentAudioClip(segment)
             })
     }
 
@@ -1396,6 +1417,26 @@ struct TranscriptView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         showShareFeedback(L10n.tr("highlight.copied"))
+    }
+
+    private func exportSegmentAudioClip(_ segment: TranscriptSegment) {
+        let speaker = recording.displayName(forSpeakerID: segment.speakerID)
+        let ts = timecode(segment.range.start).replacingOccurrences(of: ":", with: "-")
+        let rawName = "\(recording.title)_\(speaker)_\(ts).m4a"
+        let safeName = rawName.replacingOccurrences(of: "/", with: "-")
+
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = safeName
+        panel.allowedContentTypes = [.mpeg4Audio, .wav]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        Task {
+            if await model.exportAudioClip(for: segment, in: recording, to: url) {
+                showShareFeedback(L10n.tr("clip.exportedToast"))
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            }
+        }
     }
 
     private func openFollowUpEmail() {
@@ -1697,6 +1738,7 @@ private struct SegmentRow: View {
     let onMergeWithPrevious: (() -> Void)?
     let onMergeWithNext: (() -> Void)?
     let onHighlight: (HighlightColor?) -> Void
+    let onExportClip: () -> Void
 
     @State private var isEditing = false
     @State private var isHovered = false
@@ -1933,6 +1975,11 @@ private struct SegmentRow: View {
             highlightMenuItems
         } label: {
             Label(L10n.tr("highlight.menu"), systemImage: "highlighter")
+        }
+        Button {
+            onExportClip()
+        } label: {
+            Label(L10n.tr("clip.exportMenu"), systemImage: "waveform.badge.plus")
         }
         Divider()
         Button(L10n.tr("텍스트 수정")) { beginEditing() }
