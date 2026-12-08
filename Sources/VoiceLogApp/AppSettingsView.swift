@@ -184,6 +184,36 @@ struct AppSettingsView: View {
 
     private var automationTab: some View {
         Form {
+            Section(L10n.tr("settings.recordingSafety.section")) {
+                Toggle(
+                    L10n.tr("settings.recordingSafety.silenceWarning"),
+                    isOn: $model.warnsOnAudioSilence)
+                Text(L10n.tr("settings.recordingSafety.silenceWarningHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker(
+                    L10n.tr("settings.recordingSafety.autoStop"),
+                    selection: $model.autoStopSilenceMinutes
+                ) {
+                    Text(L10n.tr("끄기")).tag(0)
+                    ForEach(RecorderViewModel.autoStopMinuteOptions.filter { $0 > 0 }, id: \.self) {
+                        mins in
+                        Text(L10n.tr("settings.recordingSafety.minutes", mins)).tag(mins)
+                    }
+                }
+                Text(L10n.tr("settings.recordingSafety.autoStopHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(
+                    L10n.tr("settings.recordingSafety.calendarEnd"),
+                    isOn: $model.remindsOnCalendarEnd)
+                Text(L10n.tr("settings.recordingSafety.calendarEndHint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(L10n.tr("화상 회의 자동 감지")) {
                 Toggle(L10n.tr("회의 앱 마이크 사용 시 녹음 알림"), isOn: $meetingMonitor.isEnabled)
                 Text(L10n.tr("settings.meetingDetector.hint"))

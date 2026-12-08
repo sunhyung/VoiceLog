@@ -702,3 +702,30 @@
 "insights.avgTurn" = "평균 %@";
 "insights.wordsCount" = "%d단어";
 "insights.secondsShort" = "%d초";
+
+/* Recording Health Warnings & Auto-Stop */
+"계속 녹음" = "계속 녹음";
+"끄기" = "끄기";
+"지금 중지" = "지금 중지";
+"health.warning.noAudio.title" = "오디오 입력이 감지되지 않습니다";
+"health.warning.noAudio.detail" = "마이크 음소거 여부나 설정 › 녹음·전사의 입력 장치를 확인하세요.";
+"health.warning.micMuted.title" = "내 마이크가 음소거되어 있는 것 같습니다";
+"health.warning.micMuted.detail" = "상대방 오디오는 들어오지만 마이크 입력이 계속 무음입니다.";
+"health.warning.noSystem.title" = "상대방(시스템) 오디오가 감지되지 않습니다";
+"health.warning.noSystem.detail" = "시스템 오디오 권한 또는 특정 앱 캡처 대상을 확인하세요.";
+"health.autoStop.countdownBanner" = "무음이 계속되어 %d초 후 녹음이 자동 종료됩니다.";
+"health.autoStop.hudTooltip" = "무음 자동 종료 카운트다운 — 클릭하면 계속 녹음합니다.";
+"health.autoStop.completedNotice" = "%d분 이상 무음이 지속되어 녹음을 자동 종료하고 전사를 시작했습니다.";
+"health.autoStop.notifTitle" = "녹음이 자동 종료되었습니다";
+"health.autoStop.notifBody" = "%d분 이상 무음이 지속되어 녹음을 마치고 전사를 시작했습니다.";
+"health.calendarEnd.banner" = "‘%@’ 일정이 종료되었습니다. 녹음을 마칠까요?";
+"health.calendarEnd.notifTitle" = "캘린더 회의 일정이 종료되었습니다";
+"health.calendarEnd.notifBody" = "‘%@’ 일정이 끝났습니다. 녹음을 중지할지 확인하세요.";
+"settings.recordingSafety.section" = "녹음 보호 & 자동 종료";
+"settings.recordingSafety.silenceWarning" = "마이크 음소거·무입력 실시간 경고";
+"settings.recordingSafety.silenceWarningHint" = "녹음 시작 후 마이크나 시스템 오디오가 전혀 들어오지 않으면 화면과 플로팅 HUD에 즉시 경고합니다.";
+"settings.recordingSafety.autoStop" = "장시간 무음 시 자동 종료";
+"settings.recordingSafety.autoStopHint" = "모든 오디오 트랙이 설정한 시간 동안 계속 무음이면 30초 카운트다운 후 녹음을 자동 중지하고 전사를 시작합니다.";
+"settings.recordingSafety.minutes" = "%d분 무음 후 종료";
+"settings.recordingSafety.calendarEnd" = "캘린더 일정 종료 시 녹음 종료 알림";
+"settings.recordingSafety.calendarEndHint" = "캘린더 일정과 연결된 녹음이 예정 종료 시각을 넘기면 녹음 중지 여부를 한 번 알려줍니다.";

@@ -702,3 +702,30 @@
 "insights.avgTurn" = "avg %@";
 "insights.wordsCount" = "%d words";
 "insights.secondsShort" = "%ds";
+
+/* Recording Health Warnings & Auto-Stop */
+"계속 녹음" = "Keep Recording";
+"끄기" = "Off";
+"지금 중지" = "Stop Now";
+"health.warning.noAudio.title" = "No Audio Input Detected";
+"health.warning.noAudio.detail" = "Check if your microphone is muted or verify the selected input device in Settings.";
+"health.warning.micMuted.title" = "Your Microphone Appears Muted";
+"health.warning.micMuted.detail" = "Remote audio is coming through, but your microphone track has been silent.";
+"health.warning.noSystem.title" = "No System Audio Detected";
+"health.warning.noSystem.detail" = "Check System Audio permission or the selected capture target app.";
+"health.autoStop.countdownBanner" = "Continued silence — recording will auto-stop in %ds.";
+"health.autoStop.hudTooltip" = "Silence auto-stop countdown — click to keep recording.";
+"health.autoStop.completedNotice" = "Recording auto-stopped after %d min of silence and started transcribing.";
+"health.autoStop.notifTitle" = "Recording Auto-Stopped";
+"health.autoStop.notifBody" = "Stopped recording and started transcribing after %d min of silence.";
+"health.calendarEnd.banner" = "“%@” has ended. Ready to stop recording?";
+"health.calendarEnd.notifTitle" = "Scheduled Meeting Ended";
+"health.calendarEnd.notifBody" = "“%@” has ended. Check if you'd like to stop recording.";
+"settings.recordingSafety.section" = "Recording Protection & Auto-Stop";
+"settings.recordingSafety.silenceWarning" = "Live Muted-Mic & Silence Warning";
+"settings.recordingSafety.silenceWarningHint" = "Warns in the app and floating HUD if microphone or system audio receives no signal after starting.";
+"settings.recordingSafety.autoStop" = "Auto-Stop After Prolonged Silence";
+"settings.recordingSafety.autoStopHint" = "Shows a 30-second countdown and automatically stops & transcribes once all tracks stay silent for this duration.";
+"settings.recordingSafety.minutes" = "After %d min of silence";
+"settings.recordingSafety.calendarEnd" = "Remind When Calendar Meeting Ends";
+"settings.recordingSafety.calendarEndHint" = "Sends a one-time reminder after a linked Calendar event passes its scheduled end time.";

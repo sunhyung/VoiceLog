@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Observation
 import OSLog
+import UserNotifications
 import VoiceLogCore
 
 /// Drives the whole app: recording, post-processing, and the saved library.
@@ -218,6 +219,58 @@ final class RecorderViewModel {
         }
     }
 
+    /// Live audio-health guard: warns during recording if the microphone is muted or no audio
+    /// input arrives so silent-recording accidents are caught within seconds.
+    var warnsOnAudioSilence: Bool = true {
+        didSet {
+            guard warnsOnAudioSilence != oldValue else { return }
+            UserDefaults.standard.set(warnsOnAudioSilence, forKey: Self.warnsOnSilenceDefaultsKey)
+            healthMonitor?.updateConfig(currentHealthConfig)
+            if !warnsOnAudioSilence { healthWarning = nil }
+        }
+    }
+
+    /// Opt-in prolonged-silence auto-stop threshold in minutes (`0` = disabled).
+    var autoStopSilenceMinutes: Int = 0 {
+        didSet {
+            guard autoStopSilenceMinutes != oldValue else { return }
+            UserDefaults.standard.set(
+                autoStopSilenceMinutes, forKey: Self.autoStopMinutesDefaultsKey)
+            healthMonitor?.updateConfig(currentHealthConfig)
+            if autoStopSilenceMinutes <= 0 {
+                autoStopCountdown = nil
+            } else {
+                requestNotificationPermissionIfBundled()
+            }
+        }
+    }
+
+    /// Opt-in one-time reminder after the linked Calendar meeting passes its scheduled end time.
+    var remindsOnCalendarEnd: Bool = false {
+        didSet {
+            guard remindsOnCalendarEnd != oldValue else { return }
+            UserDefaults.standard.set(
+                remindsOnCalendarEnd, forKey: Self.remindsCalendarEndDefaultsKey)
+            healthMonitor?.updateConfig(currentHealthConfig)
+            if !remindsOnCalendarEnd {
+                calendarEndReminderTitle = nil
+            } else {
+                requestNotificationPermissionIfBundled()
+            }
+        }
+    }
+
+    static let autoStopMinuteOptions = [0, 3, 5, 10, 15]
+
+    /// Current live audio-health warning while recording, if any.
+    private(set) var healthWarning: RecordingHealthWarning?
+    /// Remaining seconds before prolonged silence automatically stops recording, if imminent.
+    private(set) var autoStopCountdown: TimeInterval?
+    /// Title of the linked Calendar meeting that has just ended while still recording.
+    private(set) var calendarEndReminderTitle: String?
+    /// Post-recording notice shown after prolonged silence automatically stopped a recording.
+    private(set) var autoStopNotice: String?
+
     /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
     /// The second parameter is `true` when the recording still carries the generated date title.
     var onTranscriptionCompleted: (@MainActor (Recording, Bool) async -> Void)?
@@ -289,6 +342,7 @@ final class RecorderViewModel {
     private var session: CaptureSession?
     private var activeRecordingID: UUID?
     private var tickTask: Task<Void, Never>?
+    private var healthMonitor: RecordingHealthMonitor?
 
     private static let localeDefaultsKey = "VoiceLog.localeIdentifier"
     private static let engineDefaultsKey = "VoiceLog.transcriptionEngine"
@@ -305,6 +359,9 @@ final class RecorderViewModel {
     private static let microphoneUIDDefaultsKey = "VoiceLog.selectedMicrophoneUID"
     private static let systemAudioAppDefaultsKey = "VoiceLog.selectedSystemAudioAppBundleID"
     private static let compressAudioDefaultsKey = "VoiceLog.compressAudioAfterTranscription"
+    private static let warnsOnSilenceDefaultsKey = "VoiceLog.warnsOnAudioSilence"
+    private static let autoStopMinutesDefaultsKey = "VoiceLog.autoStopSilenceMinutes"
+    private static let remindsCalendarEndDefaultsKey = "VoiceLog.remindsOnCalendarEnd"
 
     private let captioner = LiveCaptioner()
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
@@ -377,6 +434,13 @@ final class RecorderViewModel {
             UserDefaults.standard.string(forKey: Self.systemAudioAppDefaultsKey) ?? ""
         compressesAudioAfterTranscription =
             UserDefaults.standard.bool(forKey: Self.compressAudioDefaultsKey)
+        if UserDefaults.standard.object(forKey: Self.warnsOnSilenceDefaultsKey) != nil {
+            warnsOnAudioSilence = UserDefaults.standard.bool(forKey: Self.warnsOnSilenceDefaultsKey)
+        }
+        autoStopSilenceMinutes = UserDefaults.standard.integer(
+            forKey: Self.autoStopMinutesDefaultsKey)
+        remindsOnCalendarEnd = UserDefaults.standard.bool(
+            forKey: Self.remindsCalendarEndDefaultsKey)
     }
 
     // MARK: - Lifecycle
@@ -489,6 +553,11 @@ final class RecorderViewModel {
             self.audioLevels = .zero
             self.liveCaption = ""
             self.fullLiveCaption = ""
+            self.healthWarning = nil
+            self.autoStopCountdown = nil
+            self.calendarEndReminderTitle = nil
+            self.autoStopNotice = nil
+            self.healthMonitor = RecordingHealthMonitor(config: currentHealthConfig)
             self.phase = .recording
             startTicking(session)
         } catch {
@@ -562,6 +631,10 @@ final class RecorderViewModel {
         self.liveCaption = ""
         self.fullLiveCaption = ""
         self.audioLevels = .zero
+        self.healthMonitor = nil
+        self.healthWarning = nil
+        self.autoStopCountdown = nil
+        self.calendarEndReminderTitle = nil
         self.session = nil
         self.activeRecordingID = nil
         self.activeCalendarMeeting = nil
@@ -1578,16 +1651,120 @@ final class RecorderViewModel {
         }
     }
 
+    // MARK: - Recording Health & Auto-Stop
+
+    private var currentHealthConfig: RecordingHealthConfig {
+        RecordingHealthConfig(
+            capturesMicrophone: capturesMicrophone,
+            capturesSystemAudio: capturesSystemAudio,
+            warnsOnAudioSilence: warnsOnAudioSilence,
+            autoStopSilenceDuration: TimeInterval(max(0, autoStopSilenceMinutes) * 60),
+            remindsOnCalendarEnd: remindsOnCalendarEnd)
+    }
+
+    func dismissHealthWarning() {
+        if let warning = healthWarning {
+            healthMonitor?.dismissWarning(warning)
+        }
+        healthWarning = nil
+    }
+
+    func snoozeAutoStop() {
+        healthMonitor?.snoozeAutoStop()
+        autoStopCountdown = nil
+    }
+
+    func dismissCalendarEndReminder() {
+        healthMonitor?.markCalendarEndReminded()
+        calendarEndReminderTitle = nil
+    }
+
+    func dismissAutoStopNotice() {
+        autoStopNotice = nil
+    }
+
+    private func evaluateHealthTick(delta: TimeInterval, levels: AudioLevels) {
+        guard var monitor = healthMonitor else { return }
+        let snapshot = monitor.tick(
+            delta: delta,
+            levels: levels,
+            isPaused: phase == .paused,
+            now: Date(),
+            meetingEndDate: activeCalendarMeeting?.endDate)
+        healthMonitor = monitor
+
+        healthWarning = snapshot.warning
+        autoStopCountdown = snapshot.autoStopCountdown
+
+        if snapshot.shouldRemindCalendarEnd, let meeting = activeCalendarMeeting {
+            calendarEndReminderTitle = meeting.title
+            postLocalNotification(
+                id: "voicelog-calendar-end-\(meeting.id)",
+                title: L10n.tr("health.calendarEnd.notifTitle"),
+                body: L10n.tr("health.calendarEnd.notifBody", meeting.title))
+        }
+
+        if snapshot.shouldAutoStop {
+            let mins = max(1, autoStopSilenceMinutes)
+            autoStopNotice = L10n.tr("health.autoStop.completedNotice", mins)
+            postLocalNotification(
+                id: "voicelog-autostop-\(UUID().uuidString)",
+                title: L10n.tr("health.autoStop.notifTitle"),
+                body: L10n.tr("health.autoStop.notifBody", mins))
+            Task { [weak self] in
+                await self?.stopRecording()
+            }
+        }
+    }
+
+    private static var canUseUserNotifications: Bool {
+        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+    }
+
+    private func requestNotificationPermissionIfBundled() {
+        guard Self.canUseUserNotifications else { return }
+        let center = UNUserNotificationCenter.current()
+        Task {
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            }
+        }
+    }
+
+    private func postLocalNotification(id: String, title: String, body: String) {
+        guard Self.canUseUserNotifications else { return }
+        let center = UNUserNotificationCenter.current()
+        Task {
+            let settings = await center.notificationSettings()
+            guard settings.authorizationStatus == .authorized
+                || settings.authorizationStatus == .provisional
+            else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+            try? await center.add(request)
+        }
+    }
+
     // MARK: - Elapsed-time ticker
 
     private func startTicking(_ session: CaptureSession) {
         tickTask = Task { [weak self] in
+            var lastTick = Date()
             while !Task.isCancelled {
                 let seconds = await session.elapsed
                 let levels = await session.currentLevels
+                let now = Date()
+                let delta = min(max(0, now.timeIntervalSince(lastTick)), 1.0)
+                lastTick = now
                 await MainActor.run {
-                    self?.elapsed = seconds
-                    self?.audioLevels = levels
+                    guard let self else { return }
+                    self.elapsed = seconds
+                    self.audioLevels = levels
+                    self.evaluateHealthTick(delta: delta, levels: levels)
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }

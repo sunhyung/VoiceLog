@@ -288,6 +288,18 @@ private struct LiveRecordingMemoBar: View {
                 copilotResultBox
             }
 
+            if let countdown = model.autoStopCountdown {
+                autoStopCountdownBanner(secondsRemaining: max(1, Int(ceil(countdown))))
+            }
+
+            if let warning = model.healthWarning {
+                audioHealthWarningBanner(warning)
+            }
+
+            if let endedTitle = model.calendarEndReminderTitle {
+                calendarEndReminderBanner(meetingTitle: endedTitle)
+            }
+
             if !model.liveBookmarks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -481,6 +493,89 @@ private struct LiveRecordingMemoBar: View {
         customQuestion = ""
         isAskingCustom = false
         triggerCopilot(.custom(q))
+    }
+
+    private func autoStopCountdownBanner(secondsRemaining: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "timer")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.red)
+            Text(L10n.tr("health.autoStop.countdownBanner", secondsRemaining))
+                .font(.caption.weight(.medium).monospacedDigit())
+            Spacer(minLength: 6)
+            Button(L10n.tr("계속 녹음")) {
+                model.snoozeAutoStop()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+            Button(L10n.tr("지금 중지")) {
+                Task { await model.stopRecording() }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func audioHealthWarningBanner(_ warning: RecordingHealthWarning) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: warning.systemImage)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(warning.title)
+                    .font(.caption.weight(.semibold))
+                Text(warning.detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Button {
+                model.dismissHealthWarning()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.tr("닫기"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func calendarEndReminderBanner(meetingTitle: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "calendar.badge.clock")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+            Text(L10n.tr("health.calendarEnd.banner", meetingTitle))
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            Button(L10n.tr("녹음 중지")) {
+                Task { await model.stopRecording() }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.mini)
+            Button(L10n.tr("계속 녹음")) {
+                model.dismissCalendarEndReminder()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
     }
 
     private var headerTitle: String {
@@ -742,6 +837,29 @@ private struct SidebarView: View {
     @ViewBuilder
     private var statusBanners: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let notice = model.autoStopNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    Text(notice)
+                        .font(.caption)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button {
+                        model.dismissAutoStopNotice()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+            }
+
             if model.phase == .idle, let detected = meetingMonitor.detectedApp {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
@@ -856,7 +974,8 @@ private struct SidebarView: View {
     }
 
     private var hasVisibleStatusBanner: Bool {
-        (model.phase == .idle && meetingMonitor.detectedApp != nil)
+        model.autoStopNotice != nil
+            || (model.phase == .idle && meetingMonitor.detectedApp != nil)
             || (model.phase == .idle && calendar.upcomingMeeting != nil)
             || (model.phase == .recording && model.showsLiveCaptions)
             || (model.phase == .idle && !model.modelsReady)

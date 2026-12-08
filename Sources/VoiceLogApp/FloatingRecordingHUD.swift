@@ -116,6 +116,30 @@ private struct FloatingRecordingHUDView: View {
             // Compact live audio activity meter
             miniMeter
 
+            if let countdown = model.autoStopCountdown {
+                Button {
+                    model.snoozeAutoStop()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("\(max(1, Int(ceil(countdown))))s")
+                            .font(.caption2.monospacedDigit().weight(.bold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.red, in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("health.autoStop.hudTooltip"))
+            } else if let warning = model.healthWarning {
+                Image(systemName: warning.systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .help("\(warning.title) — \(warning.detail)")
+            }
+
             Divider()
                 .frame(height: 16)
 
