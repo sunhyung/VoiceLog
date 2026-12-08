@@ -286,6 +286,9 @@ final class RecorderViewModel {
     /// Calendar meeting captured at the moment the current live recording started, if any.
     private(set) var activeCalendarMeeting: CalendarMeeting?
 
+    /// Context from the most recent previous occurrence of the current recurring meeting, if matched.
+    private(set) var previousMeetingContext: RecurringMeetingMatch?
+
     /// Granola-style free-form notes typed while a recording is in progress; persisted onto
     /// the finished recording's `userMemo` when recording stops.
     var liveMemoDraft: String = ""
@@ -547,7 +550,12 @@ final class RecorderViewModel {
 
             self.session = session
             self.activeRecordingID = id
-            self.activeCalendarMeeting = explicitMeeting ?? calendarMeetingProvider?()
+            let resolvedCalendar = explicitMeeting ?? calendarMeetingProvider?()
+            self.activeCalendarMeeting = resolvedCalendar
+            self.previousMeetingContext = RecurringMeetingMatcher.findPrevious(
+                title: resolvedCalendar?.title,
+                attendees: resolvedCalendar?.attendees ?? [],
+                in: recordings)
             self.liveBookmarks = []
             self.elapsed = 0
             self.audioLevels = .zero
@@ -638,6 +646,7 @@ final class RecorderViewModel {
         self.session = nil
         self.activeRecordingID = nil
         self.activeCalendarMeeting = nil
+        self.previousMeetingContext = nil
         self.liveMemoDraft = ""
         self.liveBookmarks = []
 
@@ -1681,6 +1690,45 @@ final class RecorderViewModel {
 
     func dismissAutoStopNotice() {
         autoStopNotice = nil
+    }
+
+    func dismissPreviousMeetingContext() {
+        previousMeetingContext = nil
+    }
+
+    func copyPreviousMeetingContextToLiveMemo() {
+        guard let ctx = previousMeetingContext else { return }
+        let snippet = ctx.formattedMemoSnippet()
+        guard !snippet.isEmpty else { return }
+        if liveMemoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            liveMemoDraft = snippet + "\n\n"
+        } else {
+            liveMemoDraft += "\n\n" + snippet
+        }
+    }
+
+    func togglePreviousMeetingActionItem(withID itemID: UUID) async {
+        guard let prev = previousMeetingContext?.previousRecording else { return }
+        let current = recordings.first(where: { $0.id == prev.id }) ?? prev
+        await toggleActionItem(withID: itemID, in: current)
+        if let updated = recordings.first(where: { $0.id == prev.id }) {
+            let open = updated.actionItemList.filter { !$0.isCompleted }
+            previousMeetingContext = RecurringMeetingMatch(
+                previousRecording: updated,
+                openActionItems: open,
+                latestSummaryExcerpt: previousMeetingContext?.latestSummaryExcerpt)
+        }
+    }
+
+    /// Sets or clears a semantic highlight color on one transcript segment.
+    func setHighlight(
+        _ color: HighlightColor?,
+        forSegmentWithID segmentID: UUID,
+        in recording: Recording
+    ) async {
+        await persist(
+            recording.settingHighlight(color, forSegmentWithID: segmentID),
+            from: recording)
     }
 
     private func evaluateHealthTick(delta: TimeInterval, levels: AudioLevels) {

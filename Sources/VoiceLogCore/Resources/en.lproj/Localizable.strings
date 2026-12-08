@@ -729,3 +729,42 @@
 "settings.recordingSafety.minutes" = "After %d min of silence";
 "settings.recordingSafety.calendarEnd" = "Remind When Calendar Meeting Ends";
 "settings.recordingSafety.calendarEndHint" = "Sends a one-time reminder after a linked Calendar event passes its scheduled end time.";
+
+/* Highlights */
+"highlight.color.yellow" = "Key";
+"highlight.color.green" = "Decision";
+"highlight.color.blue" = "Question";
+"highlight.color.pink" = "Quote";
+"highlight.menu" = "Highlight";
+"highlight.clear" = "Remove Highlight";
+"highlight.strip.count" = "%d Highlights";
+"highlight.filter.help" = "Filter transcript to highlighted lines only.";
+"highlight.showAll" = "Show All";
+"highlight.copyOnly" = "Copy Highlights";
+"highlight.copied" = "Copied highlights to clipboard.";
+
+/* Recurring Meeting Context */
+"recurring.memoHeader" = "Previous meeting: %@ (%@)";
+"recurring.banner.titleWithTasks" = "Previous “%@” (%@) · %d open task(s)";
+"recurring.banner.titleNoTasks" = "Linked previous “%@” (%@)";
+"recurring.copyToMemo" = "Copy to Notes";
+
+/* Slack & Follow-Up Email Sharing */
+"share.slack.copy" = "Copy for Slack";
+"share.slack.copied" = "Copied Slack-formatted summary to clipboard.";
+"share.email.open" = "Open Follow-Up Email (Mail)";
+"share.email.subject" = "[Meeting Notes] %@ (%@)";
+"share.email.greeting" = "Hi everyone, here is the recap and follow-up action items from “%@”.";
+"share.email.dateLabel" = "Date";
+"share.email.attendeesLabel" = "Attendees";
+"share.section.memo" = "Meeting Notes";
+"share.section.actions" = "Action Items";
+"share.section.highlights" = "Key Highlights";
+
+/* Speech Coaching Insights */
+"insights.metric.pace" = "Avg Pace";
+"insights.metric.fillers" = "Filler Words";
+"insights.metric.overlaps" = "Overlaps";
+"insights.wpm" = "%d WPM";
+"insights.countTimes" = "%d";
+"insights.fillersShort" = "%d fillers";

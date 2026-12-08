@@ -729,3 +729,42 @@
 "settings.recordingSafety.minutes" = "%d분 무음 후 종료";
 "settings.recordingSafety.calendarEnd" = "캘린더 일정 종료 시 녹음 종료 알림";
 "settings.recordingSafety.calendarEndHint" = "캘린더 일정과 연결된 녹음이 예정 종료 시각을 넘기면 녹음 중지 여부를 한 번 알려줍니다.";
+
+/* Highlights */
+"highlight.color.yellow" = "핵심";
+"highlight.color.green" = "결정";
+"highlight.color.blue" = "질문";
+"highlight.color.pink" = "인용";
+"highlight.menu" = "형광펜 하이라이트";
+"highlight.clear" = "하이라이트 해제";
+"highlight.strip.count" = "하이라이트 %d개";
+"highlight.filter.help" = "하이라이트한 발언만 모아봅니다.";
+"highlight.showAll" = "전체 보기";
+"highlight.copyOnly" = "하이라이트만 복사";
+"highlight.copied" = "하이라이트를 클립보드에 복사했습니다.";
+
+/* Recurring Meeting Context */
+"recurring.memoHeader" = "지난 회의 이어서: %@ (%@)";
+"recurring.banner.titleWithTasks" = "지난 회의 ‘%@’ (%@) · 미완료 할 일 %d개";
+"recurring.banner.titleNoTasks" = "지난 회의 ‘%@’ (%@) 맥락 연결됨";
+"recurring.copyToMemo" = "메모에 복사";
+
+/* Slack & Follow-Up Email Sharing */
+"share.slack.copy" = "Slack 형식으로 복사";
+"share.slack.copied" = "Slack 형식으로 클립보드에 복사했습니다.";
+"share.email.open" = "후속 이메일 초안 열기 (Mail)";
+"share.email.subject" = "[회의록] %@ (%@)";
+"share.email.greeting" = "안녕하세요, ‘%@’ 회의 요약과 후속 액션 아이템 공유드립니다.";
+"share.email.dateLabel" = "일시";
+"share.email.attendeesLabel" = "참석자";
+"share.section.memo" = "회의 메모";
+"share.section.actions" = "액션 아이템";
+"share.section.highlights" = "주요 하이라이트";
+
+/* Speech Coaching Insights */
+"insights.metric.pace" = "평균 말 속도";
+"insights.metric.fillers" = "습관어";
+"insights.metric.overlaps" = "말 겹침";
+"insights.wpm" = "%d WPM";
+"insights.countTimes" = "%d회";
+"insights.fillersShort" = "습관어 %d";

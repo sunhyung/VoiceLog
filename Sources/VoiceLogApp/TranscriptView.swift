@@ -36,6 +36,8 @@ struct TranscriptView: View {
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
     @State private var isShowingInsights = false
+    @State private var showsHighlightsOnly = false
+    @State private var shareFeedback: String?
     @State private var voiceprintFeedback: String?
     @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
@@ -72,6 +74,10 @@ struct TranscriptView: View {
                 }
                 if !recording.bookmarkList.isEmpty {
                     bookmarkStrip
+                    Divider()
+                }
+                if !recording.highlightedSegments.isEmpty {
+                    highlightStrip
                     Divider()
                 }
                 transcript
@@ -143,6 +149,24 @@ struct TranscriptView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    Button {
+                        copyForSlack()
+                    } label: {
+                        Label(L10n.tr("share.slack.copy"), systemImage: "number.square")
+                    }
+                    Button {
+                        openFollowUpEmail()
+                    } label: {
+                        Label(L10n.tr("share.email.open"), systemImage: "envelope")
+                    }
+                    if !recording.highlightedSegments.isEmpty {
+                        Button {
+                            copyHighlights()
+                        } label: {
+                            Label(L10n.tr("highlight.copyOnly"), systemImage: "highlighter")
+                        }
+                    }
+                    Divider()
                     // Formats first, translations as sub-menus. A translated transcript is the
                     // point of translating at all — subtitles in the viewer's language — so it
                     // belongs in the same menu as the original, not behind a separate flow.
@@ -209,6 +233,7 @@ struct TranscriptView: View {
         .onAppear { draftTitle = recording.title }
         .onChange(of: recording.id) {
             draftTitle = recording.title
+            showsHighlightsOnly = false
             player.stop()
         }
         .onDisappear { player.stop() }
@@ -398,6 +423,10 @@ struct TranscriptView: View {
                 Label(feedback, systemImage: "person.wave.2")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            } else if let feedback = shareFeedback {
+                Label(feedback, systemImage: "checkmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.green)
             }
         }
         .padding(.horizontal, 24)
@@ -863,9 +892,28 @@ struct TranscriptView: View {
                     label: L10n.tr("insights.metric.words"),
                     value: "\(insights.totalWords)")
             }
+
+            if insights.averageWordsPerMinute > 0 || insights.totalFillerWords > 0
+                || insights.overlapCount > 0
+            {
+                HStack(spacing: 12) {
+                    if insights.averageWordsPerMinute > 0 {
+                        insightMetric(
+                            label: L10n.tr("insights.metric.pace"),
+                            value: L10n.tr(
+                                "insights.wpm", Int(insights.averageWordsPerMinute.rounded())))
+                    }
+                    insightMetric(
+                        label: L10n.tr("insights.metric.fillers"),
+                        value: L10n.tr("insights.countTimes", insights.totalFillerWords))
+                    insightMetric(
+                        label: L10n.tr("insights.metric.overlaps"),
+                        value: L10n.tr("insights.countTimes", insights.overlapCount))
+                }
+            }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 360)
     }
 
     private func talkRatioBar(for stats: [SpeakerTalkStats]) -> some View {
@@ -899,13 +947,17 @@ struct TranscriptView: View {
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 46, alignment: .trailing)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 Text(L10n.tr("insights.turnsCount", stat.turnCount))
                 Text("·")
                 Text(L10n.tr("insights.avgTurn", shortDuration(stat.averageTurnDuration)))
-                if stat.wordCount > 0 {
+                if stat.wordsPerMinute > 0 {
                     Text("·")
-                    Text(L10n.tr("insights.wordsCount", stat.wordCount))
+                    Text(L10n.tr("insights.wpm", Int(stat.wordsPerMinute.rounded())))
+                }
+                if stat.fillerWordCount > 0 {
+                    Text("·")
+                    Text(L10n.tr("insights.fillersShort", stat.fillerWordCount))
                 }
             }
             .font(.caption2)
@@ -1029,9 +1081,12 @@ struct TranscriptView: View {
                 ScrollView {
                     let highlighted = model.matchingSegmentIDs(in: recording)
                     let active = activeSegmentID
+                    let visibleEntries: [(Int, TranscriptSegment)] =
+                        Array(recording.segments.enumerated()).filter { _, segment in
+                            !showsHighlightsOnly || segment.highlight != nil
+                        }
                     LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(Array(recording.segments.enumerated()), id: \.element.id) {
-                            index, segment in
+                        ForEach(visibleEntries, id: \.1.id) { index, segment in
                             segmentRow(
                                 at: index,
                                 segment: segment,
@@ -1139,6 +1194,53 @@ struct TranscriptView: View {
         .background(Color.orange.opacity(0.04))
     }
 
+    private var highlightStrip: some View {
+        let count = recording.highlightedSegments.count
+        return HStack(spacing: 8) {
+            Button {
+                showsHighlightsOnly.toggle()
+            } label: {
+                Label(
+                    L10n.tr("highlight.strip.count", count),
+                    systemImage: "highlighter"
+                )
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(showsHighlightsOnly ? Color.white : Color.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    showsHighlightsOnly
+                        ? AnyShapeStyle(Color.accentColor)
+                        : AnyShapeStyle(Color.yellow.opacity(0.28)),
+                    in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("highlight.filter.help"))
+
+            if showsHighlightsOnly {
+                Button(L10n.tr("highlight.showAll")) {
+                    showsHighlightsOnly = false
+                }
+                .buttonStyle(.link)
+                .font(.caption2)
+            }
+
+            Spacer()
+
+            Button {
+                copyHighlights()
+            } label: {
+                Label(L10n.tr("highlight.copyOnly"), systemImage: "doc.on.doc")
+                    .font(.caption2.weight(.medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Color.yellow.opacity(0.06))
+    }
+
     private func play(_ segment: TranscriptSegment) async {
         guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
         player.play(
@@ -1236,7 +1338,16 @@ struct TranscriptView: View {
                 }
             },
             onMergeWithPrevious: mergeWithPrevious,
-            onMergeWithNext: mergeWithNext)
+            onMergeWithNext: mergeWithNext,
+            onHighlight: { color in
+                Task {
+                    await model.setHighlight(color, forSegmentWithID: segment.id, in: recording)
+                    if showsHighlightsOnly && recording.highlightedSegments.count <= 1 && color == nil
+                    {
+                        showsHighlightsOnly = false
+                    }
+                }
+            })
     }
 
     /// Scrolls the transcript to the segment matching an AI citation timestamp and starts
@@ -1271,6 +1382,41 @@ struct TranscriptView: View {
     }
 
     // MARK: - Export
+
+    private func copyForSlack() {
+        let text = ShareFormatters.slackMarkdown(for: recording)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showShareFeedback(L10n.tr("share.slack.copied"))
+    }
+
+    private func copyHighlights() {
+        let text = ShareFormatters.highlightsMarkdown(for: recording)
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        showShareFeedback(L10n.tr("highlight.copied"))
+    }
+
+    private func openFollowUpEmail() {
+        let (subject, body) = ShareFormatters.followUpEmail(for: recording)
+        if let service = NSSharingService(named: .composeEmail) {
+            service.subject = subject
+            service.perform(withItems: [body])
+            return
+        }
+        if let url = ShareFormatters.mailtoURL(subject: subject, body: body) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func showShareFeedback(_ message: String) {
+        shareFeedback = message
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            if shareFeedback == message { shareFeedback = nil }
+        }
+    }
 
     /// Files the transcript into the Obsidian vault, asking for one the first time.
     ///
@@ -1550,6 +1696,7 @@ private struct SegmentRow: View {
     let onSplitAtTextOffset: ((Int) -> Void)?
     let onMergeWithPrevious: (() -> Void)?
     let onMergeWithNext: (() -> Void)?
+    let onHighlight: (HighlightColor?) -> Void
 
     @State private var isEditing = false
     @State private var isHovered = false
@@ -1579,11 +1726,33 @@ private struct SegmentRow: View {
                     .foregroundStyle(.secondary)
                     .help(L10n.tr("이 지점부터 재생"))
 
+                if let highlight = segment.highlight {
+                    Text(highlight.displayName)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(highlight.swiftUIColor)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(highlight.swiftUIColor.opacity(0.16), in: .capsule)
+                }
+
                 Spacer(minLength: 0)
 
                 // Subtle hover quick actions surface editing, playback, and split/merge controls
                 // without cluttering the page at rest or shifting row height.
                 HStack(spacing: 8) {
+                    Menu {
+                        highlightMenuItems
+                    } label: {
+                        Image(systemName: "highlighter")
+                            .font(.system(size: 11))
+                            .foregroundStyle(
+                                segment.highlight?.swiftUIColor ?? Color.secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.tr("highlight.menu"))
+
                     Button {
                         onPlay()
                     } label: {
@@ -1663,9 +1832,7 @@ private struct SegmentRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            isPlaying
-                ? Color.accentColor.opacity(0.14)
-                : (isHovered ? Color.primary.opacity(0.035) : .clear),
+            rowBackgroundColor,
             in: .rect(cornerRadius: 8)
         )
         .onHover { isHovered = $0 }
@@ -1673,6 +1840,10 @@ private struct SegmentRow: View {
             if isPlaying {
                 Capsule()
                     .fill(Color.accentColor)
+                    .frame(width: 3)
+            } else if let highlight = segment.highlight {
+                Capsule()
+                    .fill(highlight.swiftUIColor)
                     .frame(width: 3)
             }
         }
@@ -1728,8 +1899,42 @@ private struct SegmentRow: View {
         }
     }
 
+    private var rowBackgroundColor: Color {
+        if isPlaying { return Color.accentColor.opacity(0.14) }
+        if let highlight = segment.highlight { return highlight.swiftUIColor.opacity(0.13) }
+        if isHovered { return Color.primary.opacity(0.035) }
+        return .clear
+    }
+
+    @ViewBuilder
+    private var highlightMenuItems: some View {
+        ForEach(HighlightColor.allCases) { color in
+            Button {
+                onHighlight(segment.highlight == color ? nil : color)
+            } label: {
+                if segment.highlight == color {
+                    Label(color.displayName, systemImage: "checkmark")
+                } else {
+                    Text(color.displayName)
+                }
+            }
+        }
+        if segment.highlight != nil {
+            Divider()
+            Button(L10n.tr("highlight.clear"), role: .destructive) {
+                onHighlight(nil)
+            }
+        }
+    }
+
     @ViewBuilder
     private var segmentActionMenuItems: some View {
+        Menu {
+            highlightMenuItems
+        } label: {
+            Label(L10n.tr("highlight.menu"), systemImage: "highlighter")
+        }
+        Divider()
         Button(L10n.tr("텍스트 수정")) { beginEditing() }
         if speakers.count > 1 {
             Menu(L10n.tr("참석자 지정")) {
@@ -2149,5 +2354,16 @@ enum SpeakerPalette {
 
     static func color(for index: Int) -> Color {
         colors[abs(index) % colors.count]
+    }
+}
+
+extension HighlightColor {
+    var swiftUIColor: Color {
+        switch self {
+        case .yellow: return .orange
+        case .green: return .green
+        case .blue: return .blue
+        case .pink: return .pink
+        }
     }
 }

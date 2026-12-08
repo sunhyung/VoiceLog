@@ -300,6 +300,10 @@ private struct LiveRecordingMemoBar: View {
                 calendarEndReminderBanner(meetingTitle: endedTitle)
             }
 
+            if let prev = model.previousMeetingContext {
+                previousMeetingContextBanner(prev)
+            }
+
             if !model.liveBookmarks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -574,6 +578,76 @@ private struct LiveRecordingMemoBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private func previousMeetingContextBanner(_ match: RecurringMeetingMatch) -> some View {
+        let prev = match.previousRecording
+        let dateStr = prev.createdAt.formatted(date: .abbreviated, time: .omitted)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.2.circlepath")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(
+                    match.openActionItems.isEmpty
+                        ? L10n.tr("recurring.banner.titleNoTasks", prev.title, dateStr)
+                        : L10n.tr(
+                            "recurring.banner.titleWithTasks", prev.title, dateStr,
+                            match.openActionItems.count)
+                )
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                Spacer(minLength: 6)
+                Button(L10n.tr("recurring.copyToMemo")) {
+                    model.copyPreviousMeetingContextToLiveMemo()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                Button {
+                    model.dismissPreviousMeetingContext()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !match.openActionItems.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(match.openActionItems.prefix(4)) { item in
+                        HStack(spacing: 6) {
+                            Button {
+                                Task { await model.togglePreviousMeetingActionItem(withID: item.id) }
+                            } label: {
+                                Image(systemName: item.isCompleted ? "checkmark.circle.fill" : "circle")
+                                    .font(.caption)
+                                    .foregroundStyle(item.isCompleted ? Color.green : Color.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            if let owner = item.owner, !owner.isEmpty {
+                                Text("[\(owner)]")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(item.text)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            } else if let excerpt = match.latestSummaryExcerpt {
+                Text(excerpt)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }

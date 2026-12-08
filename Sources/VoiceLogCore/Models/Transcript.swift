@@ -23,6 +23,25 @@ public struct TimedWord: Codable, Hashable, Sendable {
     }
 }
 
+/// Semantic highlight color a user can apply to important transcript lines.
+public enum HighlightColor: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case yellow
+    case green
+    case blue
+    case pink
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .yellow: return L10n.tr("highlight.color.yellow")
+        case .green: return L10n.tr("highlight.color.green")
+        case .blue: return L10n.tr("highlight.color.blue")
+        case .pink: return L10n.tr("highlight.color.pink")
+        }
+    }
+}
+
 /// A run of consecutive words attributed to one speaker.
 public struct TranscriptSegment: Identifiable, Codable, Hashable, Sendable {
     public var id: UUID
@@ -32,6 +51,9 @@ public struct TranscriptSegment: Identifiable, Codable, Hashable, Sendable {
     public var text: String
     /// `false` while the recognizer may still revise this text (live "volatile" results).
     public var isFinal: Bool
+    /// Optional user highlight marker (yellow/green/blue/pink). Optional for full backward
+    /// compatibility with saved recordings.
+    public var highlight: HighlightColor?
 
     public init(
         id: UUID = UUID(),
@@ -39,7 +61,8 @@ public struct TranscriptSegment: Identifiable, Codable, Hashable, Sendable {
         speakerID: String,
         range: TimeRange,
         text: String,
-        isFinal: Bool
+        isFinal: Bool,
+        highlight: HighlightColor? = nil
     ) {
         self.id = id
         self.track = track
@@ -47,6 +70,7 @@ public struct TranscriptSegment: Identifiable, Codable, Hashable, Sendable {
         self.range = range
         self.text = text
         self.isFinal = isFinal
+        self.highlight = highlight
     }
 }
 

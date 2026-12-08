@@ -832,6 +832,23 @@ public struct Recording: Identifiable, Codable, Hashable, Sendable {
         return copy
     }
 
+    /// Segments that the user highlighted with a color marker.
+    public var highlightedSegments: [TranscriptSegment] {
+        segments.filter { $0.highlight != nil }
+    }
+
+    /// Sets or clears the highlight marker on one segment.
+    public func settingHighlight(
+        _ color: HighlightColor?,
+        forSegmentWithID segmentID: UUID
+    ) -> Recording {
+        guard let idx = segments.firstIndex(where: { $0.id == segmentID }) else { return self }
+        guard segments[idx].highlight != color else { return self }
+        var copy = self
+        copy.segments[idx].highlight = color
+        return copy
+    }
+
     /// A default title built from when the meeting happened.
     public static func defaultTitle(for date: Date, locale: Locale = .current) -> String {
         let formatter = DateFormatter()
