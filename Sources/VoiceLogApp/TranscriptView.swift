@@ -39,12 +39,17 @@ struct TranscriptView: View {
     @State private var isShowingInsights = false
     @State private var isTrimmingAudio = false
     @State private var showsHighlightsOnly = false
+    @State private var isFindingInTranscript = false
+    @State private var inTranscriptQuery = ""
+    @State private var activeFindMatchIndex = 0
+    @State private var filteredSpeakerID: String? = nil
     @State private var shareFeedback: String?
     @State private var voiceprintFeedback: String?
     @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
     @State private var newTagDraft = ""
     @FocusState private var isFindFocused: Bool
+    @FocusState private var isTranscriptFindFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -58,8 +63,16 @@ struct TranscriptView: View {
                     speakerSeparationBanner(note)
                     Divider()
                 }
+                if isFindingInTranscript {
+                    inTranscriptFindBar
+                    Divider()
+                }
                 if isReplacing {
                     replaceBar
+                    Divider()
+                }
+                if let speakerID = filteredSpeakerID {
+                    speakerFilterBar(speakerID: speakerID)
                     Divider()
                 }
                 // Below the warnings and above the words: it is not an error, it is a way
@@ -101,6 +114,40 @@ struct TranscriptView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await model.undoTranscriptEdit(for: recording) }
+                } label: {
+                    Label(L10n.tr("undo.transcript"), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!model.canUndo(for: recording) || model.phase.isBusy)
+                .help(L10n.tr("undo.transcript.help"))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    Task { await model.redoTranscriptEdit(for: recording) }
+                } label: {
+                    Label(L10n.tr("redo.transcript"), systemImage: "arrow.uturn.forward")
+                }
+                .disabled(!model.canRedo(for: recording) || model.phase.isBusy)
+                .help(L10n.tr("redo.transcript.help"))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    isFindingInTranscript.toggle()
+                    if isFindingInTranscript {
+                        isTranscriptFindFocused = true
+                    } else {
+                        inTranscriptQuery = ""
+                        activeFindMatchIndex = 0
+                    }
+                } label: {
+                    Label(L10n.tr("find.button"), systemImage: "magnifyingglass")
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(recording.segments.isEmpty)
+                .help(L10n.tr("find.button.help"))
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     windowState.isConfirmingReprocess = true
@@ -252,6 +299,10 @@ struct TranscriptView: View {
         .onChange(of: recording.id) {
             draftTitle = recording.title
             showsHighlightsOnly = false
+            filteredSpeakerID = nil
+            isFindingInTranscript = false
+            inTranscriptQuery = ""
+            activeFindMatchIndex = 0
             player.stop()
         }
         .onDisappear { player.stop() }
@@ -663,9 +714,26 @@ struct TranscriptView: View {
             .buttonStyle(.plain)
             .help(L10n.tr("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)"))
 
-            Text(player.track == .microphone ? L10n.tr("내 마이크") : L10n.tr("상대 오디오"))
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            if player.hasDualTracks {
+                Button {
+                    player.cycleMixMode()
+                } label: {
+                    Label(player.mixMode.shortLabel, systemImage: player.mixMode.systemImage)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(
+                            player.mixMode == .both ? Color.accentColor : Color.secondary
+                        )
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary.opacity(0.5), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("playback.mixMode.help"))
+            } else {
+                Text(player.track == .microphone ? L10n.tr("내 마이크") : L10n.tr("상대 오디오"))
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
 
             Button {
                 player.stop()
@@ -685,7 +753,116 @@ struct TranscriptView: View {
     }
 
     private var isTypingText: Bool {
-        isTitleFocused || editingSegmentID != nil || isReplacing || isAddingTag
+        isTitleFocused || editingSegmentID != nil || isReplacing || isFindingInTranscript
+            || isAddingTag
+    }
+
+    private var inTranscriptMatchIDs: [UUID] {
+        let q = inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        return recording.segments.compactMap { seg in
+            seg.text.localizedCaseInsensitiveContains(q) ? seg.id : nil
+        }
+    }
+
+    private var inTranscriptFindBar: some View {
+        let matches = inTranscriptMatchIDs
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(L10n.tr("find.placeholder"), text: $inTranscriptQuery)
+                .textFieldStyle(.roundedBorder)
+                .focused($isTranscriptFindFocused)
+                .frame(maxWidth: 260)
+                .onChange(of: inTranscriptQuery) { _, _ in
+                    activeFindMatchIndex = 0
+                    if let first = inTranscriptMatchIDs.first {
+                        scrollTarget = first
+                    }
+                }
+                .onSubmit {
+                    jumpToFindMatch(delta: 1)
+                }
+
+            if !inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(
+                    matches.isEmpty
+                        ? L10n.tr("find.noMatches")
+                        : "\(min(activeFindMatchIndex + 1, matches.count))/\(matches.count)"
+                )
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+
+            Button {
+                jumpToFindMatch(delta: -1)
+            } label: {
+                Image(systemName: "chevron.up")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+            .disabled(matches.isEmpty)
+            .help(L10n.tr("find.prev"))
+
+            Button {
+                jumpToFindMatch(delta: 1)
+            } label: {
+                Image(systemName: "chevron.down")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .keyboardShortcut("g", modifiers: .command)
+            .disabled(matches.isEmpty)
+            .help(L10n.tr("find.next"))
+
+            Spacer(minLength: 0)
+
+            Button {
+                isFindingInTranscript = false
+                inTranscriptQuery = ""
+                activeFindMatchIndex = 0
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.escape, modifiers: [])
+            .help(L10n.tr("닫기"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.quaternary.opacity(0.25))
+    }
+
+    private func jumpToFindMatch(delta: Int) {
+        let matches = inTranscriptMatchIDs
+        guard !matches.isEmpty else { return }
+        let count = matches.count
+        activeFindMatchIndex = ((activeFindMatchIndex + delta) % count + count) % count
+        scrollTarget = matches[activeFindMatchIndex]
+    }
+
+    private func speakerFilterBar(speakerID: String) -> some View {
+        let name = recording.displayName(forSpeakerID: speakerID)
+        let count = recording.segments.filter { $0.speakerID == speakerID }.count
+        return HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal.decrease.circle.fill")
+                .font(.caption)
+                .foregroundStyle(Color.accentColor)
+            Text(L10n.tr("speaker.filter.active", name, count))
+                .font(.caption.weight(.medium))
+            Spacer(minLength: 0)
+            Button(L10n.tr("highlight.showAll")) {
+                filteredSpeakerID = nil
+            }
+            .buttonStyle(.link)
+            .font(.caption)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(Color.accentColor.opacity(0.08))
     }
 
     /// Replaces a term everywhere it appears in this transcript.
@@ -762,15 +939,16 @@ struct TranscriptView: View {
         }
     }
 
-    /// Moves the playhead to the neighbouring segment on the track being heard.
+    /// Moves the playhead to the neighbouring segment on the active track (or across both tracks
+    /// when dual-track mix mode is active).
     private func skip(forward: Bool) {
-        guard let track = player.track else { return }
+        guard player.isLoaded else { return }
         let target =
             forward
             ? PlaybackCursor.segment(
-                after: player.currentTime, in: recording.segments, track: track)
+                after: player.currentTime, in: recording.segments, track: player.activeCursorTrack)
             : PlaybackCursor.segment(
-                before: player.currentTime, in: recording.segments, track: track)
+                before: player.currentTime, in: recording.segments, track: player.activeCursorTrack)
         guard let target else { return }
         player.seek(to: target.range.start)
     }
@@ -778,9 +956,9 @@ struct TranscriptView: View {
     /// The segment currently being heard, if any — `nil` while paused, so a stopped transcript
     /// does not sit with one line lit as though it were still playing.
     private var activeSegmentID: UUID? {
-        guard player.isPlaying, let track = player.track else { return nil }
+        guard player.isPlaying, player.isLoaded else { return nil }
         return PlaybackCursor.activeSegment(
-            in: recording.segments, track: track, at: player.currentTime)?.id
+            in: recording.segments, track: player.activeCursorTrack, at: player.currentTime)?.id
     }
 
     private func timecode(_ time: TimeInterval) -> String {
@@ -827,6 +1005,10 @@ struct TranscriptView: View {
             suggestedNames: suggested,
             canEnrollVoiceprint: hasAudioForSpeaker,
             isVoiceprintEnrolled: isEnrolled,
+            isFiltered: filteredSpeakerID == speaker.id,
+            onToggleFilter: {
+                filteredSpeakerID = (filteredSpeakerID == speaker.id) ? nil : speaker.id
+            },
             onCommit: { newName in
                 Task {
                     await model.renameSpeaker(
@@ -1098,10 +1280,15 @@ struct TranscriptView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     let highlighted = model.matchingSegmentIDs(in: recording)
+                        .union(Set(inTranscriptMatchIDs))
                     let active = activeSegmentID
                     let visibleEntries: [(Int, TranscriptSegment)] =
                         Array(recording.segments.enumerated()).filter { _, segment in
-                            !showsHighlightsOnly || segment.highlight != nil
+                            if showsHighlightsOnly && segment.highlight == nil { return false }
+                            if let speakerID = filteredSpeakerID, segment.speakerID != speakerID {
+                                return false
+                            }
+                            return true
                         }
                     LazyVStack(alignment: .leading, spacing: 14) {
                         ForEach(visibleEntries, id: \.1.id) { index, segment in
@@ -1260,9 +1447,15 @@ struct TranscriptView: View {
     }
 
     private func play(_ segment: TranscriptSegment) async {
-        guard let url = await model.trackURL(for: recording, track: segment.track) else { return }
+        let micURL = await model.trackURL(for: recording, track: .microphone)
+        let sysURL = await model.trackURL(for: recording, track: .system)
+        guard micURL != nil || sysURL != nil else { return }
         player.play(
-            url: url, track: segment.track, from: segment.range.start, segments: recording.segments)
+            micURL: micURL,
+            systemURL: sysURL,
+            preferredTrack: segment.track,
+            from: segment.range.start,
+            segments: recording.segments)
     }
 
     private func segmentRow(
@@ -1273,7 +1466,7 @@ struct TranscriptView: View {
     ) -> some View {
         let canSplitAtPlayhead =
             player.isPlaying
-            && player.track == segment.track
+            && (player.activeCursorTrack == nil || player.activeCursorTrack == segment.track)
             && player.currentTime > segment.range.start
             && player.currentTime < segment.range.end
             && segment.text.count >= 2
@@ -1375,20 +1568,27 @@ struct TranscriptView: View {
     /// playback from that moment when the corresponding audio track is available.
     private func jumpToTimestamp(_ seconds: TimeInterval) async {
         let clamped = max(0, min(seconds, recording.duration > 0 ? recording.duration : seconds))
+        let micURL = await model.trackURL(for: recording, track: .microphone)
+        let sysURL = await model.trackURL(for: recording, track: .system)
         if let segment = NoteTimestamps.targetSegment(in: recording, at: clamped) {
             scrollTarget = segment.id
-            if let url = await model.trackURL(for: recording, track: segment.track) {
+            if micURL != nil || sysURL != nil {
                 player.play(
-                    url: url, track: segment.track, from: clamped, segments: recording.segments)
+                    micURL: micURL,
+                    systemURL: sysURL,
+                    preferredTrack: segment.track,
+                    from: clamped,
+                    segments: recording.segments)
                 return
             }
         }
-        // Fallback when the matched segment's track is unavailable (or there are no segments).
-        for track in [AudioTrack.system, AudioTrack.microphone] {
-            if let url = await model.trackURL(for: recording, track: track) {
-                player.play(url: url, track: track, from: clamped, segments: recording.segments)
-                return
-            }
+        if micURL != nil || sysURL != nil {
+            player.play(
+                micURL: micURL,
+                systemURL: sysURL,
+                preferredTrack: sysURL != nil ? .system : .microphone,
+                from: clamped,
+                segments: recording.segments)
         }
     }
 
@@ -1616,6 +1816,9 @@ private struct SpeakerNameField: View {
     var canEnrollVoiceprint: Bool = false
     /// True when a voiceprint already exists under this speaker's display name.
     var isVoiceprintEnrolled: Bool = false
+    /// True when the transcript is currently filtered to this speaker's lines only.
+    var isFiltered: Bool = false
+    var onToggleFilter: (() -> Void)? = nil
     let onCommit: (String) -> Void
     let onMerge: (Speaker) -> Void
     var onEnrollVoiceprint: ((String) -> Void)? = nil
@@ -1640,8 +1843,27 @@ private struct SpeakerNameField: View {
                 .onChange(of: isFocused) { _, focused in
                     if !focused { commit() }
                 }
-            if !mergeTargets.isEmpty || !suggestedNames.isEmpty || canEnrollVoiceprint {
+            if !mergeTargets.isEmpty || !suggestedNames.isEmpty || canEnrollVoiceprint
+                || onToggleFilter != nil
+            {
                 Menu {
+                    if let onToggleFilter {
+                        Button {
+                            onToggleFilter()
+                        } label: {
+                            Label(
+                                isFiltered
+                                    ? L10n.tr("speaker.filter.clear")
+                                    : L10n.tr("speaker.filter.onlyThis"),
+                                systemImage: isFiltered
+                                    ? "line.3.horizontal.decrease.circle.fill"
+                                    : "line.3.horizontal.decrease.circle"
+                            )
+                        }
+                        if canEnrollVoiceprint || !suggestedNames.isEmpty || !mergeTargets.isEmpty {
+                            Divider()
+                        }
+                    }
                     if canEnrollVoiceprint, let onEnrollVoiceprint {
                         Button {
                             let target = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1692,7 +1914,14 @@ private struct SpeakerNameField: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .background(.quaternary.opacity(isFocused ? 0.8 : 0.35), in: .capsule)
+        .background(
+            isFiltered ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(isFocused ? 0.25 : 0.12),
+            in: .capsule
+        )
+        .overlay(
+            Capsule()
+                .strokeBorder(isFiltered ? Color.accentColor : Color.clear, lineWidth: 1)
+        )
         .onAppear { draft = speaker.displayName }
         .onChange(of: speaker.displayName) { _, name in
             // Keep in step when the recording is reloaded after a save elsewhere.
@@ -2050,25 +2279,46 @@ private struct SegmentRow: View {
 
 // MARK: - Playback
 
-/// Plays one track at a time and reports where the playhead is.
-///
-/// Only a single track plays at once: the microphone and system files are separate streams,
-/// and playing the one a segment actually came from is both simpler and less confusing than
-/// mixing them live. `currentTime` is republished on a timer rather than read on demand, so the
-/// transcript can follow the audio without every view polling an `AVAudioPlayer`.
+enum PlaybackMixMode: CaseIterable {
+    case both
+    case microphoneOnly
+    case systemOnly
+
+    var shortLabel: String {
+        switch self {
+        case .both: return L10n.tr("playback.mixMode.both")
+        case .microphoneOnly: return L10n.tr("내 마이크")
+        case .systemOnly: return L10n.tr("상대 오디오")
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .both: return "waveform.badge.mic"
+        case .microphoneOnly: return "mic.fill"
+        case .systemOnly: return "speaker.wave.2.fill"
+        }
+    }
+}
+
+/// Synchronized dual-track audio player that mixes microphone + system audio together by default
+/// while letting the listener solo either track on the fly.
 @MainActor
 @Observable
 final class TrackPlayer {
     private(set) var isPlaying = false
-    /// Seconds from the start of the loaded track. Kept current while playing, and after a seek.
+    /// Seconds from the start of the loaded recording. Kept current while playing, and after a seek.
     private(set) var currentTime: TimeInterval = 0
     private(set) var duration: TimeInterval = 0
-    /// Which of the recording's two files is loaded, so the transcript knows whose lines to
-    /// follow. `nil` until something has been played.
+    /// Primary track loaded (non-nil whenever at least one track is loaded).
     private(set) var track: AudioTrack?
+    /// True when both microphone and system audio tracks are available simultaneously.
+    private(set) var hasDualTracks = false
+    /// Active mix mode when both tracks exist (`both` / `microphoneOnly` / `systemOnly`).
+    private(set) var mixMode: PlaybackMixMode = .both
     /// Playback speed multiplier (`1.0`, `1.25`, `1.5`, `2.0`).
     private(set) var rate: Float = 1.0
-    /// Normalized RMS waveform bars (`0…1`) for the currently loaded track.
+    /// Normalized RMS waveform bars (`0…1`) for the currently loaded recording.
     private(set) var waveform: [Float] = []
     /// When enabled, skips silent gaps >= 1.5s between transcript segments during playback.
     var skipsSilence: Bool = UserDefaults.standard.bool(forKey: "VoiceLog.skipSilence") {
@@ -2078,57 +2328,90 @@ final class TrackPlayer {
         }
     }
 
+    var isLoaded: Bool { micPlayer != nil || systemPlayer != nil }
+
+    /// Track filter passed to `PlaybackCursor` (`nil` means follow segments across BOTH tracks).
+    var activeCursorTrack: AudioTrack? {
+        if hasDualTracks {
+            switch mixMode {
+            case .both: return nil
+            case .microphoneOnly: return .microphone
+            case .systemOnly: return .system
+            }
+        }
+        return track
+    }
+
     private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
 
     var rateLabel: String {
         rate == floor(rate) ? "\(Int(rate))x" : String(format: "%gx", rate)
     }
 
-    private var player: AVAudioPlayer?
-    private var currentURL: URL?
+    private var micPlayer: AVAudioPlayer?
+    private var systemPlayer: AVAudioPlayer?
+    private var currentMicURL: URL?
+    private var currentSystemURL: URL?
+    private var allSegments: [TranscriptSegment] = []
     private var speechIntervals: [TimeRange] = []
     private var ticker: Timer?
     private var waveformTask: Task<Void, Never>?
 
-    /// Fine enough that the highlight lands on the right line as it is spoken, coarse enough
-    /// that a long meeting is not re-laying-out the transcript sixty times a second.
     private static let tickInterval: TimeInterval = 0.1
+
+    private var masterPlayer: AVAudioPlayer? {
+        switch (micPlayer, systemPlayer) {
+        case (let m?, let s?):
+            return m.duration >= s.duration ? m : s
+        case (let m?, nil):
+            return m
+        case (nil, let s?):
+            return s
+        case (nil, nil):
+            return nil
+        }
+    }
 
     func cycleRate() {
         let idx = Self.supportedRates.firstIndex(of: rate) ?? 0
         let next = Self.supportedRates[(idx + 1) % Self.supportedRates.count]
         rate = next
-        player?.rate = next
+        micPlayer?.rate = next
+        systemPlayer?.rate = next
+    }
+
+    func cycleMixMode() {
+        guard hasDualTracks else { return }
+        let all = PlaybackMixMode.allCases
+        let idx = all.firstIndex(of: mixMode) ?? 0
+        mixMode = all[(idx + 1) % all.count]
+        applyVolumes()
+        refreshSpeechIntervals()
     }
 
     func play(
-        url: URL,
-        track: AudioTrack,
+        micURL: URL?,
+        systemURL: URL?,
+        preferredTrack: AudioTrack,
         from offset: TimeInterval,
         segments: [TranscriptSegment] = []
     ) {
-        load(url: url, track: track)
-        speechIntervals = SilenceSkipper.speechIntervals(from: segments, track: track)
-        guard let player else { return }
-        player.rate = rate
-        player.currentTime = clamp(offset)
-        currentTime = player.currentTime
-        player.play()
-        isPlaying = true
-        startTicking()
+        load(micURL: micURL, systemURL: systemURL, preferredTrack: preferredTrack)
+        allSegments = segments
+        refreshSpeechIntervals()
+        guard isLoaded else { return }
+        startSynchronized(at: clamp(offset))
     }
 
     /// Resumes where playback left off.
     func resume() {
-        guard let player else { return }
-        player.rate = rate
-        player.play()
-        isPlaying = true
-        startTicking()
+        guard isLoaded else { return }
+        startSynchronized(at: clamp(currentTime))
     }
 
     func pause() {
-        player?.pause()
+        micPlayer?.pause()
+        systemPlayer?.pause()
         isPlaying = false
         stopTicking()
     }
@@ -2137,12 +2420,16 @@ final class TrackPlayer {
         isPlaying ? pause() : resume()
     }
 
-    /// Moves the playhead without changing whether audio is running, so scrubbing during
-    /// playback keeps playing and scrubbing while paused stays paused.
+    /// Moves the playhead without changing whether audio is running.
     func seek(to time: TimeInterval) {
-        guard let player else { return }
-        player.currentTime = clamp(time)
-        currentTime = player.currentTime
+        guard isLoaded else { return }
+        let clamped = clamp(time)
+        if isPlaying {
+            startSynchronized(at: clamped)
+        } else {
+            positionPlayers(at: clamped)
+            currentTime = clamped
+        }
     }
 
     /// Jumps backward or forward by `delta` seconds (e.g. `-5` / `+5`).
@@ -2153,10 +2440,17 @@ final class TrackPlayer {
     func stop() {
         waveformTask?.cancel()
         waveformTask = nil
-        player?.stop()
-        player = nil
-        currentURL = nil
+        micPlayer?.stop()
+        systemPlayer?.stop()
+        micPlayer = nil
+        systemPlayer = nil
+        currentMicURL = nil
+        currentSystemURL = nil
         track = nil
+        hasDualTracks = false
+        mixMode = .both
+        allSegments = []
+        speechIntervals = []
         waveform = []
         isPlaying = false
         currentTime = 0
@@ -2166,26 +2460,120 @@ final class TrackPlayer {
 
     // MARK: - Private
 
-    private func load(url: URL, track: AudioTrack) {
-        guard currentURL != url || player == nil else { return }
+    private func load(micURL: URL?, systemURL: URL?, preferredTrack: AudioTrack) {
+        if currentMicURL == micURL && currentSystemURL == systemURL && isLoaded {
+            return
+        }
         waveformTask?.cancel()
-        player = try? AVAudioPlayer(contentsOf: url)
-        player?.enableRate = true
-        player?.rate = rate
-        player?.prepareToPlay()
-        currentURL = url
-        self.track = track
-        duration = player?.duration ?? 0
+        micPlayer?.stop()
+        systemPlayer?.stop()
+
+        micPlayer = micURL.flatMap { try? AVAudioPlayer(contentsOf: $0) }
+        systemPlayer = systemURL.flatMap { try? AVAudioPlayer(contentsOf: $0) }
+        micPlayer?.enableRate = true
+        systemPlayer?.enableRate = true
+        micPlayer?.rate = rate
+        systemPlayer?.rate = rate
+        micPlayer?.prepareToPlay()
+        systemPlayer?.prepareToPlay()
+
+        currentMicURL = micURL
+        currentSystemURL = systemURL
+        hasDualTracks = (micPlayer != nil && systemPlayer != nil)
+        mixMode = .both
+        track =
+            (preferredTrack == .microphone && micPlayer != nil)
+            ? .microphone
+            : (systemPlayer != nil ? .system : .microphone)
+        applyVolumes()
+
+        duration = max(micPlayer?.duration ?? 0, systemPlayer?.duration ?? 0)
         currentTime = 0
         waveform = []
+
+        let capturedMic = micURL
+        let capturedSys = systemURL
         waveformTask = Task { [weak self] in
-            let bins = await AudioWaveform.samples(from: url, binCount: 96)
+            let micBins =
+                capturedMic != nil
+                ? await AudioWaveform.samples(from: capturedMic!, binCount: 96) : []
+            let sysBins =
+                capturedSys != nil
+                ? await AudioWaveform.samples(from: capturedSys!, binCount: 96) : []
             guard !Task.isCancelled else { return }
+            let combined: [Float]
+            if !micBins.isEmpty && !sysBins.isEmpty && micBins.count == sysBins.count {
+                combined = zip(micBins, sysBins).map { max($0, $1) }
+            } else {
+                combined = !sysBins.isEmpty ? sysBins : micBins
+            }
             await MainActor.run {
-                guard let self, self.currentURL == url else { return }
-                self.waveform = bins
+                guard let self, self.currentMicURL == capturedMic,
+                    self.currentSystemURL == capturedSys
+                else { return }
+                self.waveform = combined
             }
         }
+    }
+
+    private func applyVolumes() {
+        if hasDualTracks {
+            switch mixMode {
+            case .both:
+                micPlayer?.volume = 1.0
+                systemPlayer?.volume = 1.0
+            case .microphoneOnly:
+                micPlayer?.volume = 1.0
+                systemPlayer?.volume = 0.0
+            case .systemOnly:
+                micPlayer?.volume = 0.0
+                systemPlayer?.volume = 1.0
+            }
+        } else {
+            micPlayer?.volume = 1.0
+            systemPlayer?.volume = 1.0
+        }
+    }
+
+    private func refreshSpeechIntervals() {
+        speechIntervals = SilenceSkipper.speechIntervals(
+            from: allSegments, track: activeCursorTrack)
+    }
+
+    private func positionPlayers(at time: TimeInterval) {
+        if let micPlayer {
+            micPlayer.currentTime = min(time, max(0, micPlayer.duration - 0.05))
+        }
+        if let systemPlayer {
+            systemPlayer.currentTime = min(time, max(0, systemPlayer.duration - 0.05))
+        }
+    }
+
+    private func startSynchronized(at time: TimeInterval) {
+        micPlayer?.stop()
+        systemPlayer?.stop()
+        micPlayer?.rate = rate
+        systemPlayer?.rate = rate
+        applyVolumes()
+        positionPlayers(at: time)
+        currentTime = time
+
+        if let micPlayer, let systemPlayer {
+            micPlayer.prepareToPlay()
+            systemPlayer.prepareToPlay()
+            let startAt = max(micPlayer.deviceCurrentTime, systemPlayer.deviceCurrentTime) + 0.04
+            if time < micPlayer.duration - 0.05 {
+                micPlayer.play(atTime: startAt)
+            }
+            if time < systemPlayer.duration - 0.05 {
+                systemPlayer.play(atTime: startAt)
+            }
+        } else {
+            masterPlayer?.play()
+        }
+
+        isPlaying = true
+        startTicking()
     }
 
     private func clamp(_ time: TimeInterval) -> TimeInterval {
@@ -2197,19 +2585,19 @@ final class TrackPlayer {
         ticker = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) {
             [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let player = self.player else { return }
-                var now = player.currentTime
-                if self.skipsSilence, player.isPlaying,
+                guard let self, let master = self.masterPlayer else { return }
+                let anyRunning =
+                    (self.micPlayer?.isPlaying ?? false) || (self.systemPlayer?.isPlaying ?? false)
+                var now = master.currentTime
+                if self.skipsSilence, anyRunning,
                     let target = SilenceSkipper.skipTarget(at: now, intervals: self.speechIntervals)
                 {
                     let clamped = self.clamp(target)
-                    player.currentTime = clamped
+                    self.startSynchronized(at: clamped)
                     now = clamped
                 }
                 self.currentTime = now
-                // AVAudioPlayer parks `currentTime` at the end once it finishes; without this
-                // the transport would still read as playing after the audio had stopped.
-                if !player.isPlaying {
+                if !anyRunning {
                     self.isPlaying = false
                     self.stopTicking()
                 }

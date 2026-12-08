@@ -47,6 +47,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
 
     private let writer: TrackWriter
     private let targetAppBundleID: String?
+    private let observer: (@Sendable (CapturedAudio) -> Void)?
     private let onLevel: (@Sendable (Float) -> Void)?
     private let log = Logger(subsystem: "app.voicelog", category: "SystemAudioCapture")
     private let controlQueue = DispatchQueue(
@@ -70,11 +71,13 @@ public final class SystemAudioCapture: @unchecked Sendable {
     public init(
         writer: TrackWriter,
         targetAppBundleID: String? = nil,
+        observer: (@Sendable (CapturedAudio) -> Void)? = nil,
         onLevel: (@Sendable (Float) -> Void)? = nil
     ) {
         self.writer = writer
         let trimmed = targetAppBundleID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.targetAppBundleID = trimmed.isEmpty ? nil : trimmed
+        self.observer = observer
         self.onLevel = onLevel
     }
 
@@ -250,6 +253,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
         }
 
         let writer = self.writer
+        let observer = self.observer
         let onLevel = self.onLevel
         let startHostSeconds = self.sessionStartHostSeconds
         let tapChannels = Int(max(1, asbd.mChannelsPerFrame))
@@ -279,6 +283,9 @@ public final class SystemAudioCapture: @unchecked Sendable {
                 : mach_absolute_time()
             let sessionTime = max(0, AVAudioTime.seconds(forHostTime: hostTime) - startHostSeconds)
             writer.append(monoBuffer, atSessionTime: sessionTime)
+            if let observer, let copy = CapturedAudio(copying: monoBuffer) {
+                observer(copy)
+            }
         }
         guard ioStatus == noErr, let newIOProcID else {
             throw CaptureError.ioProcFailed(ioStatus)

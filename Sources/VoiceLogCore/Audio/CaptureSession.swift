@@ -72,6 +72,9 @@ public actor CaptureSession {
     /// Sees every microphone buffer as it is captured. Used for live captions; `nil` when the
     /// caller does not want them, which costs the capture path nothing.
     private let onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)?
+    /// Sees every system-audio buffer as it is captured so remote participants also appear in
+    /// live captions and the mid-meeting AI Copilot.
+    private let onSystemAudioBuffer: (@Sendable (CapturedAudio) -> Void)?
 
     public init(
         directory: URL,
@@ -79,7 +82,8 @@ public actor CaptureSession {
         capturesSystemAudio: Bool = true,
         microphoneUID: String? = nil,
         systemAudioTargetBundleID: String? = nil,
-        onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)? = nil
+        onMicrophoneBuffer: (@Sendable (CapturedAudio) -> Void)? = nil,
+        onSystemAudioBuffer: (@Sendable (CapturedAudio) -> Void)? = nil
     ) {
         self.directory = directory
         self.capturesMicrophone = capturesMicrophone
@@ -87,6 +91,7 @@ public actor CaptureSession {
         self.microphoneUID = microphoneUID
         self.systemAudioTargetBundleID = systemAudioTargetBundleID
         self.onMicrophoneBuffer = onMicrophoneBuffer
+        self.onSystemAudioBuffer = onSystemAudioBuffer
     }
 
     public var isRunning: Bool { startHostSeconds != nil }
@@ -214,6 +219,7 @@ public actor CaptureSession {
             let capture = SystemAudioCapture(
                 writer: systemWriter,
                 targetAppBundleID: systemAudioTargetBundleID,
+                observer: onSystemAudioBuffer,
                 onLevel: { level in monitor.updateSystem(level) })
             try await capture.start(sessionStartHostSeconds: effectiveStartHostSeconds)
             systemAudio = capture

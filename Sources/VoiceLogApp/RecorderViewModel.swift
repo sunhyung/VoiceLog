@@ -186,7 +186,11 @@ final class RecorderViewModel {
             if !showsLiveCaptions {
                 liveCaption = ""
                 fullLiveCaption = ""
-                Task { await captioner.stop() }
+                dualCaptionBuffer.reset()
+                Task {
+                    await captioner.stop()
+                    await systemCaptioner.stop()
+                }
             }
         }
     }
@@ -274,6 +278,12 @@ final class RecorderViewModel {
     /// Aggregated local disk-usage breakdown displayed in Settings › Storage.
     private(set) var storageSummary: LibraryStorageSummary = .empty
     private(set) var isRunningStorageOperation = false
+
+    /// Unfinished recording folders found on disk without `meta.json` after a crash or power loss.
+    private(set) var orphanedRecordings: [OrphanedRecording] = []
+
+    /// Per-recording Undo/Redo history for transcript and speaker edits.
+    private(set) var editHistory = TranscriptEditHistory()
 
     /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
     /// The second parameter is `true` when the recording still carries the generated date title.
@@ -371,6 +381,8 @@ final class RecorderViewModel {
     private static let remindsCalendarEndDefaultsKey = "VoiceLog.remindsOnCalendarEnd"
 
     private let captioner = LiveCaptioner()
+    private let systemCaptioner = LiveCaptioner()
+    private var dualCaptionBuffer = DualLiveCaptionBuffer()
     private static let ledgerDefaultsKey = "VoiceLog.importLedger"
 
     /// How often the watch folder is listed. Long enough to cost nothing, short enough that
@@ -457,6 +469,8 @@ final class RecorderViewModel {
         refreshAudioApps()
         voiceprints = await voiceprintStore.load()
         await refreshRecordings()
+        orphanedRecordings = await CrashRecoveryScanner.scan(
+            in: store, excludingID: activeRecordingID)
         await refreshLocales()
         startWatching()
     }
@@ -526,9 +540,14 @@ final class RecorderViewModel {
         do {
             let directory = try await store.makeRecordingDirectory(id: id)
             let captioner = self.captioner
-            var observer: (@Sendable (CapturedAudio) -> Void)?
+            let systemCaptioner = self.systemCaptioner
+            var micObserver: (@Sendable (CapturedAudio) -> Void)?
+            var sysObserver: (@Sendable (CapturedAudio) -> Void)?
             if showsLiveCaptions {
-                observer = { audio in Task { await captioner.append(audio) } }
+                micObserver = { audio in Task { await captioner.append(audio) } }
+                if capturesSystemAudio {
+                    sysObserver = { audio in Task { await systemCaptioner.append(audio) } }
+                }
             }
             let session = CaptureSession(
                 directory: directory,
@@ -537,19 +556,13 @@ final class RecorderViewModel {
                 microphoneUID: selectedMicrophoneUID.isEmpty ? nil : selectedMicrophoneUID,
                 systemAudioTargetBundleID: selectedSystemAudioAppBundleID.isEmpty
                     ? nil : selectedSystemAudioAppBundleID,
-                onMicrophoneBuffer: observer)
+                onMicrophoneBuffer: micObserver,
+                onSystemAudioBuffer: sysObserver)
             try await session.start()
 
+            self.dualCaptionBuffer.reset()
             if showsLiveCaptions {
-                // Started after capture, so a captioner that cannot run for this language never
-                // delays or fails the recording itself.
-                await captioner.start(locale: Locale(identifier: localeIdentifier)) {
-                    [weak self] buffer in
-                    Task { @MainActor in
-                        self?.liveCaption = buffer.tail(limit: 220)
-                        self?.fullLiveCaption = buffer.displayText
-                    }
-                }
+                await startLiveCaptioners(includeSystem: capturesSystemAudio)
             }
 
             self.session = session
@@ -592,6 +605,7 @@ final class RecorderViewModel {
         guard phase == .recording, let session else { return }
         await session.pause()
         await captioner.stop()
+        await systemCaptioner.stop()
         audioLevels = .zero
         phase = .paused
     }
@@ -601,27 +615,38 @@ final class RecorderViewModel {
         do {
             try await session.resume()
             if showsLiveCaptions {
-                let prior = fullLiveCaption
-                await captioner.start(locale: Locale(identifier: localeIdentifier)) {
-                    [weak self] buffer in
-                    Task { @MainActor in
-                        self?.liveCaption = buffer.tail(limit: 220)
-                        let fresh = buffer.displayText
-                        if prior.isEmpty {
-                            self?.fullLiveCaption = fresh
-                        } else if fresh.isEmpty {
-                            self?.fullLiveCaption = prior
-                        } else {
-                            self?.fullLiveCaption = prior + "\n" + fresh
-                        }
-                    }
-                }
+                dualCaptionBuffer.prepareForResume()
+                await startLiveCaptioners(includeSystem: capturesSystemAudio)
             }
             phase = .recording
         } catch {
             errorMessage = error.localizedDescription
             log.error("Failed to resume recording: \(error.localizedDescription)")
         }
+    }
+
+    private func startLiveCaptioners(includeSystem: Bool) async {
+        let locale = Locale(identifier: localeIdentifier)
+        // Started after capture, so a captioner that cannot run for this language never
+        // delays or fails the recording itself.
+        await captioner.start(locale: locale) { [weak self] buffer in
+            Task { @MainActor in
+                self?.ingestLiveCaption(buffer, track: .microphone)
+            }
+        }
+        if includeSystem {
+            await systemCaptioner.start(locale: locale) { [weak self] buffer in
+                Task { @MainActor in
+                    self?.ingestLiveCaption(buffer, track: .system)
+                }
+            }
+        }
+    }
+
+    private func ingestLiveCaption(_ buffer: LiveCaptionBuffer, track: AudioTrack) {
+        dualCaptionBuffer.update(from: buffer, track: track)
+        liveCaption = dualCaptionBuffer.tail(limit: 240)
+        fullLiveCaption = dualCaptionBuffer.fullTranscript()
     }
 
     func togglePause() async {
@@ -637,6 +662,8 @@ final class RecorderViewModel {
 
         stopTicking()
         await captioner.stop()
+        await systemCaptioner.stop()
+        dualCaptionBuffer.reset()
         let calendarMeeting = activeCalendarMeeting
         let rawMemo = liveMemoDraft
         let capturedBookmarks = liveBookmarks
@@ -765,6 +792,7 @@ final class RecorderViewModel {
     func delete(_ recording: Recording) async {
         do {
             try await store.delete(id: recording.id)
+            editHistory.clear(for: recording.id)
             SpotlightIndexer.remove(ids: [recording.id])
             if selectedRecordingID == recording.id { selectedRecordingID = nil }
             await refreshRecordings()
@@ -1048,6 +1076,33 @@ final class RecorderViewModel {
         return count
     }
 
+    // MARK: - Transcript Undo / Redo
+
+    func canUndo(for recording: Recording) -> Bool {
+        editHistory.canUndo(for: recording.id)
+    }
+
+    func canRedo(for recording: Recording) -> Bool {
+        editHistory.canRedo(for: recording.id)
+    }
+
+    func undoTranscriptEdit(for recording: Recording) async {
+        guard let restored = editHistory.undo(current: recording) else { return }
+        await persist(restored, from: recording)
+    }
+
+    func redoTranscriptEdit(for recording: Recording) async {
+        guard let restored = editHistory.redo(current: recording) else { return }
+        await persist(restored, from: recording)
+    }
+
+    /// Saves a transcript or speaker mutation while recording a pre-edit snapshot for `⌘Z`.
+    private func persistTranscriptEdit(_ updated: Recording, from original: Recording) async {
+        guard updated != original else { return }
+        editHistory.record(previous: original)
+        await persist(updated, from: original)
+    }
+
     /// Renames one speaker within a recording and saves.
     ///
     /// This is how an in-person transcript gets a "나": the diarizer can separate the voices
@@ -1055,14 +1110,8 @@ final class RecorderViewModel {
     /// the user says which.
     func renameSpeaker(withID speakerID: String, in recording: Recording, to newName: String) async
     {
-        let updated = recording.renamingSpeaker(withID: speakerID, to: newName)
-        guard updated != recording else { return }
-        do {
-            try await store.save(updated)
-            await refreshRecordings()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await persistTranscriptEdit(
+            recording.renamingSpeaker(withID: speakerID, to: newName), from: recording)
     }
 
     /// Corrects one segment's text and saves.
@@ -1070,21 +1119,15 @@ final class RecorderViewModel {
     /// No recognizer is perfect, and a transcript people act on has to be fixable without
     /// leaving the app.
     func updateSegment(withID segmentID: UUID, in recording: Recording, to newText: String) async {
-        let updated = recording.updatingSegment(withID: segmentID, text: newText)
-        guard updated != recording else { return }
-        do {
-            try await store.save(updated)
-            await refreshRecordings()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await persistTranscriptEdit(
+            recording.updatingSegment(withID: segmentID, text: newText), from: recording)
     }
 
     /// Hands one segment to a different speaker.
     func assignSpeaker(
         withID id: String, toSegmentWithID segmentID: UUID, in recording: Recording
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.assigningSpeaker(withID: id, toSegmentWithID: segmentID), from: recording)
     }
 
@@ -1092,7 +1135,7 @@ final class RecorderViewModel {
     func assignNewSpeaker(
         named name: String, toSegmentWithID segmentID: UUID, in recording: Recording
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.assigningNewSpeaker(named: name, toSegmentWithID: segmentID),
             from: recording)
     }
@@ -1105,7 +1148,7 @@ final class RecorderViewModel {
         prefixText: String,
         suffixText: String
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.splittingSegment(
                 withID: segmentID,
                 atTime: splitTime,
@@ -1120,7 +1163,7 @@ final class RecorderViewModel {
         in recording: Recording,
         atCharacterOffset offset: Int
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.splittingSegment(withID: segmentID, atCharacterOffset: offset),
             from: recording)
     }
@@ -1131,7 +1174,7 @@ final class RecorderViewModel {
         secondID: UUID,
         in recording: Recording
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.mergingSegments(firstID: firstID, secondID: secondID),
             from: recording)
     }
@@ -1157,14 +1200,8 @@ final class RecorderViewModel {
     /// cannot be undone from the diarizer's side — forcing a speaker count forces exactly that
     /// count — so it is undone here, in the transcript, where the user can see who is who.
     func mergeSpeaker(withID id: String, into targetID: String, in recording: Recording) async {
-        let updated = recording.mergingSpeaker(withID: id, into: targetID)
-        guard updated != recording else { return }
-        do {
-            try await store.save(updated)
-            await refreshRecordings()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await persistTranscriptEdit(
+            recording.mergingSpeaker(withID: id, into: targetID), from: recording)
     }
 
     /// Transcribes and diarizes a stored recording again, using the settings as they are now.
@@ -1275,13 +1312,7 @@ final class RecorderViewModel {
         var updated = recording
         updated.segments = TranscriptReplacement.replacing(
             search, with: replacement, in: recording.segments, caseSensitive: caseSensitive)
-        guard updated != recording else { return }
-        do {
-            try await store.save(updated)
-            await refreshRecordings()
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await persistTranscriptEdit(updated, from: recording)
     }
 
     /// Saves a model-generated summary or answer alongside the recording.
@@ -1733,9 +1764,89 @@ final class RecorderViewModel {
         forSegmentWithID segmentID: UUID,
         in recording: Recording
     ) async {
-        await persist(
+        await persistTranscriptEdit(
             recording.settingHighlight(color, forSegmentWithID: segmentID),
             from: recording)
+    }
+
+    // MARK: - Crash Recovery
+
+    /// Recovers an unfinished recording folder found on disk by saving its `meta.json` and
+    /// running the full offline transcription and diarization pipeline.
+    func recoverOrphanedRecording(_ orphan: OrphanedRecording) async {
+        guard phase == .idle else { return }
+        orphanedRecordings.removeAll { $0.id == orphan.id }
+
+        let initialTitle = Recording.defaultTitle(for: orphan.createdAt)
+        var recording = Recording(
+            id: orphan.id,
+            title: initialTitle,
+            createdAt: orphan.createdAt,
+            duration: orphan.estimatedDuration,
+            localeIdentifier: localeIdentifier,
+            transcriptionEngine: transcriptionEngine,
+            microphoneTrackFilename: orphan.microphoneTrackURL?.lastPathComponent,
+            systemTrackFilename: orphan.systemTrackURL?.lastPathComponent)
+
+        do {
+            try await store.save(recording)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        await refreshRecordings()
+        selectedRecordingID = recording.id
+
+        phase = .processing(stage: .preparingModels, fraction: 0)
+        do {
+            let capture = CaptureResult(
+                microphoneTrackURL: orphan.microphoneTrackURL,
+                systemTrackURL: orphan.systemTrackURL,
+                duration: orphan.estimatedDuration)
+            let processor = MeetingProcessor(
+                engine: transcriptionEngine,
+                diarizesMicrophoneTrack: orphan.systemTrackURL == nil && diarizesMicrophoneTrack,
+                vocabulary: vocabulary,
+                expectedSpeakers: expectedSpeakers > 0 ? expectedSpeakers : nil,
+                voiceprints: voiceprints)
+            let output = try await processor.process(
+                capture: capture, locale: Locale(identifier: localeIdentifier)
+            ) { [weak self] progress in
+                Task { @MainActor in
+                    self?.phase = .processing(stage: progress.stage, fraction: progress.fraction)
+                }
+            }
+            recording.segments = output.segments
+            recording.speakers = output.speakers
+            recording.emptyTranscriptReason = diagnoseEmptyTranscript(
+                output.segments, capture: capture)
+            recording.speakerSeparationNote = await processor.speakerSeparationNote
+            try await store.save(recording)
+
+            if compressesAudioAfterTranscription {
+                recording = await AudioCompressor.compressTracks(for: recording, in: store)
+            }
+            syncToMarkdownFolderIfEnabled(recording)
+        } catch {
+            errorMessage = L10n.tr("recorder.error.processingFailed", error.localizedDescription)
+            log.error("Crash recovery processing failed: \(error.localizedDescription)")
+        }
+
+        phase = .idle
+        await refreshRecordings()
+        selectedRecordingID = recording.id
+
+        if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
+            let completed = recording
+            Task { @MainActor in
+                await hook(completed, true)
+            }
+        }
+    }
+
+    func discardOrphanedRecording(_ orphan: OrphanedRecording) {
+        orphanedRecordings.removeAll { $0.id == orphan.id }
+        try? CrashRecoveryScanner.discard(orphan)
     }
 
     // MARK: - Audio Clip Export & Trim

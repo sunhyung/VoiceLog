@@ -819,3 +819,23 @@
 "storage.backup.restoredToast" = "백업에서 녹음 %d개를 복원했습니다.";
 "storage.error.backupFailed" = "백업 처리에 실패했습니다: %@";
 "storage.error.invalidBackup" = "올바른 VoiceLog 백업 파일이 아닙니다.";
+
+/* Dual-Track Mix, Dual Captions, Crash Recovery, Undo/Redo, In-Transcript Find & Speaker Filter */
+"상대" = "상대";
+"playback.mixMode.both" = "전체";
+"playback.mixMode.help" = "트랙 전환: 전체(믹스) · 내 마이크만 · 상대 오디오만";
+"recovery.banner.title" = "중단된 녹음 발견 (%@)";
+"recovery.banner.recover" = "복구 및 전사";
+"undo.transcript" = "전사문 실행 취소";
+"undo.transcript.help" = "전사문·화자 편집 실행 취소 (⌥⌘Z)";
+"redo.transcript" = "전사문 다시 실행";
+"redo.transcript.help" = "전사문·화자 편집 다시 실행 (⌥⇧⌘Z)";
+"find.button" = "찾기";
+"find.button.help" = "이 전사문 안에서 검색 (⌘F)";
+"find.placeholder" = "이 전사문 안에서 검색…";
+"find.noMatches" = "결과 없음";
+"find.prev" = "이전 항목 (⇧⌘G)";
+"find.next" = "다음 항목 (⌘G)";
+"speaker.filter.onlyThis" = "이 화자 발언만 보기";
+"speaker.filter.clear" = "화자 필터 해제";
+"speaker.filter.active" = "‘%@’ 발언만 보는 중 (%d개)";

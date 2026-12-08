@@ -89,6 +89,22 @@ struct AppCommands: Commands {
 
             Divider()
 
+            Button(L10n.tr("undo.transcript")) {
+                guard let rec = model.selectedRecording else { return }
+                Task { await model.undoTranscriptEdit(for: rec) }
+            }
+            .keyboardShortcut("z", modifiers: [.option, .command])
+            .disabled(model.selectedRecording.map { !model.canUndo(for: $0) } ?? true)
+
+            Button(L10n.tr("redo.transcript")) {
+                guard let rec = model.selectedRecording else { return }
+                Task { await model.redoTranscriptEdit(for: rec) }
+            }
+            .keyboardShortcut("z", modifiers: [.option, .shift, .command])
+            .disabled(model.selectedRecording.map { !model.canRedo(for: $0) } ?? true)
+
+            Divider()
+
             Button(L10n.tr("현재 설정으로 다시 처리…")) {
                 windowState?.isConfirmingReprocess = true
             }

@@ -923,6 +923,12 @@ private struct SidebarView: View {
     @ViewBuilder
     private var statusBanners: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if model.phase == .idle, !model.orphanedRecordings.isEmpty {
+                ForEach(model.orphanedRecordings) { orphan in
+                    crashRecoveryCard(orphan)
+                }
+            }
+
             if let notice = model.autoStopNotice {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
@@ -1060,7 +1066,8 @@ private struct SidebarView: View {
     }
 
     private var hasVisibleStatusBanner: Bool {
-        model.autoStopNotice != nil
+        (model.phase == .idle && !model.orphanedRecordings.isEmpty)
+            || model.autoStopNotice != nil
             || (model.phase == .idle && meetingMonitor.detectedApp != nil)
             || (model.phase == .idle && calendar.upcomingMeeting != nil)
             || (model.phase == .recording && model.showsLiveCaptions)
@@ -1068,6 +1075,42 @@ private struct SidebarView: View {
             || dictation.session.isRunning
             || dictation.clipboardNotice != nil
             || model.isImportingFromWatchFolder
+    }
+
+    private func crashRecoveryCard(_ orphan: OrphanedRecording) -> some View {
+        let mins = Int(orphan.estimatedDuration) / 60
+        let secs = Int(orphan.estimatedDuration) % 60
+        let durLabel =
+            mins > 0
+            ? L10n.tr("%d분 %02d초", mins, secs)
+            : L10n.tr("insights.secondsShort", secs)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "bandage.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Text(L10n.tr("recovery.banner.title", durLabel))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            Text(orphan.createdAt, format: .dateTime.month().day().hour().minute())
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Button(L10n.tr("recovery.banner.recover")) {
+                    Task { await model.recoverOrphanedRecording(orphan) }
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderedProminent)
+                Button(L10n.tr("삭제"), role: .destructive) {
+                    model.discardOrphanedRecording(orphan)
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(8)
+        .background(Color.orange.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func sidebarUpcomingMeetingCard(_ meeting: CalendarMeeting) -> some View {

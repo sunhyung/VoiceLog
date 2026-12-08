@@ -819,3 +819,23 @@
 "storage.backup.restoredToast" = "Restored %d recording(s) from backup.";
 "storage.error.backupFailed" = "Backup operation failed: %@";
 "storage.error.invalidBackup" = "Not a valid VoiceLog backup archive.";
+
+/* Dual-Track Mix, Dual Captions, Crash Recovery, Undo/Redo, In-Transcript Find & Speaker Filter */
+"상대" = "Remote";
+"playback.mixMode.both" = "Both";
+"playback.mixMode.help" = "Switch audio mix: Both tracks · My Mic only · Remote Audio only";
+"recovery.banner.title" = "Interrupted Recording Found (%@)";
+"recovery.banner.recover" = "Recover & Transcribe";
+"undo.transcript" = "Undo Transcript Edit";
+"undo.transcript.help" = "Undo last transcript or speaker edit (⌥⌘Z)";
+"redo.transcript" = "Redo Transcript Edit";
+"redo.transcript.help" = "Redo transcript or speaker edit (⌥⇧⌘Z)";
+"find.button" = "Find";
+"find.button.help" = "Find in this transcript (⌘F)";
+"find.placeholder" = "Find in transcript…";
+"find.noMatches" = "No matches";
+"find.prev" = "Previous Match (⇧⌘G)";
+"find.next" = "Next Match (⌘G)";
+"speaker.filter.onlyThis" = "Show Only This Speaker";
+"speaker.filter.clear" = "Clear Speaker Filter";
+"speaker.filter.active" = "Filtering by “%@” (%d segments)";
