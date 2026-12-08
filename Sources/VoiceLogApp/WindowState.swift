@@ -44,10 +44,33 @@ final class WindowState {
     /// Whether the unified Action Items dashboard (`⇧⌘T`) is presented.
     var isShowingActionItems = false
 
+    /// Whether the Weekly Analytics & Report dashboard (`⇧⌘W`) is presented.
+    var isShowingWeeklyDashboard = false
+
+    /// Distraction-free reading mode that collapses both sidebar and AI panel simultaneously.
+    var isFocusMode = false
+    private var preFocusSidebarVisibility: NavigationSplitViewVisibility = .all
+    private var preFocusAIPanelVisible: Bool = true
+
     var isSidebarVisible: Bool { columnVisibility != .detailOnly }
 
     func toggleSidebar() {
         columnVisibility = isSidebarVisible ? .detailOnly : .all
+        if isSidebarVisible { isFocusMode = false }
+    }
+
+    func toggleFocusMode(showsAIPanel: Binding<Bool>) {
+        if isFocusMode {
+            columnVisibility = preFocusSidebarVisibility
+            showsAIPanel.wrappedValue = preFocusAIPanelVisible
+            isFocusMode = false
+        } else {
+            preFocusSidebarVisibility = columnVisibility
+            preFocusAIPanelVisible = showsAIPanel.wrappedValue
+            columnVisibility = .detailOnly
+            showsAIPanel.wrappedValue = false
+            isFocusMode = true
+        }
     }
 
     /// Opens the link-import sheet with a fresh draft. Both the sidebar button and the File

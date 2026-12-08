@@ -146,6 +146,21 @@ struct AppCommands: Commands {
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(windowState == nil)
 
+            Button(L10n.tr("weekly.menu")) {
+                windowState?.isShowingWeeklyDashboard = true
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+            .disabled(windowState == nil)
+
+            Button(
+                (windowState?.isFocusMode ?? false)
+                    ? L10n.tr("focusMode.exit") : L10n.tr("focusMode.enter")
+            ) {
+                windowState?.toggleFocusMode(showsAIPanel: $showsAIPanel)
+            }
+            .keyboardShortcut("d", modifiers: [.control, .command])
+            .disabled(windowState == nil)
+
             Divider()
         }
 

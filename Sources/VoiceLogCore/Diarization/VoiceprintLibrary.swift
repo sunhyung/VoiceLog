@@ -265,12 +265,7 @@ public actor VoiceprintStore {
         if let fileURL {
             self.fileURL = fileURL
         } else {
-            let appSupport =
-                FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-                .first ?? FileManager.default.homeDirectoryForCurrentUser
-            self.fileURL =
-                appSupport
-                .appendingPathComponent("VoiceLog", isDirectory: true)
+            self.fileURL = RecordingStore.resolvedRootURL()
                 .appendingPathComponent("voiceprints.json", isDirectory: false)
         }
     }

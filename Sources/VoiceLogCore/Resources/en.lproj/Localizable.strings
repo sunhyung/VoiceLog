@@ -839,3 +839,78 @@
 "speaker.filter.onlyThis" = "Show Only This Speaker";
 "speaker.filter.clear" = "Clear Speaker Filter";
 "speaker.filter.active" = "Filtering by “%@” (%d segments)";
+
+/* PII Redaction */
+"redact.exportMenu" = "Redact PII & Export…";
+"redact.sheet.title" = "PII Redaction & Anonymization";
+"redact.sheet.subtitle" = "Masks personal and confidential info in an exported copy without modifying the original recording.";
+"redact.matchCount" = "%d redacted";
+"redact.option.phones" = "Phone Numbers";
+"redact.option.emails" = "Email Addresses";
+"redact.option.cardsIDs" = "Card & National ID Numbers";
+"redact.option.apiKeys" = "API Keys & Tokens (sk-, ghp_, …)";
+"redact.option.anonymizeSpeakers" = "Anonymize Speakers (Speaker A, B…)";
+"redact.customTerms.label" = "Custom Terms to Mask (comma-separated)";
+"redact.customTerms.placeholder" = "e.g. ClientName, ProjectX, Jane Doe";
+"redact.preview.label" = "Redacted Preview";
+"redact.saveMarkdown" = "Save .md File";
+"redact.copyMarkdown" = "Copy Redacted Markdown";
+"redact.copiedToast" = "Copied redacted Markdown to clipboard.";
+"redact.placeholder.phone" = "[PHONE]";
+"redact.placeholder.email" = "[EMAIL]";
+"redact.placeholder.id" = "[REDACTED-ID]";
+"redact.placeholder.custom" = "[REDACTED]";
+"redact.speakerAlias" = "Speaker %@";
+
+/* Weekly Analytics & Report */
+"weekly.menu" = "Weekly Meeting Report…";
+"weekly.tooltip" = "Weekly Meeting Analytics & Report (⇧⌘W)";
+"weekly.sheet.title" = "Weekly Meeting Report & Analytics";
+"weekly.sheet.subtitle" = "Review recent meeting time and collaborators, and generate a 1-click AI status report.";
+"weekly.window.7days" = "Last 7 Days";
+"weekly.window.30days" = "Last 30 Days";
+"weekly.kpi.meetings" = "Meetings";
+"weekly.kpi.avgDuration" = "Avg %@";
+"weekly.kpi.totalTime" = "Total Time";
+"weekly.kpi.actions" = "Action Items";
+"weekly.kpi.completedActions" = "%d done";
+"weekly.duration.hm" = "%dh %dm";
+"weekly.duration.m" = "%dm";
+"weekly.chart.title" = "Daily Meeting Time";
+"weekly.collaborators.title" = "Frequent Collaborators";
+"weekly.report.title" = "AI Weekly Status Report";
+"weekly.report.generate" = "Generate Weekly Report";
+"weekly.report.hint" = "Synthesizes summaries, memos, and action items from meetings in this window into a concise status report.";
+"weekly.report.noMeetings" = "No recordings found in the selected window.";
+"prompt.weeklyReport.system" = "You write concise, executive-ready weekly status reports grounded strictly in the provided meeting records using clean Markdown.";
+"prompt.weeklyReport.user" = "Based on the meeting summaries and action items from the past %d days below, draft a weekly status report with sections: [1. Highlights & Progress], [2. Key Decisions], and [3. Next Priorities & Risks].";
+
+/* Auto-Classification Rules */
+"rules.section.title" = "Auto-Classification Rules";
+"rules.empty" = "No rules configured. Automatically tag, pin, or run a chosen AI summary template based on title or attendee keywords.";
+"rules.titleKeyword" = "Title contains (e.g. 1:1)";
+"rules.attendeeKeyword" = "Attendee contains (optional)";
+"rules.tagsPlaceholder" = "Auto tags (comma-separated, e.g. 1on1, team)";
+"rules.pinToggle" = "Pin";
+"rules.promptPicker" = "Auto-summary template";
+"rules.promptNone" = "None";
+"rules.addButton" = "Add Rule";
+"rules.applyAll" = "Apply to Existing Recordings";
+"rules.appliedToast" = "Applied rules to %d recording(s).";
+
+/* Custom / iCloud Library Storage Root */
+"storage.location.section" = "Library Storage Location & Sync";
+"storage.location.reveal" = "Show in Finder";
+"storage.location.change" = "Change Folder…";
+"storage.location.useICloud" = "Switch to iCloud Drive";
+"storage.location.resetDefault" = "Reset to Default";
+"storage.location.choosePrompt" = "Choose Library Folder";
+"storage.location.chooseMessage" = "Select a folder (such as iCloud Drive or a synced folder) to store your VoiceLog recordings and transcripts.";
+"storage.location.switchedToast" = "Switched library location (%d recording(s) copied).";
+"storage.location.hint" = "Pointing your library at iCloud Drive or a synced folder keeps recordings accessible across your Macs.";
+
+/* A-B Loop & Focus Reading Mode */
+"playback.abLoop.help" = "A-B Loop: 1st click sets A · 2nd click sets B & loops · 3rd click clears";
+"focusMode.enter" = "Focus Reading Mode";
+"focusMode.exit" = "Exit Focus Reading Mode";
+"focusMode.help" = "Collapse sidebar and AI panel simultaneously to focus on the transcript (⌃⌘D)";

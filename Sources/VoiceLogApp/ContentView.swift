@@ -99,6 +99,14 @@ struct ContentView: View {
                 model.selectedRecordingID = id
             }
         }
+        .sheet(isPresented: $windowState.isShowingWeeklyDashboard) {
+            WeeklyDashboardSheet(
+                model: model,
+                intelligence: intelligence
+            ) { id in
+                model.selectedRecordingID = id
+            }
+        }
         // Confirmed rather than done outright: the existing transcript is replaced, and any
         // corrections typed into it or speaker names given to it go with it. Presented here
         // rather than in `TranscriptView` so the Record menu and the toolbar share one
@@ -1218,6 +1226,19 @@ private struct SidebarView: View {
             .buttonStyle(.plain)
             .help(L10n.tr("전체 액션 아이템 (⇧⌘T)"))
             .accessibilityLabel(L10n.tr("전체 액션 아이템"))
+
+            Button {
+                windowState.isShowingWeeklyDashboard = true
+            } label: {
+                Image(systemName: "chart.bar.doc.horizontal")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 28, height: 28)
+                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("weekly.tooltip"))
+            .accessibilityLabel(L10n.tr("weekly.sheet.title"))
 
             if !model.recordings.isEmpty {
                 Button {

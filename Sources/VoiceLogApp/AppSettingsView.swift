@@ -22,6 +22,12 @@ struct AppSettingsView: View {
     @State private var syncConfirmation: String?
     @State private var storageNotice: String?
     @State private var isConfirmingAudioCleanup = false
+    @State private var ruleTitleDraft = ""
+    @State private var ruleAttendeeDraft = ""
+    @State private var ruleTagsDraft = ""
+    @State private var rulePinDraft = false
+    @State private var rulePromptIDDraft: UUID? = nil
+    @State private var ruleFeedback: String?
 
     var body: some View {
         TabView {
@@ -274,6 +280,91 @@ struct AppSettingsView: View {
                 }
             }
 
+            Section(L10n.tr("rules.section.title")) {
+                if model.autoRules.isEmpty {
+                    Text(L10n.tr("rules.empty"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.autoRules) { rule in
+                        HStack(spacing: 8) {
+                            Toggle(
+                                "",
+                                isOn: Binding(
+                                    get: { rule.isEnabled },
+                                    set: { _ in model.toggleAutoRule(id: rule.id) })
+                            )
+                            .labelsHidden()
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rule.name.isEmpty ? rule.titleContains : rule.name)
+                                    .font(.callout.weight(.medium))
+                                Text(ruleSummary(rule))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button(role: .destructive) {
+                                model.deleteAutoRule(id: rule.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        TextField(L10n.tr("rules.titleKeyword"), text: $ruleTitleDraft)
+                            .textFieldStyle(.roundedBorder)
+                        TextField(L10n.tr("rules.attendeeKeyword"), text: $ruleAttendeeDraft)
+                            .textFieldStyle(.roundedBorder)
+                    }
+                    HStack(spacing: 6) {
+                        TextField(L10n.tr("rules.tagsPlaceholder"), text: $ruleTagsDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Toggle(L10n.tr("rules.pinToggle"), isOn: $rulePinDraft)
+                            .fixedSize()
+                    }
+                    HStack(spacing: 8) {
+                        Picker(L10n.tr("rules.promptPicker"), selection: $rulePromptIDDraft) {
+                            Text(L10n.tr("rules.promptNone")).tag(UUID?.none)
+                            ForEach(intelligence.prompts) { prompt in
+                                Text(prompt.title).tag(Optional(prompt.id))
+                            }
+                        }
+                        .frame(maxWidth: 260)
+                        Spacer()
+                        Button(L10n.tr("rules.addButton")) {
+                            addRuleFromDraft()
+                        }
+                        .disabled(!canAddDraftRule)
+                    }
+                }
+
+                if !model.autoRules.isEmpty {
+                    HStack {
+                        Button(L10n.tr("rules.applyAll")) {
+                            Task {
+                                let count = await model.applyAutoRulesToAllRecordings()
+                                let msg = L10n.tr("rules.appliedToast", count)
+                                ruleFeedback = msg
+                                try? await Task.sleep(for: .seconds(3))
+                                if ruleFeedback == msg { ruleFeedback = nil }
+                            }
+                        }
+                        .controlSize(.small)
+                        if let ruleFeedback {
+                            Label(ruleFeedback, systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+            }
+
             Section(L10n.tr("화자 음성 프로필")) {
                 if model.voiceprints.profiles.isEmpty {
                     Text(L10n.tr("settings.voiceprints.empty"))
@@ -508,6 +599,67 @@ struct AppSettingsView: View {
     private var storageTab: some View {
         let summary = model.storageSummary
         return Form {
+            Section(L10n.tr("storage.location.section")) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(
+                            systemName: model.isUsingICloudDrive
+                                ? "icloud.fill"
+                                : (model.isUsingCustomLibraryRoot ? "folder.fill" : "internaldrive")
+                        )
+                        .foregroundStyle(model.isUsingICloudDrive ? Color.accentColor : .secondary)
+                        Text(model.libraryRootURL.path)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .textSelection(.enabled)
+                    }
+                    HStack(spacing: 8) {
+                        Button(L10n.tr("storage.location.reveal")) {
+                            NSWorkspace.shared.activateFileViewerSelecting([model.libraryRootURL])
+                        }
+                        .controlSize(.small)
+
+                        Button(L10n.tr("storage.location.change")) {
+                            chooseLibraryFolder()
+                        }
+                        .controlSize(.small)
+                        .disabled(model.isRunningStorageOperation || model.phase.isBusy)
+
+                        if let icloudURL = RecordingStore.iCloudDriveRootURL,
+                            !model.isUsingICloudDrive
+                        {
+                            Button(L10n.tr("storage.location.useICloud")) {
+                                Task {
+                                    let copied = await model.setLibraryRoot(
+                                        icloudURL, migrateExisting: true)
+                                    showStorageNotice(
+                                        L10n.tr("storage.location.switchedToast", copied))
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(model.isRunningStorageOperation || model.phase.isBusy)
+                        }
+
+                        if model.isUsingCustomLibraryRoot {
+                            Button(L10n.tr("storage.location.resetDefault")) {
+                                Task {
+                                    let copied = await model.setLibraryRoot(
+                                        nil, migrateExisting: true)
+                                    showStorageNotice(
+                                        L10n.tr("storage.location.switchedToast", copied))
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(model.isRunningStorageOperation || model.phase.isBusy)
+                        }
+                    }
+                }
+                Text(L10n.tr("storage.location.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section(L10n.tr("storage.section.overview")) {
                 LabeledContent(L10n.tr("storage.metric.recordings")) {
                     Text(L10n.tr("storage.countFormat", summary.recordingCount))
@@ -671,6 +823,70 @@ struct AppSettingsView: View {
                 showStorageNotice(L10n.tr("storage.backup.restoredToast", count))
             }
         }
+    }
+
+    private func chooseLibraryFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        panel.prompt = L10n.tr("storage.location.choosePrompt")
+        panel.message = L10n.tr("storage.location.chooseMessage")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        Task {
+            let copied = await model.setLibraryRoot(url, migrateExisting: true)
+            showStorageNotice(L10n.tr("storage.location.switchedToast", copied))
+        }
+    }
+
+    private var canAddDraftRule: Bool {
+        let hasCond =
+            !ruleTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !ruleAttendeeDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasAction =
+            !parsedDraftTags.isEmpty || rulePinDraft || rulePromptIDDraft != nil
+        return hasCond && hasAction
+    }
+
+    private var parsedDraftTags: [String] {
+        ruleTagsDraft
+            .split(separator: ",")
+            .compactMap { Recording.normalizedTag(String($0)) }
+    }
+
+    private func addRuleFromDraft() {
+        let titleKw = ruleTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let attKw = ruleAttendeeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = !titleKw.isEmpty ? titleKw : attKw
+        let rule = AutoClassificationRule(
+            name: name,
+            titleContains: titleKw,
+            attendeeContains: attKw,
+            tagsToAdd: parsedDraftTags,
+            pinRecording: rulePinDraft,
+            summaryPromptID: rulePromptIDDraft)
+        model.addAutoRule(rule)
+        ruleTitleDraft = ""
+        ruleAttendeeDraft = ""
+        ruleTagsDraft = ""
+        rulePinDraft = false
+        rulePromptIDDraft = nil
+    }
+
+    private func ruleSummary(_ rule: AutoClassificationRule) -> String {
+        var conds: [String] = []
+        if !rule.titleContains.isEmpty { conds.append("\"\(rule.titleContains)\"") }
+        if !rule.attendeeContains.isEmpty { conds.append("@\(rule.attendeeContains)") }
+        var actions: [String] = rule.tagsToAdd.map { "#\($0)" }
+        if rule.pinRecording { actions.append(L10n.tr("고정됨")) }
+        if let pid = rule.summaryPromptID,
+            let prompt = intelligence.prompts.first(where: { $0.id == pid })
+        {
+            actions.append(prompt.title)
+        }
+        return "\(conds.joined(separator: " + ")) → \(actions.joined(separator: ", "))"
     }
 
     private var mcpBinaryPath: String {

@@ -285,9 +285,33 @@ final class RecorderViewModel {
     /// Per-recording Undo/Redo history for transcript and speaker edits.
     private(set) var editHistory = TranscriptEditHistory()
 
+    /// User-defined local auto-classification rules applied when recordings finish transcribing.
+    var autoRules: [AutoClassificationRule] = [] {
+        didSet {
+            guard autoRules != oldValue else { return }
+            if let data = try? JSONEncoder().encode(autoRules) {
+                UserDefaults.standard.set(data, forKey: Self.autoRulesDefaultsKey)
+            }
+        }
+    }
+
+    /// Active root directory for recordings and voiceprints (default Application Support,
+    /// iCloud Drive, or a user-selected sync folder).
+    private(set) var libraryRootURL: URL = RecordingStore.resolvedRootURL()
+
+    var isUsingCustomLibraryRoot: Bool {
+        libraryRootURL.standardizedFileURL != RecordingStore.defaultRootURL.standardizedFileURL
+    }
+
+    var isUsingICloudDrive: Bool {
+        guard let icloud = RecordingStore.iCloudDriveRootURL else { return false }
+        return libraryRootURL.standardizedFileURL == icloud.standardizedFileURL
+    }
+
     /// Optional post-transcription hook (wired by `VoiceLogApp` to run auto-title / auto-summary).
-    /// The second parameter is `true` when the recording still carries the generated date title.
-    var onTranscriptionCompleted: (@MainActor (Recording, Bool) async -> Void)?
+    /// Parameters: finished recording, whether it still carries a default date title, and optional
+    /// summary prompt override from a matched auto-classification rule.
+    var onTranscriptionCompleted: (@MainActor (Recording, Bool, UUID?) async -> Void)?
 
     /// Optional provider that returns the currently active macOS Calendar meeting when a
     /// recording starts (wired by `VoiceLogApp` when opt-in Calendar integration is enabled).
@@ -352,8 +376,8 @@ final class RecorderViewModel {
 
     // MARK: - Collaborators
 
-    private let store = RecordingStore()
-    private let voiceprintStore = VoiceprintStore()
+    private var store = RecordingStore()
+    private var voiceprintStore = VoiceprintStore()
     private let log = Logger(subsystem: "app.voicelog", category: "RecorderViewModel")
 
     private var session: CaptureSession?
@@ -379,6 +403,7 @@ final class RecorderViewModel {
     private static let warnsOnSilenceDefaultsKey = "VoiceLog.warnsOnAudioSilence"
     private static let autoStopMinutesDefaultsKey = "VoiceLog.autoStopSilenceMinutes"
     private static let remindsCalendarEndDefaultsKey = "VoiceLog.remindsOnCalendarEnd"
+    private static let autoRulesDefaultsKey = "VoiceLog.autoClassificationRules"
 
     private let captioner = LiveCaptioner()
     private let systemCaptioner = LiveCaptioner()
@@ -460,6 +485,12 @@ final class RecorderViewModel {
             forKey: Self.autoStopMinutesDefaultsKey)
         remindsOnCalendarEnd = UserDefaults.standard.bool(
             forKey: Self.remindsCalendarEndDefaultsKey)
+        if let data = UserDefaults.standard.data(forKey: Self.autoRulesDefaultsKey),
+            let saved = try? JSONDecoder().decode([AutoClassificationRule].self, from: data)
+        {
+            autoRules = saved
+        }
+        libraryRootURL = RecordingStore.resolvedRootURL()
     }
 
     // MARK: - Lifecycle
@@ -747,12 +778,27 @@ final class RecorderViewModel {
             recording.emptyTranscriptReason = diagnoseEmptyTranscript(
                 output.segments, capture: capture)
             recording.speakerSeparationNote = await processor.speakerSeparationNote
+            let ruleResult = AutoRuleEngine.apply(rules: autoRules, to: recording)
+            recording = ruleResult.recording
             try await store.save(recording)
 
             if compressesAudioAfterTranscription {
                 recording = await AudioCompressor.compressTracks(for: recording, in: store)
             }
             syncToMarkdownFolderIfEnabled(recording)
+
+            phase = .idle
+            await refreshRecordings()
+            selectedRecordingID = recording.id
+
+            if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
+                let completed = recording
+                let rulePromptID = ruleResult.suggestedPromptID
+                Task { @MainActor in
+                    await hook(completed, hasDefaultTitle, rulePromptID)
+                }
+            }
+            return
         } catch {
             errorMessage = L10n.tr("recorder.error.processingFailed", error.localizedDescription)
             log.error("Processing failed: \(error.localizedDescription)")
@@ -761,13 +807,6 @@ final class RecorderViewModel {
         phase = .idle
         await refreshRecordings()
         selectedRecordingID = recording.id
-
-        if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
-            let completed = recording
-            Task { @MainActor in
-                await hook(completed, hasDefaultTitle)
-            }
-        }
     }
 
     /// Works out why a recording produced nothing, so the transcript view can say so.
@@ -1570,6 +1609,8 @@ final class RecorderViewModel {
                 recording.emptyTranscriptReason = diagnoseEmptyTranscript(
                     output.segments, capture: capture)
                 recording.speakerSeparationNote = await processor.speakerSeparationNote
+                let ruleResult = AutoRuleEngine.apply(rules: autoRules, to: recording)
+                recording = ruleResult.recording
                 try await store.save(recording)
 
                 if compressesAudioAfterTranscription {
@@ -1579,8 +1620,9 @@ final class RecorderViewModel {
 
                 if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
                     let completed = recording
+                    let rulePromptID = ruleResult.suggestedPromptID
                     Task { @MainActor in
-                        await hook(completed, false)
+                        await hook(completed, false, rulePromptID)
                     }
                 }
             } catch {
@@ -1839,7 +1881,7 @@ final class RecorderViewModel {
         if !recording.segments.isEmpty, let hook = onTranscriptionCompleted {
             let completed = recording
             Task { @MainActor in
-                await hook(completed, true)
+                await hook(completed, true, nil)
             }
         }
     }
@@ -1847,6 +1889,88 @@ final class RecorderViewModel {
     func discardOrphanedRecording(_ orphan: OrphanedRecording) {
         orphanedRecordings.removeAll { $0.id == orphan.id }
         try? CrashRecoveryScanner.discard(orphan)
+    }
+
+    // MARK: - Auto-Classification Rules
+
+    func addAutoRule(_ rule: AutoClassificationRule) {
+        guard rule.isValid else { return }
+        autoRules.append(rule)
+    }
+
+    func toggleAutoRule(id: UUID) {
+        guard let idx = autoRules.firstIndex(where: { $0.id == id }) else { return }
+        autoRules[idx].isEnabled.toggle()
+    }
+
+    func deleteAutoRule(id: UUID) {
+        autoRules.removeAll { $0.id == id }
+    }
+
+    @discardableResult
+    func applyAutoRulesToAllRecordings() async -> Int {
+        guard !autoRules.isEmpty else { return 0 }
+        var updatedCount = 0
+        for rec in recordings {
+            let result = AutoRuleEngine.apply(rules: autoRules, to: rec)
+            guard result.recording != rec else { continue }
+            do {
+                try await store.save(result.recording)
+                syncToMarkdownFolderIfEnabled(result.recording)
+                updatedCount += 1
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        if updatedCount > 0 {
+            await refreshRecordings()
+        }
+        return updatedCount
+    }
+
+    // MARK: - Custom / iCloud Library Storage Root
+
+    /// Switches VoiceLog's active library root (nil resets to default Application Support),
+    /// optionally migrating existing recordings & voiceprints to the new location.
+    @discardableResult
+    func setLibraryRoot(_ newRoot: URL?, migrateExisting: Bool) async -> Int {
+        let target = newRoot ?? RecordingStore.defaultRootURL
+        let current = libraryRootURL
+        guard target.standardizedFileURL != current.standardizedFileURL else { return 0 }
+
+        isRunningStorageOperation = true
+        defer { isRunningStorageOperation = false }
+
+        var migrated = 0
+        if migrateExisting {
+            do {
+                migrated = try await Task.detached(priority: .utility) {
+                    try RecordingStore.migrateLibrary(from: current, to: target)
+                }.value
+            } catch {
+                errorMessage = error.localizedDescription
+                return 0
+            }
+        }
+
+        if let newRoot,
+            newRoot.standardizedFileURL != RecordingStore.defaultRootURL.standardizedFileURL
+        {
+            UserDefaults.standard.set(
+                newRoot.path, forKey: RecordingStore.customLibraryRootDefaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: RecordingStore.customLibraryRootDefaultsKey)
+        }
+
+        libraryRootURL = RecordingStore.resolvedRootURL()
+        store = RecordingStore(rootDirectory: libraryRootURL)
+        voiceprintStore = VoiceprintStore(
+            fileURL: libraryRootURL.appendingPathComponent("voiceprints.json", isDirectory: false))
+        selectedRecordingID = nil
+        voiceprints = await voiceprintStore.load()
+        await refreshRecordings()
+        await refreshStorageSummary()
+        return migrated
     }
 
     // MARK: - Audio Clip Export & Trim

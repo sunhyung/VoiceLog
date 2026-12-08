@@ -27,10 +27,14 @@ struct VoiceLogApp: App {
         let meetingMonitor = MeetingMonitor { [weak model] in
             model?.phase.isRecordingOrPaused ?? false
         }
-        model.onTranscriptionCompleted = { [weak model, weak intelligence] recording, hasDefaultTitle in
+        model.onTranscriptionCompleted = {
+            [weak model, weak intelligence] recording, hasDefaultTitle, overridePromptID in
             guard let model, let intelligence else { return }
             await intelligence.runPostTranscriptionAutomation(
-                for: recording, hasDefaultTitle: hasDefaultTitle, model: model)
+                for: recording,
+                hasDefaultTitle: hasDefaultTitle,
+                model: model,
+                overrideSummaryPromptID: overridePromptID)
         }
         model.calendarMeetingProvider = { [weak calendar] in
             calendar?.currentMeeting()

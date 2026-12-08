@@ -839,3 +839,78 @@
 "speaker.filter.onlyThis" = "이 화자 발언만 보기";
 "speaker.filter.clear" = "화자 필터 해제";
 "speaker.filter.active" = "‘%@’ 발언만 보는 중 (%d개)";
+
+/* PII Redaction */
+"redact.exportMenu" = "민감 정보 마스킹 후 내보내기…";
+"redact.sheet.title" = "민감 정보 마스킹 & 익명화";
+"redact.sheet.subtitle" = "원본 녹음은 그대로 두고 외부 공유용 사본에서만 개인·기밀 정보를 가립니다.";
+"redact.matchCount" = "마스킹 %d건";
+"redact.option.phones" = "전화번호 (010 / 지역 / 국제)";
+"redact.option.emails" = "이메일 주소";
+"redact.option.cardsIDs" = "카드번호 · 주민등록번호";
+"redact.option.apiKeys" = "API 키 · 토큰 (sk-, ghp_ 등)";
+"redact.option.anonymizeSpeakers" = "화자 이름 익명화 (참석자 A, B…)";
+"redact.customTerms.label" = "추가 마스킹 단어 (쉼표로 구분)";
+"redact.customTerms.placeholder" = "예: 고객사명, 프로젝트 코드명, 홍길동";
+"redact.preview.label" = "마스킹 결과 미리보기";
+"redact.saveMarkdown" = ".md 파일로 저장";
+"redact.copyMarkdown" = "마스킹 Markdown 복사";
+"redact.copiedToast" = "민감 정보를 마스킹해 클립보드에 복사했습니다.";
+"redact.placeholder.phone" = "[전화번호]";
+"redact.placeholder.email" = "[이메일]";
+"redact.placeholder.id" = "[개인정보]";
+"redact.placeholder.custom" = "[비공개]";
+"redact.speakerAlias" = "참석자 %@";
+
+/* Weekly Analytics & Report */
+"weekly.menu" = "주간 회의 리포트…";
+"weekly.tooltip" = "주간 회의 리포트 & 대시보드 (⇧⌘W)";
+"weekly.sheet.title" = "주간 회의 리포트 & 대시보드";
+"weekly.sheet.subtitle" = "최근 회의 시간·참석자 분포를 확인하고 AI 주간 업무 보고서를 1클릭으로 생성합니다.";
+"weekly.window.7days" = "최근 7일";
+"weekly.window.30days" = "최근 30일";
+"weekly.kpi.meetings" = "총 회의";
+"weekly.kpi.avgDuration" = "평균 %@";
+"weekly.kpi.totalTime" = "총 회의 시간";
+"weekly.kpi.actions" = "액션 아이템";
+"weekly.kpi.completedActions" = "완료 %d개";
+"weekly.duration.hm" = "%d시간 %d분";
+"weekly.duration.m" = "%d분";
+"weekly.chart.title" = "일별 회의 시간";
+"weekly.collaborators.title" = "자주 만난 참석자";
+"weekly.report.title" = "AI 주간 업무 보고서";
+"weekly.report.generate" = "주간 보고서 생성";
+"weekly.report.hint" = "선택한 기간의 회의 요약·메모·액션 아이템을 종합해 주간 보고서 초안을 작성합니다.";
+"weekly.report.noMeetings" = "선택한 기간에 저장된 회의가 없습니다.";
+"prompt.weeklyReport.system" = "당신은 여러 회의 기록을 종합해 간결하고 임팩트 있는 주간 업무 보고서를 작성하는 어시스턴트입니다. 제공된 회의 자료에만 근거해 한국어 Markdown으로 정리하세요.";
+"prompt.weeklyReport.user" = "아래 최근 %d일간의 회의 요약과 액션 아이템을 바탕으로 [1. 핵심 성과 및 진행 사항], [2. 주요 결정 사항], [3. 다음 주 우선 할 일 및 리스크] 형식의 주간 업무 보고서 초안을 작성해 주세요.";
+
+/* Auto-Classification Rules */
+"rules.section.title" = "자동 분류 규칙";
+"rules.empty" = "등록된 규칙이 없습니다. 제목이나 참석자 조건으로 태그·고정·AI 요약 템플릿을 자동 지정하세요.";
+"rules.titleKeyword" = "제목에 포함 (예: 1:1)";
+"rules.attendeeKeyword" = "참석자 포함 (선택)";
+"rules.tagsPlaceholder" = "자동 태그 (쉼표 구분, 예: 1on1, 팀)";
+"rules.pinToggle" = "상단 고정";
+"rules.promptPicker" = "자동 요약 템플릿";
+"rules.promptNone" = "지정 안 함";
+"rules.addButton" = "규칙 추가";
+"rules.applyAll" = "기존 녹음에 일괄 적용";
+"rules.appliedToast" = "녹음 %d개에 자동 분류 규칙을 적용했습니다.";
+
+/* Custom / iCloud Library Storage Root */
+"storage.location.section" = "라이브러리 저장 위치 & 동기화";
+"storage.location.reveal" = "Finder에서 열기";
+"storage.location.change" = "폴더 변경…";
+"storage.location.useICloud" = "iCloud Drive로 전환";
+"storage.location.resetDefault" = "기본 위치로 복원";
+"storage.location.choosePrompt" = "라이브러리 폴더 선택";
+"storage.location.chooseMessage" = "VoiceLog 녹음과 전사문을 저장할 폴더(iCloud Drive·동기화 폴더 등)를 선택하세요.";
+"storage.location.switchedToast" = "저장 위치를 변경했습니다 (녹음 %d개 복사됨).";
+"storage.location.hint" = "iCloud Drive나 동기화 폴더로 지정하면 여러 Mac에서 회의 라이브러리를 함께 사용할 수 있습니다.";
+
+/* A-B Loop & Focus Reading Mode */
+"playback.abLoop.help" = "A-B 구간 반복: 1회 클릭 시작점 A · 2회 클릭 종료점 B(반복 시작) · 3회 클릭 해제";
+"focusMode.enter" = "집중 읽기 모드";
+"focusMode.exit" = "집중 읽기 모드 종료";
+"focusMode.help" = "사이드바와 AI 패널을 한 번에 접고 전사문에 집중합니다 (⌃⌘D)";

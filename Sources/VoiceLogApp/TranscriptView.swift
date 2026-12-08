@@ -38,6 +38,7 @@ struct TranscriptView: View {
     @State private var isManagingSpeakers = false
     @State private var isShowingInsights = false
     @State private var isTrimmingAudio = false
+    @State private var isShowingRedactedExport = false
     @State private var showsHighlightsOnly = false
     @State private var isFindingInTranscript = false
     @State private var inTranscriptQuery = ""
@@ -170,6 +171,19 @@ struct TranscriptView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    windowState.toggleFocusMode(showsAIPanel: $showsAIPanel)
+                } label: {
+                    Label(
+                        windowState.isFocusMode
+                            ? L10n.tr("focusMode.exit") : L10n.tr("focusMode.enter"),
+                        systemImage: windowState.isFocusMode
+                            ? "arrow.down.right.and.arrow.up.left" : "viewfinder"
+                    )
+                }
+                .help(L10n.tr("focusMode.help"))
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
                     showsAIPanel.toggle()
                 } label: {
                     Label(L10n.tr("AI 패널"), systemImage: "sparkles")
@@ -207,6 +221,11 @@ struct TranscriptView: View {
                         openFollowUpEmail()
                     } label: {
                         Label(L10n.tr("share.email.open"), systemImage: "envelope")
+                    }
+                    Button {
+                        isShowingRedactedExport = true
+                    } label: {
+                        Label(L10n.tr("redact.exportMenu"), systemImage: "eye.slash")
                     }
                     if !recording.highlightedSegments.isEmpty {
                         Button {
@@ -272,6 +291,11 @@ struct TranscriptView: View {
         .sheet(isPresented: $isTrimmingAudio) {
             AudioTrimSheet(model: model, recording: recording) {
                 showShareFeedback(L10n.tr("trim.completedToast"))
+            }
+        }
+        .sheet(isPresented: $isShowingRedactedExport) {
+            RedactedExportSheet(recording: recording) {
+                showShareFeedback(L10n.tr("redact.copiedToast"))
             }
         }
         // The reprocess confirm lives in `ContentView`, shared with the Record menu.
@@ -663,6 +687,10 @@ struct TranscriptView: View {
                 bookmarkFractions: player.duration > 0
                     ? recording.bookmarkList.map { min(max($0.time / player.duration, 0), 1) }
                     : [],
+                loopStartFraction: player.duration > 0
+                    ? player.loopStart.map { min(max($0 / player.duration, 0), 1) } : nil,
+                loopEndFraction: player.duration > 0
+                    ? player.loopEnd.map { min(max($0 / player.duration, 0), 1) } : nil,
                 onSeek: { fraction in
                     player.seek(to: fraction * player.duration)
                 })
@@ -670,6 +698,39 @@ struct TranscriptView: View {
             Text(timecode(player.duration))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
+
+            Button {
+                player.toggleABLoop()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "repeat")
+                        .font(.caption2.weight(.semibold))
+                    if let start = player.loopStart {
+                        if let end = player.loopEnd {
+                            Text("\(timecode(start))–\(timecode(end))")
+                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        } else {
+                            Text("A \(timecode(start))")
+                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                        }
+                    } else {
+                        Text("A-B")
+                            .font(.system(size: 9, weight: .medium))
+                    }
+                }
+                .foregroundStyle(player.loopStart != nil ? Color.white : Color.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(
+                    player.loopEnd != nil
+                        ? AnyShapeStyle(Color.purple)
+                        : (player.loopStart != nil
+                            ? AnyShapeStyle(Color.purple.opacity(0.65))
+                            : AnyShapeStyle(.quaternary.opacity(0.5))),
+                    in: .capsule)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("playback.abLoop.help"))
 
             Button {
                 Task { await model.addBookmark(at: player.currentTime, to: recording) }
@@ -2316,6 +2377,9 @@ final class TrackPlayer {
     private(set) var hasDualTracks = false
     /// Active mix mode when both tracks exist (`both` / `microphoneOnly` / `systemOnly`).
     private(set) var mixMode: PlaybackMixMode = .both
+    /// Optional A-B loop start and end markers for repeated review.
+    private(set) var loopStart: TimeInterval?
+    private(set) var loopEnd: TimeInterval?
     /// Playback speed multiplier (`1.0`, `1.25`, `1.5`, `2.0`).
     private(set) var rate: Float = 1.0
     /// Normalized RMS waveform bars (`0…1`) for the currently loaded recording.
@@ -2389,6 +2453,31 @@ final class TrackPlayer {
         refreshSpeechIntervals()
     }
 
+    /// 3-step A-B loop control: set A -> set B (and loop) -> clear.
+    func toggleABLoop() {
+        guard isLoaded else { return }
+        if loopStart == nil {
+            loopStart = currentTime
+            loopEnd = nil
+        } else if loopEnd == nil, let start = loopStart {
+            if currentTime > start + 0.3 {
+                loopEnd = currentTime
+                startSynchronized(at: start)
+            } else {
+                // If user tapped B before A or too close, reset cleanly.
+                loopStart = nil
+                loopEnd = nil
+            }
+        } else {
+            clearABLoop()
+        }
+    }
+
+    func clearABLoop() {
+        loopStart = nil
+        loopEnd = nil
+    }
+
     func play(
         micURL: URL?,
         systemURL: URL?,
@@ -2449,6 +2538,8 @@ final class TrackPlayer {
         track = nil
         hasDualTracks = false
         mixMode = .both
+        loopStart = nil
+        loopEnd = nil
         allSegments = []
         speechIntervals = []
         waveform = []
@@ -2589,6 +2680,14 @@ final class TrackPlayer {
                 let anyRunning =
                     (self.micPlayer?.isPlaying ?? false) || (self.systemPlayer?.isPlaying ?? false)
                 var now = master.currentTime
+                if let start = self.loopStart, let end = self.loopEnd, end > start + 0.2,
+                    anyRunning, now >= end
+                {
+                    let clamped = self.clamp(start)
+                    self.startSynchronized(at: clamped)
+                    self.currentTime = clamped
+                    return
+                }
                 if self.skipsSilence, anyRunning,
                     let target = SilenceSkipper.skipTarget(at: now, intervals: self.speechIntervals)
                 {
@@ -2619,6 +2718,8 @@ private struct WaveformSeekBar: View {
     let samples: [Float]
     let progress: Double
     var bookmarkFractions: [Double] = []
+    var loopStartFraction: Double? = nil
+    var loopEndFraction: Double? = nil
     let onSeek: (Double) -> Void
 
     @State private var dragFraction: Double?
@@ -2638,6 +2739,16 @@ private struct WaveformSeekBar: View {
             let playheadX = width * displayedProgress
 
             Canvas { ctx, size in
+                if let a = loopStartFraction {
+                    let startX = width * CGFloat(a)
+                    let endX = width * CGFloat(loopEndFraction ?? a)
+                    let bandWidth = max(2, endX - startX)
+                    let bandRect = CGRect(x: startX, y: 0, width: bandWidth, height: size.height)
+                    ctx.fill(
+                        Path(roundedRect: bandRect, cornerRadius: 3),
+                        with: .color(Color.purple.opacity(0.22)))
+                }
+
                 let midY = size.height / 2
                 for (index, rawAmplitude) in bars.enumerated() {
                     let x = CGFloat(index) * (barWidth + gap)

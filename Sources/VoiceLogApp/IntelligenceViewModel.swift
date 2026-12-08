@@ -128,6 +128,12 @@ final class IntelligenceViewModel {
     private(set) var liveCopilotAnswer = ""
     var liveCopilotError: String?
 
+    // MARK: - Weekly Report State
+
+    private(set) var isGeneratingWeeklyReport = false
+    private(set) var weeklyReportText = ""
+    var weeklyReportError: String?
+
     // MARK: - Collaborators
 
     private let service = IntelligenceService()
@@ -135,6 +141,7 @@ final class IntelligenceViewModel {
     private var runTask: Task<Void, Never>?
     private var crossMeetingTask: Task<Void, Never>?
     private var liveCopilotTask: Task<Void, Never>?
+    private var weeklyReportTask: Task<Void, Never>?
 
     private static let configurationKey = "VoiceLog.llmConfiguration"
     private static let promptsKey = "VoiceLog.customPrompts"
@@ -454,7 +461,8 @@ final class IntelligenceViewModel {
     func runPostTranscriptionAutomation(
         for recording: Recording,
         hasDefaultTitle: Bool,
-        model: RecorderViewModel
+        model: RecorderViewModel,
+        overrideSummaryPromptID: UUID? = nil
     ) async {
         guard isReady, !recording.segments.isEmpty else { return }
 
@@ -470,9 +478,11 @@ final class IntelligenceViewModel {
             }
         }
 
-        if autoSummarize, (current.notes ?? []).isEmpty, !isRunning {
+        let shouldSummarize = autoSummarize || overrideSummaryPromptID != nil
+        if shouldSummarize, (current.notes ?? []).isEmpty, !isRunning {
+            let targetPromptID = overrideSummaryPromptID ?? autoSummaryPromptID
             let prompt =
-                prompts.first(where: { $0.id == autoSummaryPromptID })
+                prompts.first(where: { $0.id == targetPromptID })
                 ?? PromptLibrary.builtIns[0]
             if let note = await run(prompt, on: current) {
                 await model.addNote(note, to: current)
@@ -727,6 +737,62 @@ final class IntelligenceViewModel {
         liveCopilotTitle = ""
         liveCopilotAnswer = ""
         liveCopilotError = nil
+    }
+
+    // MARK: - Weekly Status Report
+
+    func generateWeeklyReport(from analytics: WeeklyAnalytics) async {
+        guard !isGeneratingWeeklyReport else { return }
+        if configuration.provider.usesAppleIntelligence {
+            refreshAppleIntelligenceStatus()
+        }
+        guard isReady else {
+            weeklyReportError = notReadyErrorMessage
+            return
+        }
+        guard
+            let userPrompt = analytics.reportUserPrompt(
+                characterLimit: configuration.provider.recommendedCrossMeetingLimit)
+        else {
+            weeklyReportError = L10n.tr("weekly.report.noMeetings")
+            return
+        }
+
+        isGeneratingWeeklyReport = true
+        weeklyReportText = ""
+        weeklyReportError = nil
+        defer {
+            isGeneratingWeeklyReport = false
+            weeklyReportTask = nil
+        }
+
+        let apiKey = APIKeyStore.key(for: configuration.provider)
+        let configuration = configuration
+        let service = service
+
+        let task = Task { @MainActor in
+            do {
+                for try await piece in service.streamPrompt(
+                    system: WeeklyAnalytics.reportSystemPrompt,
+                    user: userPrompt,
+                    configuration: configuration,
+                    apiKey: apiKey)
+                {
+                    self.weeklyReportText += piece
+                }
+            } catch is CancellationError {
+            } catch {
+                self.weeklyReportError = error.localizedDescription
+                self.log.error("Weekly report failed: \(error.localizedDescription)")
+            }
+        }
+        weeklyReportTask = task
+        await task.value
+    }
+
+    func cancelWeeklyReport() {
+        weeklyReportTask?.cancel()
+        weeklyReportTask = nil
     }
 
     // MARK: - Custom prompts
