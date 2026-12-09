@@ -50,26 +50,29 @@ struct WeeklyDashboardSheet: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Image(systemName: "chart.bar.doc.horizontal")
                 .font(.title3)
                 .foregroundStyle(Color.accentColor)
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.tr("weekly.sheet.title"))
                     .font(.headline)
+                    .lineLimit(1)
                 Text(L10n.tr("weekly.sheet.subtitle"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            Spacer()
+            Spacer(minLength: 8)
             Picker("", selection: $window) {
                 ForEach(WindowOption.allCases) { opt in
                     Text(opt.title).tag(opt)
                 }
             }
             .pickerStyle(.segmented)
+            .controlSize(.small)
             .labelsHidden()
-            .frame(width: 170)
+            .fixedSize()
 
             Button(L10n.tr("닫기")) { dismiss() }
                 .keyboardShortcut(.cancelAction)

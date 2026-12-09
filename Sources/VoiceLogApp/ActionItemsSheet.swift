@@ -169,8 +169,9 @@ struct ActionItemsSheet: View {
                 }
             }
             .pickerStyle(.segmented)
+            .controlSize(.small)
             .labelsHidden()
-            .frame(width: 210)
+            .fixedSize()
 
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass")

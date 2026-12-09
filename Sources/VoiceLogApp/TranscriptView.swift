@@ -488,14 +488,18 @@ struct TranscriptView: View {
                 .accessibilityLabel(recording.pinned ? L10n.tr("고정 해제") : L10n.tr("상단에 고정"))
             }
 
-            HStack(spacing: 8) {
-                Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
-                Text("·")
-                Text(durationText)
-                    .monospacedDigit()
+            SpeakerFlowLayout(horizontalSpacing: 8, verticalSpacing: 6) {
+                HStack(spacing: 6) {
+                    Text(recording.createdAt, format: .dateTime.year().month().day().hour().minute())
+                        .lineLimit(1)
+                    Text("·")
+                    Text(durationText)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .fixedSize(horizontal: true, vertical: false)
 
                 if !recording.speakers.isEmpty {
-                    Text("·")
                     Button {
                         isManagingSpeakers.toggle()
                     } label: {
@@ -503,10 +507,12 @@ struct TranscriptView: View {
                             Image(systemName: "person.2")
                                 .font(.caption)
                             Text(L10n.tr("참석자 %d명", recording.speakers.count))
+                                .lineLimit(1)
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9))
                                 .foregroundStyle(.tertiary)
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(.quaternary.opacity(0.45), in: .capsule)
@@ -519,7 +525,6 @@ struct TranscriptView: View {
                 }
 
                 if !recording.segments.isEmpty {
-                    Text("·")
                     Button {
                         isShowingInsights.toggle()
                     } label: {
@@ -527,7 +532,9 @@ struct TranscriptView: View {
                             Image(systemName: "chart.bar.xaxis")
                                 .font(.caption)
                             Text(L10n.tr("insights.button"))
+                                .lineLimit(1)
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(.quaternary.opacity(0.45), in: .capsule)
@@ -540,7 +547,6 @@ struct TranscriptView: View {
                 }
 
                 if let translations = recording.translations, !translations.isEmpty {
-                    Text("·")
                     translationViewMenu(translations)
                 }
             }
@@ -1459,11 +1465,13 @@ struct TranscriptView: View {
 
     private var aiPanelResizeHandle: some View {
         ZStack {
+            Color.clear
             Rectangle()
-                .fill(Color.clear)
-                .frame(width: 6)
-            Divider()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
         }
+        .frame(width: 6)
+        .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
         .onHover { hovering in
             if hovering {

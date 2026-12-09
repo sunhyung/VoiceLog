@@ -75,7 +75,7 @@ struct MenuBarPopoverView: View {
             footer
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 320)
         .onAppear {
             calendar.refreshUpcomingMeeting()
         }
@@ -201,6 +201,7 @@ struct MenuBarPopoverView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .labelsHidden()
 
                 Button {

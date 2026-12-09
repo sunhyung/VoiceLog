@@ -608,6 +608,8 @@ struct IntelligencePanel: View {
                 Text(note.createdAt, format: .dateTime.month().day().hour().minute())
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer(minLength: 0)
                 Button {
                     NSPasteboard.general.clearContents()
@@ -809,9 +811,10 @@ struct MarkdownNoteView: View {
                     }
                     .padding(.vertical, 3)
                 case .codeBlock(_, let code):
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollView(.horizontal, showsIndicators: true) {
                         Text(code)
                             .font(.caption.monospaced())
+                            .fixedSize(horizontal: true, vertical: false)
                             .textSelection(.enabled)
                             .padding(8)
                     }
