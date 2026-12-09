@@ -28,7 +28,6 @@ struct TranscriptView: View {
     @FocusState private var isTitleFocused: Bool
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
-    @State private var webhookConfirmation: String?
     private enum NavStripTab: String, CaseIterable, Identifiable {
         case chapters
         case bookmarks
@@ -53,8 +52,6 @@ struct TranscriptView: View {
     @State private var inTranscriptQuery = ""
     @State private var activeFindMatchIndex = 0
     @State private var filteredSpeakerID: String? = nil
-    @State private var shareFeedback: String?
-    @State private var voiceprintFeedback: String?
     @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
     @State private var newTagDraft = ""
@@ -328,20 +325,10 @@ struct TranscriptView: View {
                 model.setWebhookURL(url)
                 Task {
                     if await model.sendToWebhook(recording) {
-                        webhookConfirmation = L10n.tr("웹훅으로 보냈습니다.")
+                        windowState.showToast(L10n.tr("웹훅으로 보냈습니다."))
                     }
                 }
             }
-        }
-        .alert(
-            L10n.tr("완료"),
-            isPresented: Binding(
-                get: { webhookConfirmation != nil },
-                set: { if !$0 { webhookConfirmation = nil } })
-        ) {
-            Button(L10n.tr("확인"), role: .cancel) { webhookConfirmation = nil }
-        } message: {
-            Text(webhookConfirmation ?? "")
         }
         .onAppear {
             draftTitle = recording.title
@@ -555,14 +542,6 @@ struct TranscriptView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if let feedback = voiceprintFeedback {
-                Label(feedback, systemImage: "person.wave.2")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if let feedback = shareFeedback {
-                Label(feedback, systemImage: "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.green)
             }
         }
         .padding(.horizontal, 24)
@@ -1224,11 +1203,7 @@ struct TranscriptView: View {
     }
 
     private func showVoiceprintFeedback(_ message: String) {
-        voiceprintFeedback = message
-        Task {
-            try? await Task.sleep(for: .seconds(2.5))
-            if voiceprintFeedback == message { voiceprintFeedback = nil }
-        }
+        windowState.showToast(message, systemImage: "person.wave.2", tint: .accentColor)
     }
 
     private var meetingInsightsPopover: some View {
@@ -1402,11 +1377,6 @@ struct TranscriptView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if let feedback = voiceprintFeedback {
-                Label(feedback, systemImage: "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.green)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if !model.voiceprints.profiles.isEmpty && hasMatchableEmbeddings {
@@ -1911,11 +1881,7 @@ struct TranscriptView: View {
     }
 
     private func showShareFeedback(_ message: String) {
-        shareFeedback = message
-        Task {
-            try? await Task.sleep(for: .seconds(2.5))
-            if shareFeedback == message { shareFeedback = nil }
-        }
+        windowState.showToast(message)
     }
 
     /// Files the transcript into the Obsidian vault, asking for one the first time.
@@ -1948,7 +1914,7 @@ struct TranscriptView: View {
         }
         Task {
             if await model.sendToWebhook(recording) {
-                webhookConfirmation = L10n.tr("웹훅으로 보냈습니다.")
+                windowState.showToast(L10n.tr("웹훅으로 보냈습니다."))
             }
         }
     }

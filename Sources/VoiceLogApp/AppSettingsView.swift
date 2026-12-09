@@ -18,6 +18,55 @@ struct AppSettingsView: View {
     @Bindable var globalHotkeys: GlobalHotkeysController
     @Bindable var floatingHUD: FloatingHUDController
 
+    private enum SettingsCategory: String, CaseIterable, Identifiable {
+        case recording
+        case hotkeysAndDetection
+        case automation
+        case vocabulary
+        case storage
+        case aiProvider
+        case aiPrompts
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .recording: return L10n.tr("녹음·전사")
+            case .hotkeysAndDetection: return L10n.tr("settings.category.hotkeysAndDetection")
+            case .automation: return L10n.tr("settings.category.automationAndIntegrations")
+            case .vocabulary: return L10n.tr("사용자 사전")
+            case .storage: return L10n.tr("storage.tab")
+            case .aiProvider: return L10n.tr("AI 제공자")
+            case .aiPrompts: return L10n.tr("프롬프트")
+            }
+        }
+
+        var systemImage: String {
+            switch self {
+            case .recording: return "mic.fill"
+            case .hotkeysAndDetection: return "command"
+            case .automation: return "bolt.fill"
+            case .vocabulary: return "character.book.closed.fill"
+            case .storage: return "externaldrive.fill"
+            case .aiProvider: return "sparkles"
+            case .aiPrompts: return "text.badge.star"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .recording: return .red
+            case .hotkeysAndDetection: return .orange
+            case .automation: return .blue
+            case .vocabulary: return .teal
+            case .storage: return .gray
+            case .aiProvider: return .purple
+            case .aiPrompts: return .indigo
+            }
+        }
+    }
+
+    @State private var selectedCategory: SettingsCategory = .recording
     @State private var mcpCopyConfirmation: String?
     @State private var syncConfirmation: String?
     @State private var storageNotice: String?
@@ -30,26 +79,47 @@ struct AppSettingsView: View {
     @State private var ruleFeedback: String?
 
     var body: some View {
-        TabView {
-            recordingTab
-                .tabItem { Label(L10n.tr("녹음·전사"), systemImage: "mic") }
+        HStack(spacing: 0) {
+            List(SettingsCategory.allCases, selection: $selectedCategory) { category in
+                HStack(spacing: 9) {
+                    Image(systemName: category.systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(category.tint.gradient, in: RoundedRectangle(cornerRadius: 5))
+                    Text(category.title)
+                        .font(.callout)
+                        .lineLimit(1)
+                }
+                .padding(.vertical, 2)
+                .tag(category)
+            }
+            .listStyle(.sidebar)
+            .frame(width: 190)
 
-            VocabularyEditorView(vocabulary: $model.vocabulary, showsDoneButton: false)
-                .tabItem { Label(L10n.tr("사용자 사전"), systemImage: "character.book.closed") }
+            Divider()
 
-            automationTab
-                .tabItem { Label(L10n.tr("자동화"), systemImage: "bolt") }
-
-            storageTab
-                .tabItem { Label(L10n.tr("storage.tab"), systemImage: "externaldrive") }
-
-            AIProviderSettingsView(intelligence: intelligence)
-                .tabItem { Label(L10n.tr("AI 제공자"), systemImage: "sparkles") }
-
-            AIPromptsSettingsView(intelligence: intelligence)
-                .tabItem { Label(L10n.tr("프롬프트"), systemImage: "text.badge.star") }
+            Group {
+                switch selectedCategory {
+                case .recording:
+                    recordingTab
+                case .hotkeysAndDetection:
+                    hotkeysAndDetectionTab
+                case .automation:
+                    automationTab
+                case .vocabulary:
+                    VocabularyEditorView(vocabulary: $model.vocabulary, showsDoneButton: false)
+                case .storage:
+                    storageTab
+                case .aiProvider:
+                    AIProviderSettingsView(intelligence: intelligence)
+                case .aiPrompts:
+                    AIPromptsSettingsView(intelligence: intelligence)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 600, height: 520)
+        .frame(width: 740, height: 560)
     }
 
     // MARK: - Recording & Transcription
@@ -164,15 +234,6 @@ struct AppSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section(L10n.tr("저장 공간")) {
-                Toggle(
-                    L10n.tr("전사 완료 후 오디오 자동 압축 (.m4a)"),
-                    isOn: $model.compressesAudioAfterTranscription)
-                Text(L10n.tr("settings.compressAudio.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Section(L10n.tr("정보")) {
                 HStack {
                     LabeledContent(L10n.tr("버전"), value: "v\(updater.currentVersionString)")
@@ -192,9 +253,9 @@ struct AppSettingsView: View {
         }
     }
 
-    // MARK: - Dictation & Watch Folder
+    // MARK: - Hotkeys, Detection & Dictation
 
-    private var automationTab: some View {
+    private var hotkeysAndDetectionTab: some View {
         Form {
             Section(L10n.tr("settings.recordingSafety.section")) {
                 Toggle(
@@ -280,6 +341,127 @@ struct AppSettingsView: View {
                 }
             }
 
+            Section(L10n.tr("settings.hotkeysHUD.section")) {
+                Toggle(L10n.tr("settings.hotkeys.toggle"), isOn: $globalHotkeys.isEnabled)
+                if globalHotkeys.isEnabled {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L10n.tr("settings.hotkeys.list"))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                    if let error = globalHotkeys.lastError {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Text(L10n.tr("settings.hotkeys.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle(L10n.tr("settings.hud.toggle"), isOn: $floatingHUD.isEnabled)
+                Text(L10n.tr("settings.hud.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section(L10n.tr("어디서나 받아쓰기 (F5)")) {
+                Toggle(L10n.tr("F5 단축키로 받아쓰기 사용"), isOn: $dictation.isEnabled)
+
+                if dictation.isEnabled {
+                    Picker(L10n.tr("dictation.engine.label"), selection: $dictation.settings.engine) {
+                        ForEach(DictationEngine.allCases) { engine in
+                            Text(engine.displayName).tag(engine)
+                        }
+                    }
+                    Text(dictation.settings.engine.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if let variant = dictation.settings.engine.cohereVariant {
+                        Picker(
+                            L10n.tr("cohere.style.label"),
+                            selection: $dictation.settings.cohereStyle
+                        ) {
+                            ForEach(CohereTranscriptStyle.allCases) { style in
+                                Text(style.displayName).tag(style)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            if dictation.isPreparingModel {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.tr("cohere.model.downloading"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if dictation.isSelectedModelDownloaded {
+                                Label(
+                                    L10n.tr("cohere.model.ready"),
+                                    systemImage: "checkmark.circle.fill"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                            } else {
+                                Label(
+                                    L10n.tr("cohere.model.needsDownload", variant.estimatedDownloadMB),
+                                    systemImage: "arrow.down.circle"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(L10n.tr("cohere.model.downloadButton")) {
+                                    Task { await dictation.prepareSelectedModel() }
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    if let dictationError = dictation.lastError {
+                        Label(dictationError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+
+                    Picker(L10n.tr("입력 방식"), selection: $dictation.settings.insertionMethod) {
+                        ForEach(TextInsertionMethod.allCases) { method in
+                            Text(method.displayName).tag(method)
+                        }
+                    }
+                    Text(dictation.settings.insertionMethod.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if dictation.needsAccessibility {
+                        HStack(spacing: 8) {
+                            Label(
+                                L10n.tr("손쉬운 사용 권한 필요"),
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(Color.orange)
+                            Spacer()
+                            Button(L10n.tr("허용하기")) { dictation.requestAccessibilityPermission() }
+                                .controlSize(.small)
+                        }
+                    } else {
+                        Text(L10n.tr("F5를 눌러 말하고, 다시 눌러 끝내면 현재 앱에 입력됩니다."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear {
+            calendar.refreshAuthorizationStatus()
+        }
+    }
+
+    // MARK: - Automation, Rules & Integrations
+
+    private var automationTab: some View {
+        Form {
             Section(L10n.tr("rules.section.title")) {
                 if model.autoRules.isEmpty {
                     Text(L10n.tr("rules.empty"))
@@ -452,117 +634,6 @@ struct AppSettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section(L10n.tr("settings.hotkeysHUD.section")) {
-                Toggle(L10n.tr("settings.hotkeys.toggle"), isOn: $globalHotkeys.isEnabled)
-                if globalHotkeys.isEnabled {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L10n.tr("settings.hotkeys.list"))
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                    if let error = globalHotkeys.lastError {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
-                Text(L10n.tr("settings.hotkeys.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(L10n.tr("settings.hud.toggle"), isOn: $floatingHUD.isEnabled)
-                Text(L10n.tr("settings.hud.hint"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section(L10n.tr("어디서나 받아쓰기 (F5)")) {
-                Toggle(L10n.tr("F5 단축키로 받아쓰기 사용"), isOn: $dictation.isEnabled)
-
-                if dictation.isEnabled {
-                    Picker(L10n.tr("dictation.engine.label"), selection: $dictation.settings.engine) {
-                        ForEach(DictationEngine.allCases) { engine in
-                            Text(engine.displayName).tag(engine)
-                        }
-                    }
-                    Text(dictation.settings.engine.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    if let variant = dictation.settings.engine.cohereVariant {
-                        Picker(
-                            L10n.tr("cohere.style.label"),
-                            selection: $dictation.settings.cohereStyle
-                        ) {
-                            ForEach(CohereTranscriptStyle.allCases) { style in
-                                Text(style.displayName).tag(style)
-                            }
-                        }
-
-                        HStack(spacing: 8) {
-                            if dictation.isPreparingModel {
-                                ProgressView().controlSize(.small)
-                                Text(L10n.tr("cohere.model.downloading"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            } else if dictation.isSelectedModelDownloaded {
-                                Label(
-                                    L10n.tr("cohere.model.ready"),
-                                    systemImage: "checkmark.circle.fill"
-                                )
-                                .font(.caption)
-                                .foregroundStyle(.green)
-                            } else {
-                                Label(
-                                    L10n.tr("cohere.model.needsDownload", variant.estimatedDownloadMB),
-                                    systemImage: "arrow.down.circle"
-                                )
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                Spacer()
-                                Button(L10n.tr("cohere.model.downloadButton")) {
-                                    Task { await dictation.prepareSelectedModel() }
-                                }
-                                .controlSize(.small)
-                            }
-                        }
-                    }
-
-                    if let dictationError = dictation.lastError {
-                        Label(dictationError, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-
-                    Picker(L10n.tr("입력 방식"), selection: $dictation.settings.insertionMethod) {
-                        ForEach(TextInsertionMethod.allCases) { method in
-                            Text(method.displayName).tag(method)
-                        }
-                    }
-                    Text(dictation.settings.insertionMethod.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    if dictation.needsAccessibility {
-                        HStack(spacing: 8) {
-                            Label(
-                                L10n.tr("손쉬운 사용 권한 필요"),
-                                systemImage: "exclamationmark.triangle"
-                            )
-                            .font(.caption)
-                            .foregroundStyle(Color.orange)
-                            Spacer()
-                            Button(L10n.tr("허용하기")) { dictation.requestAccessibilityPermission() }
-                                .controlSize(.small)
-                        }
-                    } else {
-                        Text(L10n.tr("F5를 눌러 말하고, 다시 눌러 끝내면 현재 앱에 입력됩니다."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-
             Section(L10n.tr("감시 폴더 자동 전사")) {
                 HStack {
                     if let folder = model.watchFolderURL {
@@ -731,6 +802,13 @@ struct AppSettingsView: View {
             }
 
             Section(L10n.tr("storage.section.optimize")) {
+                Toggle(
+                    L10n.tr("전사 완료 후 오디오 자동 압축 (.m4a)"),
+                    isOn: $model.compressesAudioAfterTranscription)
+                Text(L10n.tr("settings.compressAudio.hint"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.tr("storage.wav.title"))

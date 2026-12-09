@@ -943,3 +943,11 @@
 "find.toggleReplace" = "Toggle Replace";
 "navStrip.highlights" = "Highlights";
 "suspectBar.dismiss" = "Hide this banner";
+
+/* P2 Settings Categories & Empty State */
+"settings.category.hotkeysAndDetection" = "Hotkeys & Detection";
+"settings.category.automationAndIntegrations" = "Automation & Sync";
+"empty.voiceMemos" = "Voice Memos";
+"empty.shortcut.record" = "Record";
+"empty.shortcut.bookmark" = "Bookmark";
+"empty.shortcut.askAll" = "Ask AI";

@@ -66,6 +66,30 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .bottom) {
+            if let notice = windowState.toast {
+                HStack(spacing: 8) {
+                    Image(systemName: notice.systemImage)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(notice.tint)
+                    Text(notice.message)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: .capsule)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(.primary.opacity(0.1), lineWidth: 0.5)
+                )
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 4)
+                .padding(.bottom, 22)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .allowsHitTesting(false)
+                .accessibilityAddTraits(.isStaticText)
+            }
+        }
         .alert(
             L10n.tr("오류"),
             isPresented: Binding(
@@ -730,7 +754,6 @@ private struct SidebarView: View {
     @State private var isAddingBatchTag = false
     @State private var batchTagDraft = ""
     @State private var isConfirmingBatchDelete = false
-    @State private var batchNotice: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var groupedSections: [RecordingSection] {
@@ -1451,11 +1474,6 @@ private struct SidebarView: View {
 
     private var batchActionBar: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let notice = batchNotice {
-                Label(notice, systemImage: "checkmark.circle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
-            }
             HStack(spacing: 6) {
                 Button(
                     selectedIDs.count == model.filteredRecordings.count
@@ -1549,11 +1567,7 @@ private struct SidebarView: View {
     }
 
     private func showBatchNotice(_ message: String) {
-        batchNotice = message
-        Task {
-            try? await Task.sleep(for: .seconds(3))
-            if batchNotice == message { batchNotice = nil }
-        }
+        windowState.showToast(message)
     }
 
     // MARK: - Bottom Compact Settings Bar
@@ -2018,10 +2032,50 @@ private struct EmptyDetailView: View {
                     Label(L10n.tr("파일 가져오기"), systemImage: "square.and.arrow.down")
                 }
                 .disabled(model.phase.isBusy)
+
+                Button {
+                    windowState.isShowingVoiceMemos = true
+                } label: {
+                    Label(L10n.tr("empty.voiceMemos"), systemImage: "waveform.circle")
+                }
+                .disabled(model.phase.isBusy)
             }
+
+            if !model.modelsReady && model.modelErrorMessage == nil {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text(L10n.tr("음성 모델 준비 중…"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(.quaternary.opacity(0.4), in: .capsule)
+            }
+
+            HStack(spacing: 14) {
+                shortcutHint("⌘R", label: L10n.tr("empty.shortcut.record"))
+                shortcutHint("⌘M", label: L10n.tr("empty.shortcut.bookmark"))
+                shortcutHint("⇧⌘K", label: L10n.tr("empty.shortcut.askAll"))
+            }
+            .padding(.top, 8)
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func shortcutHint(_ key: String, label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.caption2.monospaced().weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 4))
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
     }
 }
 

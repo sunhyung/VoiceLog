@@ -943,3 +943,11 @@
 "find.toggleReplace" = "바꾸기 영역 열기/닫기";
 "navStrip.highlights" = "하이라이트";
 "suspectBar.dismiss" = "이 배너 숨기기";
+
+/* P2 Settings Categories & Empty State */
+"settings.category.hotkeysAndDetection" = "단축키·감지";
+"settings.category.automationAndIntegrations" = "자동화·연동";
+"empty.voiceMemos" = "음성 메모";
+"empty.shortcut.record" = "녹음";
+"empty.shortcut.bookmark" = "북마크";
+"empty.shortcut.askAll" = "AI 질문";

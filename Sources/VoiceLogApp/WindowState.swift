@@ -56,6 +56,41 @@ final class WindowState {
     private var preFocusSidebarVisibility: NavigationSplitViewVisibility = .all
     private var preFocusAIPanelVisible: Bool = true
 
+    /// Transient bottom-center floating toast shared across sidebar, transcript, and export flows.
+    struct ToastNotice: Equatable {
+        let id = UUID()
+        let message: String
+        let systemImage: String
+        let tint: Color
+
+        static func == (lhs: ToastNotice, rhs: ToastNotice) -> Bool {
+            lhs.id == rhs.id
+        }
+    }
+
+    var toast: ToastNotice?
+    private var toastDismissTask: Task<Void, Never>?
+
+    func showToast(
+        _ message: String,
+        systemImage: String = "checkmark.circle.fill",
+        tint: Color = .green,
+        duration: Duration = .seconds(2.8)
+    ) {
+        toastDismissTask?.cancel()
+        let notice = ToastNotice(message: message, systemImage: systemImage, tint: tint)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            toast = notice
+        }
+        toastDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, self?.toast?.id == notice.id else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self?.toast = nil
+            }
+        }
+    }
+
     var isSidebarVisible: Bool { columnVisibility != .detailOnly }
 
     func toggleSidebar() {
