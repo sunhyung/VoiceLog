@@ -742,6 +742,7 @@ private struct SidebarView: View {
             actionHeader
             statusBanners
             searchField
+            dashboardHubBar
             if model.hasPinnedRecordings || !model.allTags.isEmpty {
                 filterChipsStrip
             }
@@ -1213,56 +1214,6 @@ private struct SidebarView: View {
             .padding(.vertical, 6)
             .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
 
-            Button {
-                windowState.isShowingCrossMeetingAsk = true
-            } label: {
-                Image(systemName: "sparkles.rectangle.stack")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 28, height: 28)
-                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("전체 회의에 질문하기 (⇧⌘K)"))
-            .accessibilityLabel(L10n.tr("전체 회의에 질문하기"))
-
-            Button {
-                windowState.isShowingActionItems = true
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "checklist.checked")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(model.openActionItemCount > 0 ? Color.accentColor : Color.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-                    if model.openActionItemCount > 0 {
-                        Text("\(min(model.openActionItemCount, 99))")
-                            .font(.system(size: 8, weight: .bold).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Color.accentColor, in: .capsule)
-                            .offset(x: 4, y: -4)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("전체 액션 아이템 (⇧⌘T)"))
-            .accessibilityLabel(L10n.tr("전체 액션 아이템"))
-
-            Button {
-                windowState.isShowingWeeklyDashboard = true
-            } label: {
-                Image(systemName: "chart.bar.doc.horizontal")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color.secondary)
-                    .frame(width: 28, height: 28)
-                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 7))
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("weekly.tooltip"))
-            .accessibilityLabel(L10n.tr("weekly.sheet.title"))
-
             if !model.recordings.isEmpty {
                 Button {
                     isSelecting.toggle()
@@ -1285,6 +1236,81 @@ private struct SidebarView: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
+    }
+
+    private var dashboardHubBar: some View {
+        HStack(spacing: 5) {
+            Button {
+                windowState.isShowingCrossMeetingAsk = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "sparkles.rectangle.stack")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                    Text(L10n.tr("sidebar.hub.askAll"))
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 4)
+                .background(.quaternary.opacity(0.38), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("전체 회의에 질문하기 (⇧⌘K)"))
+            .accessibilityLabel(L10n.tr("전체 회의에 질문하기"))
+
+            Button {
+                windowState.isShowingActionItems = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "checklist.checked")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(
+                            model.openActionItemCount > 0 ? Color.accentColor : Color.secondary)
+                    Text(L10n.tr("sidebar.hub.tasks"))
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                    if model.openActionItemCount > 0 {
+                        Text("\(min(model.openActionItemCount, 99))")
+                            .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Color.accentColor, in: .capsule)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 4)
+                .background(.quaternary.opacity(0.38), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("전체 액션 아이템 (⇧⌘T)"))
+            .accessibilityLabel(L10n.tr("전체 액션 아이템"))
+
+            Button {
+                windowState.isShowingWeeklyDashboard = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "chart.bar.doc.horizontal")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.secondary)
+                    Text(L10n.tr("sidebar.hub.weekly"))
+                        .font(.caption2.weight(.medium))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 4)
+                .background(.quaternary.opacity(0.38), in: RoundedRectangle(cornerRadius: 7))
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("weekly.tooltip"))
+            .accessibilityLabel(L10n.tr("weekly.sheet.title"))
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 7)
     }
 
     private var filterChipsStrip: some View {

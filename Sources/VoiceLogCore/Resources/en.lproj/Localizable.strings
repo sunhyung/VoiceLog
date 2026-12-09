@@ -934,3 +934,12 @@
 /* Single-Recording Delete Confirmation */
 "recording.delete.confirmTitle" = "Delete “%@”?";
 "recording.delete.confirmMessage" = "The audio files, transcript, and AI notes will be permanently deleted. This cannot be undone.";
+
+/* P1 Layout Polishing */
+"sidebar.hub.askAll" = "Ask AI";
+"sidebar.hub.tasks" = "Tasks";
+"sidebar.hub.weekly" = "Weekly";
+"toolbar.more" = "More";
+"find.toggleReplace" = "Toggle Replace";
+"navStrip.highlights" = "Highlights";
+"suspectBar.dismiss" = "Hide this banner";

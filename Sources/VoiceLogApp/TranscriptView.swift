@@ -29,12 +29,20 @@ struct TranscriptView: View {
     @State private var isEditingWebhook = false
     @State private var webhookDraft = ""
     @State private var webhookConfirmation: String?
+    private enum NavStripTab: String, CaseIterable, Identifiable {
+        case chapters
+        case bookmarks
+        case highlights
+        var id: String { rawValue }
+    }
+
     @State private var isReplacing = false
     /// Which suspect transition the "다음으로 이동" button last landed on, so it cycles.
     @State private var focusedSuspect: Int?
+    @State private var dismissedSuspectRecordingID: UUID?
+    @State private var activeNavTab: NavStripTab = .chapters
     /// Set to ask the transcript to scroll somewhere the playhead did not choose.
     @State private var scrollTarget: UUID?
-    @State private var findDraft = ""
     @State private var replaceDraft = ""
     @State private var isManagingSpeakers = false
     @State private var isShowingInsights = false
@@ -50,8 +58,8 @@ struct TranscriptView: View {
     @State private var isEnrollingVoiceprint = false
     @State private var isAddingTag = false
     @State private var newTagDraft = ""
-    @FocusState private var isFindFocused: Bool
     @FocusState private var isTranscriptFindFocused: Bool
+    @FocusState private var isReplaceFieldFocused: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -66,11 +74,7 @@ struct TranscriptView: View {
                     Divider()
                 }
                 if isFindingInTranscript {
-                    inTranscriptFindBar
-                    Divider()
-                }
-                if isReplacing {
-                    replaceBar
+                    unifiedFindReplaceBar
                     Divider()
                 }
                 if let speakerID = filteredSpeakerID {
@@ -79,22 +83,14 @@ struct TranscriptView: View {
                 }
                 // Below the warnings and above the words: it is not an error, it is a way
                 // through the transcript, and it belongs where someone is about to start
-                // reading. Absent entirely when there is nothing to walk.
+                // reading. Absent entirely when there is nothing to walk or dismissed.
                 let suspects = suspectTransitions
-                if !suspects.isEmpty {
+                if !suspects.isEmpty && dismissedSuspectRecordingID != recording.id {
                     suspectBar(suspects)
                     Divider()
                 }
-                if !recording.chapterList.isEmpty {
-                    chapterTOCStrip
-                    Divider()
-                }
-                if !recording.bookmarkList.isEmpty {
-                    bookmarkStrip
-                    Divider()
-                }
-                if !recording.highlightedSegments.isEmpty {
-                    highlightStrip
+                if !availableNavTabs.isEmpty {
+                    transcriptNavigationStrip
                     Divider()
                 }
                 transcript
@@ -115,33 +111,44 @@ struct TranscriptView: View {
                     })
             }
         }
+        .background {
+            if !recording.segments.isEmpty {
+                Button("") {
+                    openFindBar(showReplace: true)
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await model.undoTranscriptEdit(for: recording) }
-                } label: {
-                    Label(L10n.tr("undo.transcript"), systemImage: "arrow.uturn.backward")
+            if model.canUndo(for: recording) || model.canRedo(for: recording) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await model.undoTranscriptEdit(for: recording) }
+                    } label: {
+                        Label(L10n.tr("undo.transcript"), systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!model.canUndo(for: recording) || model.phase.isBusy)
+                    .help(L10n.tr("undo.transcript.help"))
                 }
-                .disabled(!model.canUndo(for: recording) || model.phase.isBusy)
-                .help(L10n.tr("undo.transcript.help"))
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        Task { await model.redoTranscriptEdit(for: recording) }
+                    } label: {
+                        Label(L10n.tr("redo.transcript"), systemImage: "arrow.uturn.forward")
+                    }
+                    .disabled(!model.canRedo(for: recording) || model.phase.isBusy)
+                    .help(L10n.tr("redo.transcript.help"))
+                }
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    Task { await model.redoTranscriptEdit(for: recording) }
-                } label: {
-                    Label(L10n.tr("redo.transcript"), systemImage: "arrow.uturn.forward")
-                }
-                .disabled(!model.canRedo(for: recording) || model.phase.isBusy)
-                .help(L10n.tr("redo.transcript.help"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isFindingInTranscript.toggle()
-                    if isFindingInTranscript {
-                        isTranscriptFindFocused = true
+                    if isFindingInTranscript && !isReplacing {
+                        closeFindBar()
                     } else {
-                        inTranscriptQuery = ""
-                        activeFindMatchIndex = 0
+                        openFindBar(showReplace: false)
                     }
                 } label: {
                     Label(L10n.tr("find.button"), systemImage: "magnifyingglass")
@@ -149,26 +156,6 @@ struct TranscriptView: View {
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(recording.segments.isEmpty)
                 .help(L10n.tr("find.button.help"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    windowState.isConfirmingReprocess = true
-                } label: {
-                    Label(L10n.tr("다시 처리"), systemImage: "arrow.clockwise")
-                }
-                .disabled(model.phase.isBusy)
-                .help(L10n.tr("현재 설정으로 전사와 화자 분리를 다시 실행합니다"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    isReplacing.toggle()
-                    if isReplacing { isFindFocused = true }
-                } label: {
-                    Label(L10n.tr("찾아 바꾸기"), systemImage: "text.magnifyingglass")
-                }
-                .keyboardShortcut("f", modifiers: [.command, .shift])
-                .disabled(recording.segments.isEmpty)
-                .help(L10n.tr("전사문에서 찾아 바꾸기 (⇧⌘F)"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -190,26 +177,6 @@ struct TranscriptView: View {
                     Label(L10n.tr("AI 패널"), systemImage: "sparkles")
                 }
                 .help(showsAIPanel ? L10n.tr("AI 패널 숨기기") : L10n.tr("AI 패널 보기"))
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    ForEach(0..<RecorderViewModel.textSizeNames.count, id: \.self) { index in
-                        Button {
-                            model.transcriptTextSize = index
-                        } label: {
-                            if model.transcriptTextSize == index {
-                                Label(
-                                    RecorderViewModel.textSizeNames[index],
-                                    systemImage: "checkmark")
-                            } else {
-                                Text(RecorderViewModel.textSizeNames[index])
-                            }
-                        }
-                    }
-                } label: {
-                    Label(L10n.tr("텍스트 크기"), systemImage: "textformat.size")
-                }
-                .help(L10n.tr("전사문 글자 크기 (⌘+ / ⌘-)"))
             }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -288,6 +255,62 @@ struct TranscriptView: View {
                 }
                 .disabled(recording.segments.isEmpty)
             }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        openFindBar(showReplace: true)
+                    } label: {
+                        Label(L10n.tr("찾아 바꾸기"), systemImage: "text.magnifyingglass")
+                    }
+                    .disabled(recording.segments.isEmpty)
+
+                    Menu {
+                        ForEach(0..<RecorderViewModel.textSizeNames.count, id: \.self) { index in
+                            Button {
+                                model.transcriptTextSize = index
+                            } label: {
+                                if model.transcriptTextSize == index {
+                                    Label(
+                                        RecorderViewModel.textSizeNames[index],
+                                        systemImage: "checkmark")
+                                } else {
+                                    Text(RecorderViewModel.textSizeNames[index])
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(L10n.tr("텍스트 크기"), systemImage: "textformat.size")
+                    }
+
+                    Divider()
+
+                    Button {
+                        Task { await model.undoTranscriptEdit(for: recording) }
+                    } label: {
+                        Label(L10n.tr("undo.transcript"), systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!model.canUndo(for: recording) || model.phase.isBusy)
+
+                    Button {
+                        Task { await model.redoTranscriptEdit(for: recording) }
+                    } label: {
+                        Label(L10n.tr("redo.transcript"), systemImage: "arrow.uturn.forward")
+                    }
+                    .disabled(!model.canRedo(for: recording) || model.phase.isBusy)
+
+                    Divider()
+
+                    Button {
+                        windowState.isConfirmingReprocess = true
+                    } label: {
+                        Label(L10n.tr("다시 처리"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(model.phase.isBusy)
+                } label: {
+                    Label(L10n.tr("toolbar.more"), systemImage: "ellipsis.circle")
+                }
+                .help(L10n.tr("toolbar.more"))
+            }
         }
         .sheet(isPresented: $isTrimmingAudio) {
             AudioTrimSheet(model: model, recording: recording) {
@@ -331,9 +354,8 @@ struct TranscriptView: View {
             draftTitle = recording.title
             showsHighlightsOnly = false
             filteredSpeakerID = nil
-            isFindingInTranscript = false
-            inTranscriptQuery = ""
-            activeFindMatchIndex = 0
+            closeFindBar()
+            focusedSuspect = nil
             player.stop()
         }
         .onDisappear {
@@ -383,6 +405,17 @@ struct TranscriptView: View {
                 scrollTarget = suspects[next].segmentID
             }
             .font(.caption)
+
+            Button {
+                dismissedSuspectRecordingID = recording.id
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.tr("suspectBar.dismiss"))
+            .accessibilityLabel(L10n.tr("suspectBar.dismiss"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
@@ -637,186 +670,214 @@ struct TranscriptView: View {
         Task { await model.addTag(clean, to: recording) }
     }
 
-    /// Docked bottom mini player bar for the loaded track.
+    /// Docked 2-row slim mini player bar for the loaded track.
     ///
-    /// Anchored below the transcript rather than inside the header so starting playback never
-    /// shifts the reading position, and includes a playback-speed toggle for scanning long calls.
+    /// Row 1 gives the waveform scrubber full horizontal breathing room even when both the sidebar
+    /// and AI panel are open. Row 2 balances track/loop controls (leading), transport (center),
+    /// and utilities (trailing).
     private var miniPlayerBar: some View {
-        HStack(spacing: 9) {
-            Button {
-                skip(forward: false)
-            } label: {
-                Image(systemName: "backward.end.fill")
-            }
-            .help(L10n.tr("이전 발언"))
-            .accessibilityLabel(L10n.tr("이전 발언"))
-
-            Button {
-                player.seekRelative(-5)
-            } label: {
-                Image(systemName: "gobackward.5")
-            }
-            .help(L10n.tr("5초 뒤로 (←)"))
-            .accessibilityLabel(L10n.tr("5초 뒤로"))
-
-            Button {
-                player.toggle()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .frame(width: 14)
-            }
-            .help(player.isPlaying ? L10n.tr("일시정지 (스페이스)") : L10n.tr("재생 (스페이스)"))
-            .accessibilityLabel(player.isPlaying ? L10n.tr("일시정지") : L10n.tr("재생"))
-
-            Button {
-                player.seekRelative(5)
-            } label: {
-                Image(systemName: "goforward.5")
-            }
-            .help(L10n.tr("5초 앞으로 (→)"))
-            .accessibilityLabel(L10n.tr("5초 앞으로"))
-
-            Button {
-                skip(forward: true)
-            } label: {
-                Image(systemName: "forward.end.fill")
-            }
-            .help(L10n.tr("다음 발언"))
-            .accessibilityLabel(L10n.tr("다음 발언"))
-
-            Text(timecode(player.currentTime))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            WaveformSeekBar(
-                samples: player.waveform,
-                progress: player.duration > 0 ? player.currentTime / player.duration : 0,
-                bookmarkFractions: player.duration > 0
-                    ? recording.bookmarkList.map { min(max($0.time / player.duration, 0), 1) }
-                    : [],
-                loopStartFraction: player.duration > 0
-                    ? player.loopStart.map { min(max($0 / player.duration, 0), 1) } : nil,
-                loopEndFraction: player.duration > 0
-                    ? player.loopEnd.map { min(max($0 / player.duration, 0), 1) } : nil,
-                onSeek: { fraction in
-                    player.seek(to: fraction * player.duration)
-                })
-
-            Text(timecode(player.duration))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-
-            Button {
-                player.toggleABLoop()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: "repeat")
-                        .font(.caption2.weight(.semibold))
-                    if let start = player.loopStart {
-                        if let end = player.loopEnd {
-                            Text("\(timecode(start))–\(timecode(end))")
-                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                        } else {
-                            Text("A \(timecode(start))")
-                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                        }
-                    } else {
-                        Text("A-B")
-                            .font(.system(size: 9, weight: .medium))
-                    }
-                }
-                .foregroundStyle(player.loopStart != nil ? Color.white : Color.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    player.loopEnd != nil
-                        ? AnyShapeStyle(Color.purple)
-                        : (player.loopStart != nil
-                            ? AnyShapeStyle(Color.purple.opacity(0.65))
-                            : AnyShapeStyle(.quaternary.opacity(0.5))),
-                    in: .capsule)
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("playback.abLoop.help"))
-
-            Button {
-                Task { await model.addBookmark(at: player.currentTime, to: recording) }
-            } label: {
-                Image(systemName: "bookmark.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("현재 재생 위치에 북마크 추가"))
-            .accessibilityLabel(L10n.tr("현재 재생 위치에 북마크 추가"))
-
-            Button {
-                player.skipsSilence.toggle()
-            } label: {
-                Image(systemName: "forward.frame")
-                    .font(.caption)
-                    .foregroundStyle(player.skipsSilence ? Color.white : Color.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        player.skipsSilence
-                            ? AnyShapeStyle(Color.accentColor)
-                            : AnyShapeStyle(.quaternary.opacity(0.5)),
-                        in: .capsule)
-            }
-            .buttonStyle(.plain)
-            .help(
-                player.skipsSilence
-                    ? L10n.tr("무음 구간 건너뛰기 켜짐") : L10n.tr("무음 구간 건너뛰기"))
-            .accessibilityLabel(L10n.tr("무음 구간 건너뛰기"))
-
-            Button {
-                player.cycleRate()
-            } label: {
-                Text(player.rateLabel)
-                    .font(.caption.weight(.medium).monospacedDigit())
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.quaternary.opacity(0.5), in: .capsule)
-            }
-            .buttonStyle(.plain)
-            .help(L10n.tr("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)"))
-
-            if player.hasDualTracks {
-                Button {
-                    player.cycleMixMode()
-                } label: {
-                    Label(player.mixMode.shortLabel, systemImage: player.mixMode.systemImage)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(
-                            player.mixMode == .both ? Color.accentColor : Color.secondary
-                        )
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary.opacity(0.5), in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .help(L10n.tr("playback.mixMode.help"))
-            } else {
-                Text(player.track == .microphone ? L10n.tr("내 마이크") : L10n.tr("상대 오디오"))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Button {
-                player.stop()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2)
+        VStack(spacing: 7) {
+            HStack(spacing: 8) {
+                Text(timecode(player.currentTime))
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .frame(minWidth: 36, alignment: .trailing)
+
+                WaveformSeekBar(
+                    samples: player.waveform,
+                    progress: player.duration > 0 ? player.currentTime / player.duration : 0,
+                    bookmarkFractions: player.duration > 0
+                        ? recording.bookmarkList.map { min(max($0.time / player.duration, 0), 1) }
+                        : [],
+                    loopStartFraction: player.duration > 0
+                        ? player.loopStart.map { min(max($0 / player.duration, 0), 1) } : nil,
+                    loopEndFraction: player.duration > 0
+                        ? player.loopEnd.map { min(max($0 / player.duration, 0), 1) } : nil,
+                    onSeek: { fraction in
+                        player.seek(to: fraction * player.duration)
+                    })
+
+                Text(timecode(player.duration))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 36, alignment: .leading)
             }
-            .buttonStyle(.plain)
-            .help(L10n.tr("재생 닫기"))
-            .accessibilityLabel(L10n.tr("재생 닫기"))
+
+            HStack(spacing: 8) {
+                // Leading: track mix selector + A-B loop pill
+                HStack(spacing: 6) {
+                    if player.hasDualTracks {
+                        Button {
+                            player.cycleMixMode()
+                        } label: {
+                            Label(player.mixMode.shortLabel, systemImage: player.mixMode.systemImage)
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(
+                                    player.mixMode == .both ? Color.accentColor : Color.secondary
+                                )
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.quaternary.opacity(0.5), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.tr("playback.mixMode.help"))
+                    } else {
+                        Text(player.track == .microphone ? L10n.tr("내 마이크") : L10n.tr("상대 오디오"))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    Button {
+                        player.toggleABLoop()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "repeat")
+                                .font(.caption2.weight(.semibold))
+                            if let start = player.loopStart {
+                                if let end = player.loopEnd {
+                                    Text("\(timecode(start))–\(timecode(end))")
+                                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                } else {
+                                    Text("A \(timecode(start))")
+                                        .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                }
+                            } else {
+                                Text("A-B")
+                                    .font(.system(size: 9, weight: .medium))
+                            }
+                        }
+                        .foregroundStyle(player.loopStart != nil ? Color.white : Color.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            player.loopEnd != nil
+                                ? AnyShapeStyle(Color.purple)
+                                : (player.loopStart != nil
+                                    ? AnyShapeStyle(Color.purple.opacity(0.65))
+                                    : AnyShapeStyle(.quaternary.opacity(0.5))),
+                            in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr("playback.abLoop.help"))
+                }
+
+                Spacer(minLength: 4)
+
+                // Center: primary transport controls
+                HStack(spacing: 10) {
+                    Button {
+                        skip(forward: false)
+                    } label: {
+                        Image(systemName: "backward.end.fill")
+                            .font(.caption)
+                    }
+                    .help(L10n.tr("이전 발언"))
+                    .accessibilityLabel(L10n.tr("이전 발언"))
+
+                    Button {
+                        player.seekRelative(-5)
+                    } label: {
+                        Image(systemName: "gobackward.5")
+                            .font(.callout)
+                    }
+                    .help(L10n.tr("5초 뒤로 (←)"))
+                    .accessibilityLabel(L10n.tr("5초 뒤로"))
+
+                    Button {
+                        player.toggle()
+                    } label: {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 26)
+                            .background(Color.accentColor, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(player.isPlaying ? L10n.tr("일시정지 (스페이스)") : L10n.tr("재생 (스페이스)"))
+                    .accessibilityLabel(player.isPlaying ? L10n.tr("일시정지") : L10n.tr("재생"))
+
+                    Button {
+                        player.seekRelative(5)
+                    } label: {
+                        Image(systemName: "goforward.5")
+                            .font(.callout)
+                    }
+                    .help(L10n.tr("5초 앞으로 (→)"))
+                    .accessibilityLabel(L10n.tr("5초 앞으로"))
+
+                    Button {
+                        skip(forward: true)
+                    } label: {
+                        Image(systemName: "forward.end.fill")
+                            .font(.caption)
+                    }
+                    .help(L10n.tr("다음 발언"))
+                    .accessibilityLabel(L10n.tr("다음 발언"))
+                }
+
+                Spacer(minLength: 4)
+
+                // Trailing: bookmark, skip silence, playback speed, close
+                HStack(spacing: 7) {
+                    Button {
+                        Task { await model.addBookmark(at: player.currentTime, to: recording) }
+                    } label: {
+                        Image(systemName: "bookmark.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr("현재 재생 위치에 북마크 추가"))
+                    .accessibilityLabel(L10n.tr("현재 재생 위치에 북마크 추가"))
+
+                    Button {
+                        player.skipsSilence.toggle()
+                    } label: {
+                        Image(systemName: "forward.frame")
+                            .font(.caption)
+                            .foregroundStyle(player.skipsSilence ? Color.white : Color.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(
+                                player.skipsSilence
+                                    ? AnyShapeStyle(Color.accentColor)
+                                    : AnyShapeStyle(.quaternary.opacity(0.5)),
+                                in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help(
+                        player.skipsSilence
+                            ? L10n.tr("무음 구간 건너뛰기 켜짐") : L10n.tr("무음 구간 건너뛰기"))
+                    .accessibilityLabel(L10n.tr("무음 구간 건너뛰기"))
+
+                    Button {
+                        player.cycleRate()
+                    } label: {
+                        Text(player.rateLabel)
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.quaternary.opacity(0.5), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr("재생 속도 변경 (1x · 1.25x · 1.5x · 2x)"))
+
+                    Button {
+                        player.stop()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.tr("재생 닫기"))
+                    .accessibilityLabel(L10n.tr("재생 닫기"))
+                }
+            }
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 9)
         .background(.bar)
     }
 
@@ -867,71 +928,136 @@ struct TranscriptView: View {
         }
     }
 
-    private var inTranscriptFindBar: some View {
+    private func openFindBar(showReplace: Bool) {
+        isFindingInTranscript = true
+        if showReplace {
+            isReplacing = true
+            if inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                isTranscriptFindFocused = true
+            } else {
+                isReplaceFieldFocused = true
+            }
+        } else {
+            isTranscriptFindFocused = true
+        }
+    }
+
+    private func closeFindBar() {
+        isFindingInTranscript = false
+        isReplacing = false
+        inTranscriptQuery = ""
+        replaceDraft = ""
+        activeFindMatchIndex = 0
+    }
+
+    /// Unified in-transcript Find & Replace bar (`⌘F` for Find, `⇧⌘F` or disclosure chevron to
+    /// expand Replace inline) — replaces two redundant bars with one shared query field.
+    private var unifiedFindReplaceBar: some View {
         let matches = inTranscriptMatchIDs
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            TextField(L10n.tr("find.placeholder"), text: $inTranscriptQuery)
-                .textFieldStyle(.roundedBorder)
-                .focused($isTranscriptFindFocused)
-                .frame(maxWidth: 260)
-                .onChange(of: inTranscriptQuery) { _, _ in
-                    activeFindMatchIndex = 0
-                    if let first = inTranscriptMatchIDs.first {
-                        scrollTarget = first
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.14)) {
+                        isReplacing.toggle()
                     }
+                    if isReplacing && !inTranscriptQuery.isEmpty {
+                        isReplaceFieldFocused = true
+                    }
+                } label: {
+                    Image(systemName: isReplacing ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
                 }
-                .onSubmit {
-                    jumpToFindMatch(delta: 1)
-                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("find.toggleReplace"))
+                .accessibilityLabel(L10n.tr("find.toggleReplace"))
 
-            if !inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(
-                    matches.isEmpty
-                        ? L10n.tr("find.noMatches")
-                        : "\(min(activeFindMatchIndex + 1, matches.count))/\(matches.count)"
-                )
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            }
-
-            Button {
-                jumpToFindMatch(delta: -1)
-            } label: {
-                Image(systemName: "chevron.up")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .keyboardShortcut("g", modifiers: [.command, .shift])
-            .disabled(matches.isEmpty)
-            .help(L10n.tr("find.prev"))
-
-            Button {
-                jumpToFindMatch(delta: 1)
-            } label: {
-                Image(systemName: "chevron.down")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .keyboardShortcut("g", modifiers: .command)
-            .disabled(matches.isEmpty)
-            .help(L10n.tr("find.next"))
-
-            Spacer(minLength: 0)
-
-            Button {
-                isFindingInTranscript = false
-                inTranscriptQuery = ""
-                activeFindMatchIndex = 0
-            } label: {
-                Image(systemName: "xmark.circle.fill")
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+
+                TextField(L10n.tr("find.placeholder"), text: $inTranscriptQuery)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($isTranscriptFindFocused)
+                    .frame(maxWidth: 260)
+                    .onChange(of: inTranscriptQuery) { _, _ in
+                        activeFindMatchIndex = 0
+                        if let first = inTranscriptMatchIDs.first {
+                            scrollTarget = first
+                        }
+                    }
+                    .onSubmit {
+                        jumpToFindMatch(delta: 1)
+                    }
+
+                if !inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(
+                        matches.isEmpty
+                            ? L10n.tr("find.noMatches")
+                            : "\(min(activeFindMatchIndex + 1, matches.count))/\(matches.count)"
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                }
+
+                Button {
+                    jumpToFindMatch(delta: -1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(matches.isEmpty)
+                .help(L10n.tr("find.prev"))
+
+                Button {
+                    jumpToFindMatch(delta: 1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("g", modifiers: .command)
+                .disabled(matches.isEmpty)
+                .help(L10n.tr("find.next"))
+
+                Spacer(minLength: 0)
+
+                Button {
+                    closeFindBar()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.escape, modifiers: [])
+                .help(L10n.tr("닫기"))
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.escape, modifiers: [])
-            .help(L10n.tr("닫기"))
+
+            if isReplacing {
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 16, height: 1)
+
+                    Image(systemName: "arrow.right")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+
+                    TextField(L10n.tr("바꿀 낱말 (비우면 삭제)"), text: $replaceDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($isReplaceFieldFocused)
+                        .frame(maxWidth: 260)
+                        .onSubmit(replaceAll)
+
+                    Button(L10n.tr("%d곳 바꾸기", matchCount), action: replaceAll)
+                        .controlSize(.small)
+                        .disabled(matchCount == 0)
+
+                    Spacer(minLength: 0)
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -967,51 +1093,6 @@ struct TranscriptView: View {
         .background(Color.accentColor.opacity(0.08))
     }
 
-    /// Replaces a term everywhere it appears in this transcript.
-    ///
-    /// The count is shown on the button rather than after the fact. Replacing across a whole
-    /// meeting is a large, invisible edit — invisible because the segments that changed are
-    /// mostly scrolled off screen — so the number is the one chance to notice that a search
-    /// matched far more, or far less, than intended.
-    private var replaceBar: some View {
-        HStack(spacing: 8) {
-            TextField(L10n.tr("찾을 낱말"), text: $findDraft)
-                .textFieldStyle(.roundedBorder)
-                .focused($isFindFocused)
-                .frame(maxWidth: 200)
-
-            Image(systemName: "arrow.right")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            TextField(L10n.tr("바꿀 낱말 (비우면 삭제)"), text: $replaceDraft)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 200)
-                .onSubmit(replaceAll)
-
-            Button(L10n.tr("%d곳 바꾸기", matchCount), action: replaceAll)
-                .disabled(matchCount == 0)
-
-            Spacer(minLength: 0)
-
-            Button {
-                isReplacing = false
-                findDraft = ""
-                replaceDraft = ""
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.tr("찾아 바꾸기 닫기"))
-            .keyboardShortcut(.escape, modifiers: [])
-            .help(L10n.tr("닫기"))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(.quaternary.opacity(0.25))
-    }
-
     /// Reader-style sizes from the toolbar / View menu: coarse steps, each visibly different,
     /// all Dynamic-Type native. Applied to sentences, not chrome.
     private var transcriptBodyFont: Font {
@@ -1024,20 +1105,19 @@ struct TranscriptView: View {
     }
 
     private var matchCount: Int {
-        model.matchCount(for: findDraft, in: recording)
+        model.matchCount(for: inTranscriptQuery, in: recording)
     }
 
     private func replaceAll() {
-        let search = findDraft
+        let search = inTranscriptQuery
         let replacement = replaceDraft
         guard model.matchCount(for: search, in: recording) > 0 else { return }
         Task {
             await model.replaceAll(search, with: replacement, in: recording)
-            // Left open with the terms intact: a second term usually follows the first, and
-            // clearing the fields would make every correction start from an empty bar.
-            findDraft = ""
+            inTranscriptQuery = ""
             replaceDraft = ""
-            isFindFocused = true
+            activeFindMatchIndex = 0
+            isTranscriptFindFocused = true
         }
     }
 
@@ -1426,12 +1506,93 @@ struct TranscriptView: View {
         }
     }
 
-    private var chapterTOCStrip: some View {
+    private var availableNavTabs: [NavStripTab] {
+        var tabs: [NavStripTab] = []
+        if !recording.chapterList.isEmpty { tabs.append(.chapters) }
+        if !recording.bookmarkList.isEmpty { tabs.append(.bookmarks) }
+        if !recording.highlightedSegments.isEmpty { tabs.append(.highlights) }
+        return tabs
+    }
+
+    private var resolvedNavTab: NavStripTab {
+        if availableNavTabs.contains(activeNavTab) { return activeNavTab }
+        return availableNavTabs.first ?? .chapters
+    }
+
+    /// Unified horizontal navigation strip consolidating chapters, bookmarks, and highlights into
+    /// a single compact bar instead of stacking three separate colored banners above the transcript.
+    private var transcriptNavigationStrip: some View {
+        let tabs = availableNavTabs
+        let current = resolvedNavTab
+        return VStack(alignment: .leading, spacing: 5) {
+            if tabs.count > 1 {
+                HStack(spacing: 6) {
+                    ForEach(tabs) { tab in
+                        navTabButton(tab, selected: tab == current)
+                    }
+                    Spacer(minLength: 0)
+                    if showsHighlightsOnly && current != .highlights {
+                        Button(L10n.tr("highlight.showAll")) {
+                            showsHighlightsOnly = false
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption2)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+
+            switch current {
+            case .chapters:
+                chapterChipsRow(showsLeadingLabel: tabs.count == 1)
+            case .bookmarks:
+                bookmarkChipsRow(showsLeadingLabel: tabs.count == 1)
+            case .highlights:
+                highlightControlsRow
+            }
+        }
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.14))
+    }
+
+    private func navTabButton(_ tab: NavStripTab, selected: Bool) -> some View {
+        let (title, icon, tint): (String, String, Color) = switch tab {
+        case .chapters:
+            ("\(L10n.tr("챕터")) (\(recording.chapterList.count))", "list.bullet.indent", .accentColor)
+        case .bookmarks:
+            ("\(L10n.tr("북마크")) (\(recording.bookmarkList.count))", "bookmark.fill", .orange)
+        case .highlights:
+            (
+                "\(L10n.tr("navStrip.highlights")) (\(recording.highlightedSegments.count))",
+                "highlighter",
+                .orange
+            )
+        }
+        return Button {
+            activeNavTab = tab
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.caption2.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(
+                    selected
+                        ? AnyShapeStyle(tint)
+                        : AnyShapeStyle(.quaternary.opacity(0.45)),
+                    in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chapterChipsRow(showsLeadingLabel: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Label(L10n.tr("챕터"), systemImage: "list.bullet.indent")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                if showsLeadingLabel {
+                    Label(L10n.tr("챕터"), systemImage: "list.bullet.indent")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(recording.chapterList) { chapter in
                     Button {
                         Task { await jumpToTimestamp(chapter.startTime) }
@@ -1452,17 +1613,17 @@ struct TranscriptView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 6)
         }
-        .background(.quaternary.opacity(0.14))
     }
 
-    private var bookmarkStrip: some View {
+    private func bookmarkChipsRow(showsLeadingLabel: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                Label(L10n.tr("북마크"), systemImage: "bookmark.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
+                if showsLeadingLabel {
+                    Label(L10n.tr("북마크"), systemImage: "bookmark.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
                 ForEach(recording.bookmarkList) { bm in
                     HStack(spacing: 4) {
                         Button {
@@ -1496,12 +1657,10 @@ struct TranscriptView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 6)
         }
-        .background(Color.orange.opacity(0.04))
     }
 
-    private var highlightStrip: some View {
+    private var highlightControlsRow: some View {
         let count = recording.highlightedSegments.count
         return HStack(spacing: 8) {
             Button {
@@ -1544,8 +1703,6 @@ struct TranscriptView: View {
             .controlSize(.mini)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-        .background(Color.yellow.opacity(0.06))
     }
 
     private func play(_ segment: TranscriptSegment) async {

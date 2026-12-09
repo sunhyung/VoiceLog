@@ -934,3 +934,12 @@
 /* Single-Recording Delete Confirmation */
 "recording.delete.confirmTitle" = "‘%@’ 녹음을 삭제할까요?";
 "recording.delete.confirmMessage" = "오디오 파일, 전사문, AI 노트가 영구적으로 삭제되며 되돌릴 수 없습니다.";
+
+/* P1 Layout Polishing */
+"sidebar.hub.askAll" = "AI 질문";
+"sidebar.hub.tasks" = "할 일";
+"sidebar.hub.weekly" = "주간";
+"toolbar.more" = "더보기";
+"find.toggleReplace" = "바꾸기 영역 열기/닫기";
+"navStrip.highlights" = "하이라이트";
+"suspectBar.dismiss" = "이 배너 숨기기";
