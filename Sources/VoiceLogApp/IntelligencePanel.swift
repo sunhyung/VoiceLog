@@ -769,10 +769,10 @@ struct MarkdownNoteView: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(parsedBlocks) { block in
                 switch block {
-                case .heading(_, let level, let content):
+                case .heading(let id, let level, let content):
                     inlineText(content)
-                        .font(level <= 2 ? .callout.weight(.semibold) : .callout.weight(.medium))
-                        .padding(.top, 4)
+                        .font(headingFont(for: level))
+                        .padding(.top, id == 0 ? 0 : (level <= 2 ? 8 : 5))
                         .fixedSize(horizontal: false, vertical: true)
                 case .checkbox(_, let checked, let content):
                     HStack(alignment: .top, spacing: 6) {
@@ -800,14 +800,14 @@ struct MarkdownNoteView: View {
                 case .quote(_, let content):
                     HStack(alignment: .top, spacing: 8) {
                         Capsule()
-                            .fill(Color.accentColor.opacity(0.5))
+                            .fill(Color.accentColor.opacity(0.55))
                             .frame(width: 3)
                         inlineText(content)
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                 case .codeBlock(_, let code):
                     ScrollView(.horizontal, showsIndicators: false) {
                         Text(code)
@@ -816,10 +816,10 @@ struct MarkdownNoteView: View {
                             .padding(8)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                    .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 6))
                 case .divider:
                     Divider()
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 3)
                 case .paragraph(_, let content):
                     inlineText(content)
                         .font(.callout)
@@ -840,8 +840,17 @@ struct MarkdownNoteView: View {
             })
     }
 
+    private func headingFont(for level: Int) -> Font {
+        switch level {
+        case 1: return .headline
+        case 2: return .subheadline.weight(.semibold)
+        default: return .callout.weight(.semibold)
+        }
+    }
+
     private func inlineText(_ raw: String) -> Text {
-        let prepared = onSeekToTimestamp != nil ? NoteTimestamps.linkify(raw) : raw
+        let withURLs = Self.linkifyBareURLs(raw)
+        let prepared = onSeekToTimestamp != nil ? NoteTimestamps.linkify(withURLs) : withURLs
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace)
         if let attributed = try? AttributedString(markdown: prepared, options: options) {
@@ -850,9 +859,38 @@ struct MarkdownNoteView: View {
         return Text(raw)
     }
 
+    /// Converts bare `https://...` URLs (such as GitHub's `Full Changelog` compare links) into
+    /// clickable Markdown links while leaving existing `[label](url)` links untouched.
+    private static func linkifyBareURLs(_ input: String) -> String {
+        guard input.contains("http://") || input.contains("https://") else { return input }
+        guard let regex = try? NSRegularExpression(pattern: #"(?<!\]\()(?<!<)(https?://[^\s<>)\]]+)"#)
+        else {
+            return input
+        }
+        let ns = input as NSString
+        let matches = regex.matches(in: input, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return input }
+        var result = input
+        for match in matches.reversed() {
+            guard let range = Range(match.range, in: result) else { continue }
+            var urlText = String(result[range])
+            var trailing = ""
+            while let last = urlText.last, ".,;:!?".contains(last) {
+                trailing.insert(last, at: trailing.startIndex)
+                urlText.removeLast()
+            }
+            guard !urlText.isEmpty else { continue }
+            result.replaceSubrange(range, with: "[\(urlText)](\(urlText))\(trailing)")
+        }
+        return result
+    }
+
     private var parsedBlocks: [Block] {
         var blocks: [Block] = []
-        let lines = text.components(separatedBy: .newlines)
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
         var nextID = 0
         var inCodeFence = false
         var codeLines: [String] = []
@@ -878,9 +916,13 @@ struct MarkdownNoteView: View {
             }
 
             guard !trimmed.isEmpty else { continue }
+            // Skip standalone HTML comments sometimes present in GitHub release bodies.
+            if trimmed.hasPrefix("<!--") && trimmed.hasSuffix("-->") { continue }
 
             if trimmed == "---" || trimmed == "***" || trimmed == "___" {
                 blocks.append(.divider(id: nextID))
+            } else if trimmed.hasPrefix("#### ") {
+                blocks.append(.heading(id: nextID, level: 4, text: String(trimmed.dropFirst(5))))
             } else if trimmed.hasPrefix("### ") {
                 blocks.append(.heading(id: nextID, level: 3, text: String(trimmed.dropFirst(4))))
             } else if trimmed.hasPrefix("## ") {

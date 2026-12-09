@@ -107,6 +107,10 @@ for bundle in "$BIN_PATH"/*.bundle; do
 done
 shopt -u nullglob
 
+# Ensure all bundled files are owner-writable. SwiftPM checkouts mark resource files read-only
+# (0444), which causes `xattr -cr /Applications/VoiceLog.app` to fail with EACCES after download.
+chmod -R u+w "$APP"
+
 # Remove stale legacy SwiftPM build-path bundles so Spotlight/LaunchServices never open an old copy.
 for legacy in \
     "$ROOT/.build/arm64-apple-macosx/debug/VoiceLog.app" \

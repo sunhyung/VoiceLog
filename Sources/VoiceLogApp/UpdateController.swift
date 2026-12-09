@@ -71,7 +71,12 @@ struct UpdateCheckSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: sheetWidth)
+    }
+
+    private var sheetWidth: CGFloat {
+        if case .available = updater.state { return 520 }
+        return 420
     }
 
     private var iconName: String {
@@ -125,14 +130,15 @@ struct UpdateCheckSheet: View {
         case .available(_, let release):
             if !release.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView {
-                    Text(release.body)
-                        .font(.caption)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .textSelection(.enabled)
+                    MarkdownNoteView(text: release.body)
+                        .padding(14)
                 }
-                .frame(maxHeight: 180)
-                .padding(10)
-                .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                .frame(maxHeight: 300)
+                .background(.quaternary.opacity(0.28), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(.primary.opacity(0.08), lineWidth: 1)
+                )
             }
 
         case .failed(let message):
@@ -166,6 +172,7 @@ struct UpdateCheckSheet: View {
                     NSWorkspace.shared.open(dmgURL)
                     dismiss()
                 }
+                .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
             }
 

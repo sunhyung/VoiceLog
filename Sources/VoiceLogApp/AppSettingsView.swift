@@ -497,34 +497,62 @@ struct AppSettingsView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        TextField(L10n.tr("rules.titleKeyword"), text: $ruleTitleDraft)
-                            .textFieldStyle(.roundedBorder)
-                        TextField(L10n.tr("rules.attendeeKeyword"), text: $ruleAttendeeDraft)
-                            .textFieldStyle(.roundedBorder)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField(
+                            "", text: $ruleTitleDraft,
+                            prompt: Text(L10n.tr("rules.titleKeyword"))
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+
+                        TextField(
+                            "", text: $ruleAttendeeDraft,
+                            prompt: Text(L10n.tr("rules.attendeeKeyword"))
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
                     }
-                    HStack(spacing: 6) {
-                        TextField(L10n.tr("rules.tagsPlaceholder"), text: $ruleTagsDraft)
-                            .textFieldStyle(.roundedBorder)
+
+                    HStack(spacing: 10) {
+                        TextField(
+                            "", text: $ruleTagsDraft,
+                            prompt: Text(L10n.tr("rules.tagsPlaceholder"))
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+
                         Toggle(L10n.tr("rules.pinToggle"), isOn: $rulePinDraft)
+                            .toggleStyle(.checkbox)
                             .fixedSize()
                     }
+
                     HStack(spacing: 8) {
-                        Picker(L10n.tr("rules.promptPicker"), selection: $rulePromptIDDraft) {
+                        Text(L10n.tr("rules.promptPicker"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+
+                        Picker("", selection: $rulePromptIDDraft) {
                             Text(L10n.tr("rules.promptNone")).tag(UUID?.none)
                             ForEach(intelligence.prompts) { prompt in
                                 Text(prompt.title).tag(Optional(prompt.id))
                             }
                         }
-                        .frame(maxWidth: 260)
-                        Spacer()
+                        .labelsHidden()
+                        .frame(maxWidth: 220)
+
+                        Spacer(minLength: 8)
+
                         Button(L10n.tr("rules.addButton")) {
                             addRuleFromDraft()
                         }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                         .disabled(!canAddDraftRule)
                     }
                 }
+                .padding(.vertical, 2)
 
                 if !model.autoRules.isEmpty {
                     HStack {
@@ -1076,7 +1104,8 @@ private struct VoiceprintProfileRow: View {
             Image(systemName: "person.wave.2.fill")
                 .font(.caption)
                 .foregroundStyle(Color.accentColor)
-            TextField(L10n.tr("이름"), text: $draft)
+            TextField("", text: $draft, prompt: Text(L10n.tr("이름")))
+                .labelsHidden()
                 .textFieldStyle(.plain)
                 .focused($isFocused)
                 .onSubmit { commit() }
