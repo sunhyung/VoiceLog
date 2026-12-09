@@ -124,6 +124,29 @@ struct ContentView: View {
         } message: {
             Text(reprocessMessage)
         }
+        .confirmationDialog(
+            L10n.tr(
+                "recording.delete.confirmTitle",
+                windowState.pendingDeleteRecording?.title ?? ""),
+            isPresented: Binding(
+                get: { windowState.pendingDeleteRecording != nil },
+                set: { if !$0 { windowState.pendingDeleteRecording = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button(L10n.tr("삭제"), role: .destructive) {
+                guard let target = windowState.pendingDeleteRecording else { return }
+                windowState.pendingDeleteRecording = nil
+                Task { await model.delete(target) }
+            }
+            Button(L10n.tr("취소"), role: .cancel) {
+                windowState.pendingDeleteRecording = nil
+            }
+        } message: {
+            Text(L10n.tr("recording.delete.confirmMessage"))
+        }
+        .onChange(of: windowState.columnVisibility) { _, _ in
+            windowState.sidebarVisibilityChanged()
+        }
         .onChange(of: model.recordings.count) { _, _ in
             autoSelectIfNeeded()
         }
@@ -1370,7 +1393,7 @@ private struct SidebarView: View {
                                     }
                                     Divider()
                                     Button(L10n.tr("삭제"), role: .destructive) {
-                                        Task { await model.delete(recording) }
+                                        windowState.pendingDeleteRecording = recording
                                     }
                                 }
                         }

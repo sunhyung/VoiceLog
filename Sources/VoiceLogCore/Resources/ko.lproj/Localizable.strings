@@ -930,3 +930,7 @@
 "dictation.engine.followApp.summary" = "기본 회의 전사 엔진(Whisper · Apple · Parakeet)을 그대로 사용합니다.";
 "dictation.engine.cohere2Nano.summary" = "450M Core ML(약 505 MB). Neural Engine에서 초고속으로 동작하며 군더더기 제거 모드를 지원합니다.";
 "dictation.engine.cohere2.summary" = "2B FP16 Core ML(약 4 GB). 한국어 및 한영 혼용 정확도가 가장 높습니다.";
+
+/* Single-Recording Delete Confirmation */
+"recording.delete.confirmTitle" = "‘%@’ 녹음을 삭제할까요?";
+"recording.delete.confirmMessage" = "오디오 파일, 전사문, AI 노트가 영구적으로 삭제되며 되돌릴 수 없습니다.";

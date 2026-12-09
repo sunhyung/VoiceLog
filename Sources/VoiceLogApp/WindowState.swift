@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import VoiceLogCore
 
 /// Window chrome that both the views and the menu bar have to reach.
 ///
@@ -35,6 +36,9 @@ final class WindowState {
     /// Record menu; presented once by `ContentView` so neither path can skip the confirm.
     var isConfirmingReprocess = false
 
+    /// Recording awaiting single-item delete confirmation (shared by sidebar context menu & ⌘⌫).
+    var pendingDeleteRecording: Recording?
+
     /// Whether the cross-meeting AI Q&A sheet (`⇧⌘K`) is presented.
     var isShowingCrossMeetingAsk = false
 
@@ -57,6 +61,14 @@ final class WindowState {
     func toggleSidebar() {
         columnVisibility = isSidebarVisible ? .detailOnly : .all
         if isSidebarVisible { isFocusMode = false }
+    }
+
+    func sidebarVisibilityChanged() {
+        if isSidebarVisible { isFocusMode = false }
+    }
+
+    func aiPanelVisibilityChanged(isVisible: Bool) {
+        if isVisible { isFocusMode = false }
     }
 
     func toggleFocusMode(showsAIPanel: Binding<Bool>) {

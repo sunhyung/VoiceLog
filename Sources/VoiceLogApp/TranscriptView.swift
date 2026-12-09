@@ -14,6 +14,7 @@ struct TranscriptView: View {
     @Bindable var windowState: WindowState
 
     @State private var player = TrackPlayer()
+    @State private var playbackKeyMonitor = PlaybackKeyMonitor()
     @State private var draftTitle = ""
     /// Remembered across launches: whether the AI pane is wanted is a working preference, not
     /// a property of any one recording.
@@ -319,7 +320,13 @@ struct TranscriptView: View {
         } message: {
             Text(webhookConfirmation ?? "")
         }
-        .onAppear { draftTitle = recording.title }
+        .onAppear {
+            draftTitle = recording.title
+            installPlaybackKeyMonitor()
+        }
+        .onChange(of: showsAIPanel) { _, isVisible in
+            windowState.aiPanelVisibilityChanged(isVisible: isVisible)
+        }
         .onChange(of: recording.id) {
             draftTitle = recording.title
             showsHighlightsOnly = false
@@ -329,7 +336,10 @@ struct TranscriptView: View {
             activeFindMatchIndex = 0
             player.stop()
         }
-        .onDisappear { player.stop() }
+        .onDisappear {
+            playbackKeyMonitor.stop()
+            player.stop()
+        }
     }
 
     // MARK: - Header
@@ -451,7 +461,7 @@ struct TranscriptView: View {
                 Text(durationText)
                     .monospacedDigit()
 
-                if recording.speakers.count >= 4 {
+                if !recording.speakers.isEmpty {
                     Text("·")
                     Button {
                         isManagingSpeakers.toggle()
@@ -646,7 +656,6 @@ struct TranscriptView: View {
             } label: {
                 Image(systemName: "gobackward.5")
             }
-            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.leftArrow, modifiers: []))
             .help(L10n.tr("5초 뒤로 (←)"))
             .accessibilityLabel(L10n.tr("5초 뒤로"))
 
@@ -656,7 +665,6 @@ struct TranscriptView: View {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 14)
             }
-            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.space, modifiers: []))
             .help(player.isPlaying ? L10n.tr("일시정지 (스페이스)") : L10n.tr("재생 (스페이스)"))
             .accessibilityLabel(player.isPlaying ? L10n.tr("일시정지") : L10n.tr("재생"))
 
@@ -665,7 +673,6 @@ struct TranscriptView: View {
             } label: {
                 Image(systemName: "goforward.5")
             }
-            .keyboardShortcut(isTypingText ? nil : KeyboardShortcut(.rightArrow, modifiers: []))
             .help(L10n.tr("5초 앞으로 (→)"))
             .accessibilityLabel(L10n.tr("5초 앞으로"))
 
@@ -816,6 +823,40 @@ struct TranscriptView: View {
     private var isTypingText: Bool {
         isTitleFocused || editingSegmentID != nil || isReplacing || isFindingInTranscript
             || isAddingTag
+    }
+
+    /// Installs a responder-aware keyDown monitor for Space / ← / → playback shortcuts.
+    ///
+    /// SwiftUI's bare `.keyboardShortcut(.space, modifiers: [])` fires even when the user is
+    /// typing inside sibling views (`IntelligencePanel`'s memo/AI prompt, sidebar search, or
+    /// speaker name fields). Inspecting `NSApp.keyWindow?.firstResponder` dynamically at key-press
+    /// time ensures text entry anywhere in the window is never hijacked by playback controls.
+    private func installPlaybackKeyMonitor() {
+        playbackKeyMonitor.start { keyCode, modifiers in
+            guard player.track != nil, player.duration > 0 else { return false }
+            guard let keyWindow = NSApp.keyWindow, keyWindow.attachedSheet == nil else {
+                return false
+            }
+            guard modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                return false
+            }
+            if isTypingText || PlaybackKeyMonitor.isTextInputResponder(keyWindow.firstResponder) {
+                return false
+            }
+            switch keyCode {
+            case 49:  // Space
+                player.toggle()
+                return true
+            case 123:  // Left Arrow
+                player.seekRelative(-5)
+                return true
+            case 124:  // Right Arrow
+                player.seekRelative(5)
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     private var inTranscriptMatchIDs: [UUID] {
@@ -2910,6 +2951,48 @@ extension HighlightColor {
         case .green: return .green
         case .blue: return .blue
         case .pink: return .pink
+        }
+    }
+}
+
+// MARK: - Responder-Aware Playback Key Monitor
+
+/// Manages a local `.keyDown` `NSEvent` monitor for modifier-free playback keys (Space / ← / →)
+/// while automatically yielding whenever any text control across the window has focus.
+@MainActor
+private final class PlaybackKeyMonitor {
+    private nonisolated(unsafe) var monitorToken: Any?
+
+    func start(handler: @escaping @MainActor (UInt16, NSEvent.ModifierFlags) -> Bool) {
+        stop()
+        monitorToken = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let keyCode = event.keyCode
+            let modifiers = event.modifierFlags
+            let consumed = MainActor.assumeIsolated {
+                handler(keyCode, modifiers)
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    func stop() {
+        if let token = monitorToken {
+            NSEvent.removeMonitor(token)
+            monitorToken = nil
+        }
+    }
+
+    static func isTextInputResponder(_ responder: NSResponder?) -> Bool {
+        guard let responder else { return false }
+        if responder is NSText || responder is NSTextField || responder is NSComboBox {
+            return true
+        }
+        return false
+    }
+
+    deinit {
+        if let token = monitorToken {
+            NSEvent.removeMonitor(token)
         }
     }
 }

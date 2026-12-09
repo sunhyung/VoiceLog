@@ -113,10 +113,10 @@ struct AppCommands: Commands {
 
             Button(L10n.tr("녹음 삭제")) {
                 guard let recording = model.selectedRecording else { return }
-                Task { await model.delete(recording) }
+                windowState?.pendingDeleteRecording = recording
             }
             .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(model.selectedRecording == nil || model.phase.isBusy)
+            .disabled(model.selectedRecording == nil || model.phase.isBusy || windowState == nil)
         }
 
         CommandGroup(after: .sidebar) {
@@ -133,6 +133,17 @@ struct AppCommands: Commands {
                 showsAIPanel.toggle()
             }
             .keyboardShortcut("a", modifiers: [.control, .command])
+
+            Button(
+                (windowState?.isFocusMode ?? false)
+                    ? L10n.tr("focusMode.exit") : L10n.tr("focusMode.enter")
+            ) {
+                windowState?.toggleFocusMode(showsAIPanel: $showsAIPanel)
+            }
+            .keyboardShortcut("d", modifiers: [.control, .command])
+            .disabled(windowState == nil)
+
+            Divider()
 
             Button(L10n.tr("전체 회의에 질문하기…")) {
                 windowState?.isShowingCrossMeetingAsk = true
@@ -152,21 +163,10 @@ struct AppCommands: Commands {
             .keyboardShortcut("w", modifiers: [.command, .shift])
             .disabled(windowState == nil)
 
-            Button(
-                (windowState?.isFocusMode ?? false)
-                    ? L10n.tr("focusMode.exit") : L10n.tr("focusMode.enter")
-            ) {
-                windowState?.toggleFocusMode(showsAIPanel: $showsAIPanel)
-            }
-            .keyboardShortcut("d", modifiers: [.control, .command])
-            .disabled(windowState == nil)
-
             Divider()
-        }
 
-        // Reader zoom for the transcript, browser-style. The same steps live in the
-        // transcript toolbar; the menu is what advertises the shortcuts.
-        CommandMenu(L10n.tr("보기")) {
+            // Reader zoom for the transcript, browser-style — integrated inside macOS's native
+            // View menu rather than spawning a second duplicate "보기/View" top-level menu.
             Button(L10n.tr("텍스트 크게")) {
                 model.transcriptTextSize += 1
             }
@@ -180,13 +180,13 @@ struct AppCommands: Commands {
             .keyboardShortcut("-", modifiers: .command)
             .disabled(model.transcriptTextSize <= 0)
 
-            Divider()
-
             Button(L10n.tr("실제 크기")) {
                 model.transcriptTextSize = RecorderViewModel.defaultTextSize
             }
             .keyboardShortcut("0", modifiers: .command)
             .disabled(model.transcriptTextSize == RecorderViewModel.defaultTextSize)
+
+            Divider()
         }
     }
 }

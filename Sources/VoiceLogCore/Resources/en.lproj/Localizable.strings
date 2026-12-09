@@ -930,3 +930,7 @@
 "dictation.engine.followApp.summary" = "Uses the app's active meeting transcription engine (Whisper, Apple, or Parakeet).";
 "dictation.engine.cohere2Nano.summary" = "450M Core ML (~505 MB). Runs ultra-fast on the Neural Engine with built-in filler removal.";
 "dictation.engine.cohere2.summary" = "2B FP16 Core ML (~4 GB). Highest multilingual and code-switching accuracy.";
+
+/* Single-Recording Delete Confirmation */
+"recording.delete.confirmTitle" = "Delete “%@”?";
+"recording.delete.confirmMessage" = "The audio files, transcript, and AI notes will be permanently deleted. This cannot be undone.";
