@@ -914,3 +914,19 @@
 "focusMode.enter" = "집중 읽기 모드";
 "focusMode.exit" = "집중 읽기 모드 종료";
 "focusMode.help" = "사이드바와 AI 패널을 한 번에 접고 전사문에 집중합니다 (⌃⌘D)";
+
+/* Cohere Transcribe 2 & Dictation Engine */
+"cohere.style.clean" = "깔끔하게 (군더더기 제거)";
+"cohere.style.verbatim" = "말한 그대로 (원문 유지)";
+"cohere.style.label" = "전사 스타일";
+"cohere.model.downloading" = "Cohere 모델 다운로드·준비 중…";
+"cohere.model.ready" = "모델 준비됨 (로컬 캐시)";
+"cohere.model.needsDownload" = "첫 사용 시 약 %d MB 다운로드 필요";
+"cohere.model.downloadButton" = "모델 미리 다운로드";
+"dictation.engine.label" = "받아쓰기 엔진";
+"dictation.engine.followApp" = "회의 전사 엔진과 동일";
+"dictation.engine.cohere2Nano" = "Cohere Transcribe 2 Nano (초고속)";
+"dictation.engine.cohere2" = "Cohere Transcribe 2 (2B · 최고 정확도)";
+"dictation.engine.followApp.summary" = "기본 회의 전사 엔진(Whisper · Apple · Parakeet)을 그대로 사용합니다.";
+"dictation.engine.cohere2Nano.summary" = "450M Core ML(약 505 MB). Neural Engine에서 초고속으로 동작하며 군더더기 제거 모드를 지원합니다.";
+"dictation.engine.cohere2.summary" = "2B FP16 Core ML(약 4 GB). 한국어 및 한영 혼용 정확도가 가장 높습니다.";

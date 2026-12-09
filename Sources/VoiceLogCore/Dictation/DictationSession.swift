@@ -43,6 +43,42 @@ public enum TextInsertionMethod: String, Codable, Sendable, CaseIterable, Identi
     }
 }
 
+/// Which local ASR engine powers system-wide F5 dictation.
+public enum DictationEngine: String, Codable, Sendable, CaseIterable, Identifiable {
+    /// Follow the main app's meeting transcription engine (Whisper / Apple / Parakeet).
+    case followApp
+    /// Cohere Transcribe 2.0 Nano (450M, ~505 MB): ultra-fast (~70 ms/window) ANE dictation.
+    case cohere2Nano
+    /// Cohere Transcribe 2.0 (2B, ~4 GB FP16): highest multilingual & code-switching accuracy.
+    case cohere2
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .followApp: return L10n.tr("dictation.engine.followApp")
+        case .cohere2Nano: return L10n.tr("dictation.engine.cohere2Nano")
+        case .cohere2: return L10n.tr("dictation.engine.cohere2")
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .followApp: return L10n.tr("dictation.engine.followApp.summary")
+        case .cohere2Nano: return L10n.tr("dictation.engine.cohere2Nano.summary")
+        case .cohere2: return L10n.tr("dictation.engine.cohere2.summary")
+        }
+    }
+
+    public var cohereVariant: CohereModelVariant? {
+        switch self {
+        case .followApp: return nil
+        case .cohere2Nano: return .transcribe2Nano
+        case .cohere2: return .transcribe2
+        }
+    }
+}
+
 /// What the user configures before dictation can run.
 public struct DictationSettings: Codable, Sendable, Equatable {
     /// Virtual key code of the hotkey. Defaults to F5, the key macOS itself uses for dictation.
@@ -54,19 +90,27 @@ public struct DictationSettings: Codable, Sendable, Equatable {
     public var restoresPasteboard: Bool
     /// BCP-47 identifier to dictate in, or empty to follow the app's transcription language.
     public var localeIdentifier: String
+    /// Local ASR backend used for F5 dictation.
+    public var engine: DictationEngine
+    /// Clean (filler-free) vs verbatim style when using a Cohere Transcribe 2 engine.
+    public var cohereStyle: CohereTranscriptStyle
 
     public init(
         keyCode: UInt16 = 96,  // F5
         modifiers: UInt = 0,
         insertionMethod: TextInsertionMethod = .clipboard,
         restoresPasteboard: Bool = true,
-        localeIdentifier: String = ""
+        localeIdentifier: String = "",
+        engine: DictationEngine = .followApp,
+        cohereStyle: CohereTranscriptStyle = .clean
     ) {
         self.keyCode = keyCode
         self.modifiers = modifiers
         self.insertionMethod = insertionMethod
         self.restoresPasteboard = restoresPasteboard
         self.localeIdentifier = localeIdentifier
+        self.engine = engine
+        self.cohereStyle = cohereStyle
     }
 
     /// Decodes leniently, so settings written by an older build still load rather than silently
@@ -85,6 +129,11 @@ public struct DictationSettings: Codable, Sendable, Equatable {
             try container.decodeIfPresent(Bool.self, forKey: .restoresPasteboard) ?? true
         localeIdentifier =
             try container.decodeIfPresent(String.self, forKey: .localeIdentifier) ?? ""
+        engine =
+            try container.decodeIfPresent(DictationEngine.self, forKey: .engine) ?? .followApp
+        cohereStyle =
+            try container.decodeIfPresent(CohereTranscriptStyle.self, forKey: .cohereStyle)
+            ?? .clean
     }
 }
 

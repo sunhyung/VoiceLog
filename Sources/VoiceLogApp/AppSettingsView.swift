@@ -480,6 +480,60 @@ struct AppSettingsView: View {
                 Toggle(L10n.tr("F5 단축키로 받아쓰기 사용"), isOn: $dictation.isEnabled)
 
                 if dictation.isEnabled {
+                    Picker(L10n.tr("dictation.engine.label"), selection: $dictation.settings.engine) {
+                        ForEach(DictationEngine.allCases) { engine in
+                            Text(engine.displayName).tag(engine)
+                        }
+                    }
+                    Text(dictation.settings.engine.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if let variant = dictation.settings.engine.cohereVariant {
+                        Picker(
+                            L10n.tr("cohere.style.label"),
+                            selection: $dictation.settings.cohereStyle
+                        ) {
+                            ForEach(CohereTranscriptStyle.allCases) { style in
+                                Text(style.displayName).tag(style)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            if dictation.isPreparingModel {
+                                ProgressView().controlSize(.small)
+                                Text(L10n.tr("cohere.model.downloading"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else if dictation.isSelectedModelDownloaded {
+                                Label(
+                                    L10n.tr("cohere.model.ready"),
+                                    systemImage: "checkmark.circle.fill"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                            } else {
+                                Label(
+                                    L10n.tr("cohere.model.needsDownload", variant.estimatedDownloadMB),
+                                    systemImage: "arrow.down.circle"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                Spacer()
+                                Button(L10n.tr("cohere.model.downloadButton")) {
+                                    Task { await dictation.prepareSelectedModel() }
+                                }
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+
+                    if let dictationError = dictation.lastError {
+                        Label(dictationError, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+
                     Picker(L10n.tr("입력 방식"), selection: $dictation.settings.insertionMethod) {
                         ForEach(TextInsertionMethod.allCases) { method in
                             Text(method.displayName).tag(method)

@@ -14,7 +14,8 @@ func usage() -> Never {
     print(
         """
         usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
-                             [--engine apple|whisperLargeV3|parakeetV3]
+                             [--engine apple|whisperLargeV3|parakeetV3|cohere2Nano|cohere2|cohere]
+                             [--cohere-mode clean|verbatim] [--cohere-auto-lang]
                voicelog-eval --url <링크> [locale] [나머지 플래그 동일]
 
           --url         파일 대신 yt-dlp 로 링크에서 받아 그대로 처리한다. 앱의
@@ -23,14 +24,16 @@ func usage() -> Never {
                         (brew install yt-dlp). --url 을 쓰면 파일 인자가 없으므로
                         locale 이 첫 번째 위치 인자가 된다.
 
-          (default)     compare every transcription engine on the same audio
+          (default)     compare Whisper, Apple, and Parakeet on the same audio
           --in-person   run the file through MeetingProcessor as a shared-room
                         microphone track, exactly as the app does for a
                         face-to-face meeting
-          --engine      use only this engine. Without it the comparison runs
-                        them all, and --in-person uses the app's default.
-                        Worth narrowing when the question is about one engine:
-                        the others cost minutes and a model download each.
+          --engine      use only this engine. Supports `apple`, `whisperLargeV3`,
+                        `parakeetV3`, `cohere2Nano` (~505 MB), `cohere2` (~4 GB FP16),
+                        or `cohere` (both Cohere 2 variants).
+          --cohere-mode Cohere Transcribe 2 출력 스타일 (`verbatim` 기본값, 또는 `clean`).
+          --cohere-auto-lang
+                        Cohere Transcribe 2 언어 힌트를 생략하고 자동 언어 감지(<|unklang|>) 사용.
           --attribution 전사문 대신 화자 배정 리포트를 낸다. 문장을 자르고 지나간
                         화자 전환을 세고 그 자리를 보여준다. 설정을 바꿔 가며
                         비교할 때, 그리고 라이브러리를 올린 뒤 실제로 좋아졌는지
@@ -39,21 +42,14 @@ func usage() -> Never {
                         toward, e.g. --vocabulary "온보딩,서준혁". Run the same
                         audio with and without it to see what it changes.
 
-        화자분리 손잡이 (오프라인 파이프라인 기준, 실측 결과를 함께 적는다):
+        화자분리 손잡이 (FluidAudio 0.18.6+ / #802 오프라인 파이프라인 기준):
 
-          --speakers N        참석자 수를 고정한다. 7을 주면 7명이 나온다.
-          --max-speakers N    상한이 아니라 목표치다. 10을 주면 정확히 10명이
-                              나오므로 넉넉히 걸어 두는 용도로는 못 쓴다.
-          --min-speakers N    해석은 되지만 강제되지 않는다. 2·3·5 어느 값도
-                              아무것도 안 준 것과 같은 결과였다. 효과 없음.
-          --diar-threshold X  거리가 아니라 코사인 유사도다. 높을수록 합치기
-                              어려워져 화자가 늘어난다 — 이름과 반대 방향이니
-                              주의. 63.7분 7화자 회의 실측:
-                                ~0.65  1명   (기본값 0.6이 여기 있다)
-                                 0.68  3명
-                              0.72~0.80  6명
-                                ~0.85  5명
-                                0.90~  4명 (1.0에서 클램프되어 더 안 바뀐다)
+          --speakers N        참석자 수를 고정한다.
+          --min-speakers N    화자 수 하한 (0.18.6+에서 정상 적용).
+          --max-speakers N    화자 수 상한 (0.18.6+에서 정상 적용).
+          --diar-threshold X  유클리드 거리 덴드로그램 컷 (#802 이후).
+                              클수록 더 많이 병합되어 화자 수가 줄어든다.
+                              비워두면 FluidAudio 기본값을 사용한다.
           --min-seg X         임베딩에 쓸 최소 구간 길이.
           --fa X / --fb X     VBx warm-start. 실제로 VBx까지 전달된다.
         """)
@@ -69,8 +65,8 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 /// `whisperLargeV3` as the locale and failed with "whisperlargev3 언어를 지원하지 않습니다".
 /// The locale is documented as optional, so following the usage text was enough to hit it.
 let valueTakingFlags: Set<String> = [
-    "--url", "--engine", "--vocabulary", "--speakers", "--min-speakers", "--max-speakers",
-    "--diar-threshold", "--min-seg", "--fa", "--fb",
+    "--url", "--engine", "--cohere-mode", "--vocabulary", "--speakers", "--min-speakers",
+    "--max-speakers", "--diar-threshold", "--min-seg", "--fa", "--fb",
 ]
 
 let positional: [String] = {
@@ -169,17 +165,54 @@ let diarizationThreshold: Double? = {
     return Double(arguments[index + 1])
 }()
 
-/// The engine named by `--engine`, or `nil` to use every one of them.
-let selectedEngine: TranscriptionEngine? = {
-    guard let index = arguments.firstIndex(of: "--engine") else { return nil }
+let cohereAutoLang = arguments.contains("--cohere-auto-lang")
+
+let cohereStyle: CohereTranscriptStyle = {
+    guard let index = arguments.firstIndex(of: "--cohere-mode") else { return .verbatim }
     guard index + 1 < arguments.count,
-        let engine = TranscriptionEngine(rawValue: arguments[index + 1])
+        let parsed = CohereTranscriptStyle(rawValue: arguments[index + 1].lowercased())
     else {
-        let names = TranscriptionEngine.allCases.map(\.rawValue).joined(separator: ", ")
+        print("✗ --cohere-mode 뒤에는 clean 또는 verbatim 이 와야 합니다.")
+        exit(2)
+    }
+    return parsed
+}()
+
+enum EvalEngineSelection {
+    case allMeetingEngines
+    case meeting(TranscriptionEngine)
+    case cohere([CohereModelVariant])
+}
+
+let engineSelection: EvalEngineSelection = {
+    guard let index = arguments.firstIndex(of: "--engine") else { return .allMeetingEngines }
+    guard index + 1 < arguments.count else {
+        print("✗ --engine 값이 필요합니다.")
+        exit(2)
+    }
+    let raw = arguments[index + 1]
+    if let engine = TranscriptionEngine(rawValue: raw) {
+        return .meeting(engine)
+    }
+    switch raw {
+    case "cohere2Nano", "cohere-2-nano", "2.0-nano":
+        return .cohere([.transcribe2Nano])
+    case "cohere2", "cohere-2", "2.0":
+        return .cohere([.transcribe2])
+    case "cohere":
+        return .cohere([.transcribe2Nano, .transcribe2])
+    default:
+        let names =
+            (TranscriptionEngine.allCases.map(\.rawValue) + ["cohere2Nano", "cohere2", "cohere"])
+            .joined(separator: ", ")
         print("✗ --engine 뒤에는 다음 중 하나가 와야 합니다: \(names)")
         exit(2)
     }
-    return engine
+}()
+
+let selectedEngine: TranscriptionEngine? = {
+    if case .meeting(let engine) = engineSelection { return engine }
+    return nil
 }()
 
 /// Last percentage printed, behind a lock.
@@ -331,23 +364,17 @@ if inPersonMode {
     exit(0)
 }
 
-// MARK: - Diarization, run once and shared by both engines
+// MARK: - Diarization, run once and shared by meeting engines
+
+let runsCohereOnly: Bool = {
+    if case .cohere = engineSelection { return true }
+    return false
+}()
 
 var spans: [DiarizedSpan] = []
-if !skipsDiarization {
+if !skipsDiarization && !runsCohereOnly {
     let start = Date()
-    print("\n▸ 화자분리 (FluidAudio / pyannote community-1)")
-
-    // Said before the run, not after. The knob is accepted by the library and changes nothing,
-    // so a sweep over it produces a column of identical numbers that reads like a finding —
-    // "the minimum does not matter here" — rather than like a bound that is never enforced.
-    if minSpeakers != nil, expectedSpeakers == nil {
-        print(
-            """
-              ⚠︎ --min-speakers 는 해석되지만 강제되지 않는다. 하한을 올려도 화자 수가
-                따라 오르지 않는다 (2·3·5 실측 동일). 수를 강제하려면 --speakers 를 쓴다.
-            """)
-    }
+    print("\n▸ 화자분리 (FluidAudio 0.18.6+ / pyannote community-1)")
     do {
         spans = try await DiarizationEngine(
             expectedSpeakers: expectedSpeakers,
@@ -366,6 +393,44 @@ if !skipsDiarization {
     } catch {
         print("  ✗ 실패: \(error.localizedDescription)")
     }
+}
+
+// MARK: - Cohere Transcribe 2 evaluation path
+
+if case .cohere(let variants) = engineSelection {
+    for variant in variants {
+        print("\n" + String(repeating: "-", count: 72))
+        print(
+            "▸ \(variant.displayName) (mode=\(cohereStyle.rawValue), lang=\(cohereAutoLang ? "auto" : localeIdentifier))"
+        )
+        let transcriber = CohereTranscriber(variant: variant)
+        let prepStart = Date()
+        do {
+            try await transcriber.prepare()
+            let prepared = elapsed(since: prepStart)
+
+            let output = try await transcriber.transcribeText(
+                fileURL: fileURL,
+                locale: cohereAutoLang ? nil : locale,
+                style: cohereStyle,
+                autoDetectLanguage: cohereAutoLang)
+            let finalText = VocabularyCorrection.apply(to: output.text, vocabulary: vocabulary)
+            let wordCount = finalText.split(whereSeparator: { $0.isWhitespace }).count
+            let rtf = String(format: "%.1fx", output.realTimeFactor)
+            let enc = String(format: "%.2f", output.encoderSeconds)
+            let dec = String(format: "%.2f", output.decoderSeconds)
+            let tot = String(format: "%.2f", output.totalSeconds)
+            print(
+                "  모델 준비 \(prepared) · 전사 \(tot)초 (enc \(enc)s / dec \(dec)s · \(rtf) 실시간) · 단어 \(wordCount)개 · cappedWindows \(output.cappedWindows)"
+            )
+            print("")
+            print("  \(finalText)")
+        } catch {
+            print("  ✗ 실패: \(error.localizedDescription)")
+        }
+    }
+    print("\n" + String(repeating: "=", count: 72))
+    exit(0)
 }
 
 // MARK: - Each engine over the same audio

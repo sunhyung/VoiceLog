@@ -55,6 +55,32 @@ final class DictationController {
     /// visibly happens in that mode, and silence would read as the dictation having failed.
     var clipboardNotice: String?
 
+    /// True while downloading/compiling a dedicated dictation model (e.g. Cohere Transcribe 2 Nano).
+    private(set) var isPreparingModel = false
+
+    /// Incremented after a model download succeeds so Settings refreshes its cached-status badge.
+    private(set) var modelCacheRevision = 0
+
+    var isSelectedModelDownloaded: Bool {
+        _ = modelCacheRevision
+        guard let variant = settings.engine.cohereVariant else { return true }
+        return CohereTranscriber.isModelDownloaded(for: variant)
+    }
+
+    func prepareSelectedModel() async {
+        guard let variant = settings.engine.cohereVariant, !isPreparingModel else { return }
+        isPreparingModel = true
+        lastError = nil
+        defer { isPreparingModel = false }
+        do {
+            try await CohereTranscriber(variant: variant).prepare()
+            modelCacheRevision += 1
+        } catch {
+            lastError = error.localizedDescription
+            log.error("Cohere dictation model prepare failed: \(error.localizedDescription)")
+        }
+    }
+
     private var hotKeyRef: EventHotKeyRef?
     private var handlerRef: EventHandlerRef?
     private var captureSession: CaptureSession?
@@ -251,13 +277,26 @@ final class DictationController {
             let (engine, appLocale, vocabulary) = engineProvider()
             let identifier =
                 settings.localeIdentifier.isEmpty ? appLocale : settings.localeIdentifier
-            let prompt = VocabularyPrompt.text(for: vocabulary.phrases)
-            let words = VocabularyCorrection.apply(
-                try await engine.makeTranscriber().transcribe(
-                    fileURL: audioURL, locale: Locale(identifier: identifier), prompt: prompt),
-                vocabulary: vocabulary)
+            let targetLocale = Locale(identifier: identifier)
 
-            guard let text = DictationText.prepared(words.map(\.text).joined()) else {
+            let rawText: String
+            if let variant = settings.engine.cohereVariant {
+                let output = try await CohereTranscriber(variant: variant).transcribeText(
+                    fileURL: audioURL,
+                    locale: targetLocale,
+                    style: settings.cohereStyle)
+                modelCacheRevision += 1
+                rawText = VocabularyCorrection.apply(to: output.text, vocabulary: vocabulary)
+            } else {
+                let prompt = VocabularyPrompt.text(for: vocabulary.phrases)
+                let words = VocabularyCorrection.apply(
+                    try await engine.makeTranscriber().transcribe(
+                        fileURL: audioURL, locale: targetLocale, prompt: prompt),
+                    vocabulary: vocabulary)
+                rawText = words.map(\.text).joined()
+            }
+
+            guard let text = DictationText.prepared(rawText) else {
                 // Nothing was said. Inserting an empty string would still replace whatever the
                 // user had selected, so this stops here.
                 session.finish()

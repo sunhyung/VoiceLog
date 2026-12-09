@@ -914,3 +914,19 @@
 "focusMode.enter" = "Focus Reading Mode";
 "focusMode.exit" = "Exit Focus Reading Mode";
 "focusMode.help" = "Collapse sidebar and AI panel simultaneously to focus on the transcript (⌃⌘D)";
+
+/* Cohere Transcribe 2 & Dictation Engine */
+"cohere.style.clean" = "Clean (remove fillers)";
+"cohere.style.verbatim" = "Verbatim (as spoken)";
+"cohere.style.label" = "Transcript Style";
+"cohere.model.downloading" = "Downloading & preparing Cohere model…";
+"cohere.model.ready" = "Model ready (cached locally)";
+"cohere.model.needsDownload" = "Requires ~%d MB download on first use";
+"cohere.model.downloadButton" = "Download Model Now";
+"dictation.engine.label" = "Dictation Engine";
+"dictation.engine.followApp" = "Same as Meeting Engine";
+"dictation.engine.cohere2Nano" = "Cohere Transcribe 2 Nano (Ultra-Fast)";
+"dictation.engine.cohere2" = "Cohere Transcribe 2 (2B · Highest Accuracy)";
+"dictation.engine.followApp.summary" = "Uses the app's active meeting transcription engine (Whisper, Apple, or Parakeet).";
+"dictation.engine.cohere2Nano.summary" = "450M Core ML (~505 MB). Runs ultra-fast on the Neural Engine with built-in filler removal.";
+"dictation.engine.cohere2.summary" = "2B FP16 Core ML (~4 GB). Highest multilingual and code-switching accuracy.";

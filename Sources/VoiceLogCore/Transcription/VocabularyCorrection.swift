@@ -51,6 +51,24 @@ public enum VocabularyCorrection {
         return applyFuzzyMatching(wordsAfterReplacements, phrases: vocabulary.phrases)
     }
 
+    /// Applies the exact same 2-stage vocabulary correction to plain text (e.g. Cohere Transcribe 2
+    /// dictation output that does not carry word timestamps).
+    public static func apply(to text: String, vocabulary: Vocabulary) -> String {
+        guard !vocabulary.isEmpty else { return text }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return text }
+
+        let parts = trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        guard !parts.isEmpty else { return text }
+        let synthetic: [TimedWord] = parts.enumerated().map { index, word in
+            let start = Double(index) * 0.1
+            return TimedWord(
+                text: index == 0 ? word : " " + word,
+                range: TimeRange(start: start, end: start + 0.1))
+        }
+        return apply(synthetic, vocabulary: vocabulary).map(\.text).joined()
+    }
+
     /// Rewrites explicit misrecognition patterns (e.g. "기톱" -> "GitHub", "피아을" -> "PR").
     public static func applyReplacements(
         _ words: [TimedWord],

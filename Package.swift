@@ -16,19 +16,10 @@ let package = Package(
         .executable(name: "voicelog-mcp", targets: ["VoiceLogMCP"]),
     ],
     dependencies: [
-        // Diarization, and the Parakeet engine alongside it.
-        //
-        // - Important: Pinned exactly, which is unusual here and deliberate. The next release
-        //   will carry FluidInference/FluidAudio#802, and that changes what
-        //   `clustering.threshold` *means* — from a cosine similarity to a Euclidean distance,
-        //   reversing its direction — with no compile error to catch it. A routine
-        //   `swift package update` would have picked it up silently and quietly changed how
-        //   every recording is split into speakers.
-        //
-        //   #802 merged on 2026-08-19 and is not in a release yet, so this pin costs nothing
-        //   today. Lift it deliberately, after reading the upgrade checklist on
-        //   ``DiarizationEngine`` and re-running the two measurements it names.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.15.5"),
+        // Diarization, Parakeet v3, and Cohere Transcribe 2 / 2 Nano (Core ML / ANE).
+        // FluidAudio 0.18.6+ includes #802 (Euclidean clustering threshold + working auto
+        // speaker count and min/max bounds) and native Cohere Transcribe 2.0 / 2.0 Nano support.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.6"),
         // WhisperKit — Whisper large-v3 on Core ML, offered alongside Apple's recognizer
         // because Whisper tends to handle Korean/English code-switching better.
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0"),
