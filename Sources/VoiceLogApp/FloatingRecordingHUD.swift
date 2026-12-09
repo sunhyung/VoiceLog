@@ -20,9 +20,13 @@ final class FloatingHUDController {
 
     private weak var model: RecorderViewModel?
     private var panel: NSPanel?
+    private var moveObserver: NSObjectProtocol?
     private var isRecording = false
 
     private static let enabledKey = "VoiceLog.floatingHUDEnabled"
+    private static let originXKey = "VoiceLog.floatingHUDOriginX"
+    private static let originYKey = "VoiceLog.floatingHUDOriginY"
+    private static let hasSavedOriginKey = "VoiceLog.floatingHUDHasSavedOrigin"
 
     init(model: RecorderViewModel) {
         self.model = model
@@ -56,6 +60,8 @@ final class FloatingHUDController {
                 break
             }
         }
+        .id(model.appLanguage)
+        .environment(\.locale, model.appLanguage.effectiveLocale)
         let hosting = NSHostingView(rootView: contentView)
         hosting.translatesAutoresizingMaskIntoConstraints = false
         let fitting = hosting.fittingSize
@@ -63,15 +69,7 @@ final class FloatingHUDController {
             width: max(300, fitting.width),
             height: max(42, fitting.height))
 
-        let origin: NSPoint
-        if let screen = NSScreen.main ?? NSScreen.screens.first {
-            let visible = screen.visibleFrame
-            origin = NSPoint(
-                x: visible.midX - size.width / 2,
-                y: visible.maxY - size.height - 14)
-        } else {
-            origin = NSPoint(x: 400, y: 700)
-        }
+        let origin = resolvedOrigin(for: size)
 
         let panel = NSPanel(
             contentRect: NSRect(origin: origin, size: size),
@@ -89,11 +87,60 @@ final class FloatingHUDController {
         panel.contentView = hosting
         panel.orderFrontRegardless()
         self.panel = panel
+
+        moveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: panel,
+            queue: .main
+        ) { [weak panel] _ in
+            MainActor.assumeIsolated {
+                guard let frame = panel?.frame else { return }
+                Self.saveOrigin(frame.origin)
+            }
+        }
     }
 
     private func hidePanel() {
+        if let frame = panel?.frame {
+            Self.saveOrigin(frame.origin)
+        }
+        if let moveObserver {
+            NotificationCenter.default.removeObserver(moveObserver)
+            self.moveObserver = nil
+        }
         panel?.orderOut(nil)
         panel = nil
+    }
+
+    private func resolvedOrigin(for size: NSSize) -> NSPoint {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: Self.hasSavedOriginKey) {
+            let saved = NSPoint(
+                x: defaults.double(forKey: Self.originXKey),
+                y: defaults.double(forKey: Self.originYKey))
+            let candidate = NSRect(origin: saved, size: size)
+            if let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(candidate) })
+            {
+                let visible = screen.visibleFrame
+                let clampedX = min(max(saved.x, visible.minX), max(visible.minX, visible.maxX - size.width))
+                let clampedY = min(max(saved.y, visible.minY), max(visible.minY, visible.maxY - size.height))
+                return NSPoint(x: clampedX, y: clampedY)
+            }
+        }
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            return NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.maxY - size.height - 14)
+        }
+        return NSPoint(x: 400, y: 700)
+    }
+
+    private static func saveOrigin(_ origin: NSPoint) {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: hasSavedOriginKey)
+        defaults.set(origin.x, forKey: originXKey)
+        defaults.set(origin.y, forKey: originYKey)
     }
 }
 

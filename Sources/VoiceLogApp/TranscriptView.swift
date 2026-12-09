@@ -19,6 +19,10 @@ struct TranscriptView: View {
     /// Remembered across launches: whether the AI pane is wanted is a working preference, not
     /// a property of any one recording.
     @AppStorage("VoiceLog.showAIPanel") private var showsAIPanel = true
+    @AppStorage("VoiceLog.aiPanelWidth") private var aiPanelWidth: Double = 340
+    @State private var aiPanelDragStartWidth: Double?
+    @State private var selectedTranslationID: String?
+    @State private var showsOriginalWithTranslation = true
     /// Which segment, if any, is open for editing, and whether the title field has focus.
     ///
     /// Both are tracked only so the space bar can stop being a play/pause shortcut while text is
@@ -98,13 +102,21 @@ struct TranscriptView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if showsAIPanel {
-                Divider()
+                aiPanelResizeHandle
                 IntelligencePanel(
                     model: model,
                     intelligence: intelligence,
                     recording: recording,
+                    width: CGFloat(min(540, max(280, aiPanelWidth))),
+                    activeTranslationID: activeTranslation?.languageIdentifier,
                     onSeekToTimestamp: { seconds in
                         Task { await jumpToTimestamp(seconds) }
+                    },
+                    onSelectTranslation: { langID in
+                        selectedTranslationID = langID
+                    },
+                    onToast: { message in
+                        windowState.showToast(message, systemImage: "checklist.checked", tint: .green)
                     })
             }
         }
@@ -341,6 +353,7 @@ struct TranscriptView: View {
             draftTitle = recording.title
             showsHighlightsOnly = false
             filteredSpeakerID = nil
+            selectedTranslationID = nil
             closeFindBar()
             focusedSuspect = nil
             player.stop()
@@ -524,6 +537,11 @@ struct TranscriptView: View {
                     .popover(isPresented: $isShowingInsights, arrowEdge: .bottom) {
                         meetingInsightsPopover
                     }
+                }
+
+                if let translations = recording.translations, !translations.isEmpty {
+                    Text("·")
+                    translationViewMenu(translations)
                 }
             }
             .font(.callout)
@@ -902,8 +920,15 @@ struct TranscriptView: View {
     private var inTranscriptMatchIDs: [UUID] {
         let q = inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
+        let translation = activeTranslation
         return recording.segments.compactMap { seg in
-            seg.text.localizedCaseInsensitiveContains(q) ? seg.id : nil
+            if seg.text.localizedCaseInsensitiveContains(q) { return seg.id }
+            if let tr = translation, tr.hasText(for: seg),
+                tr.text(for: seg).localizedCaseInsensitiveContains(q)
+            {
+                return seg.id
+            }
+            return nil
         }
     }
 
@@ -1414,6 +1439,122 @@ struct TranscriptView: View {
         .frame(width: 270)
     }
 
+    private var activeTranslation: TranslatedTranscript? {
+        guard let selectedTranslationID else { return nil }
+        return recording.translation(for: selectedTranslationID)
+    }
+
+    private var activeHighlightQuery: String {
+        let local = inTranscriptQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !local.isEmpty { return local }
+        return model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var activeFindMatchID: UUID? {
+        let matches = inTranscriptMatchIDs
+        guard !matches.isEmpty else { return nil }
+        let idx = min(max(0, activeFindMatchIndex), matches.count - 1)
+        return matches[idx]
+    }
+
+    private var aiPanelResizeHandle: some View {
+        ZStack {
+            Rectangle()
+                .fill(Color.clear)
+                .frame(width: 6)
+            Divider()
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            if hovering {
+                NSCursor.resizeLeftRight.push()
+            } else {
+                NSCursor.pop()
+            }
+        }
+        .gesture(
+            DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { value in
+                    let start = aiPanelDragStartWidth ?? aiPanelWidth
+                    if aiPanelDragStartWidth == nil { aiPanelDragStartWidth = start }
+                    let proposed = start - value.translation.width
+                    aiPanelWidth = min(540, max(280, proposed))
+                }
+                .onEnded { _ in
+                    aiPanelDragStartWidth = nil
+                }
+        )
+    }
+
+    private func translationViewMenu(_ translations: [TranslatedTranscript]) -> some View {
+        let current = activeTranslation
+        return Menu {
+            Button {
+                selectedTranslationID = nil
+            } label: {
+                if current == nil {
+                    Label(L10n.tr("translation.view.original"), systemImage: "checkmark")
+                } else {
+                    Text(L10n.tr("translation.view.original"))
+                }
+            }
+            Divider()
+            ForEach(translations) { translation in
+                Button {
+                    selectedTranslationID = translation.languageIdentifier
+                } label: {
+                    if current?.languageIdentifier == translation.languageIdentifier {
+                        Label(translation.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(translation.displayName)
+                    }
+                }
+            }
+            if current != nil {
+                Divider()
+                Button {
+                    showsOriginalWithTranslation = true
+                } label: {
+                    if showsOriginalWithTranslation {
+                        Label(L10n.tr("translation.view.bilingual"), systemImage: "checkmark")
+                    } else {
+                        Text(L10n.tr("translation.view.bilingual"))
+                    }
+                }
+                Button {
+                    showsOriginalWithTranslation = false
+                } label: {
+                    if !showsOriginalWithTranslation {
+                        Label(L10n.tr("translation.view.only"), systemImage: "checkmark")
+                    } else {
+                        Text(L10n.tr("translation.view.only"))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "character.bubble")
+                    .font(.caption)
+                Text(current?.displayName ?? L10n.tr("translation.view.original"))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            }
+            .foregroundStyle(current != nil ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(
+                current != nil
+                    ? AnyShapeStyle(Color.accentColor.opacity(0.14))
+                    : AnyShapeStyle(.quaternary.opacity(0.45)),
+                in: .capsule)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.tr("translation.view.help"))
+    }
+
     // MARK: - Transcript
 
     @ViewBuilder
@@ -1740,6 +1881,10 @@ struct TranscriptView: View {
             }
             : nil
 
+        let translatedLine: String? = activeTranslation.flatMap { tr in
+            tr.hasText(for: segment) ? tr.text(for: segment) : nil
+        }
+
         return SegmentRow(
             segment: segment,
             speaker: recording.speaker(withID: segment.speakerID),
@@ -1747,6 +1892,10 @@ struct TranscriptView: View {
             showsSpeaker: TranscriptGrouping.showsSpeaker(at: index, in: recording.segments),
             speakers: recording.speakers,
             isSearchHit: highlighted.contains(segment.id),
+            isActiveSearchHit: activeFindMatchID == segment.id,
+            searchQuery: activeHighlightQuery,
+            translatedText: translatedLine,
+            showsOriginalWithTranslation: showsOriginalWithTranslation,
             isPlaying: active == segment.id,
             bodyFont: transcriptBodyFont,
             onAssignSpeaker: { speakerID in
@@ -2176,6 +2325,10 @@ private struct SegmentRow: View {
     /// Everyone in this recording, so a line can be handed to one of them.
     let speakers: [Speaker]
     let isSearchHit: Bool
+    let isActiveSearchHit: Bool
+    let searchQuery: String
+    let translatedText: String?
+    let showsOriginalWithTranslation: Bool
     /// True while the audio for this segment is the audio being heard.
     let isPlaying: Bool
     /// Reader size from the toolbar / View menu. Applied to the sentence and its editor;
@@ -2210,11 +2363,42 @@ private struct SegmentRow: View {
                 // two-minute answer turns the page into a column of the same word, and the
                 // reader only needs it where it changes.
                 if showsSpeaker {
-                    Circle()
-                        .fill(SpeakerPalette.color(for: speaker?.colorIndex ?? 0))
-                        .frame(width: 9, height: 9)
-                    Text(speaker?.displayName ?? fallbackName)
-                        .font(.callout.weight(.semibold))
+                    Menu {
+                        ForEach(speakers) { candidate in
+                            Button {
+                                onAssignSpeaker(candidate.id)
+                            } label: {
+                                if candidate.id == segment.speakerID {
+                                    Label(candidate.displayName, systemImage: "checkmark")
+                                } else {
+                                    Text(candidate.displayName)
+                                }
+                            }
+                        }
+                        Divider()
+                        Button(L10n.tr("새 참석자로 지정…")) {
+                            newSpeakerDraft = ""
+                            isNamingSpeaker = true
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(SpeakerPalette.color(for: speaker?.colorIndex ?? 0))
+                                .frame(width: 9, height: 9)
+                            Text(speaker?.displayName ?? fallbackName)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            if isHovered {
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 8, weight: .semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.tr("segment.speaker.clickHelp"))
                 }
                 Button(timecode) { onPlay() }
                     .buttonStyle(.plain)
@@ -2306,21 +2490,39 @@ private struct SegmentRow: View {
                 .controlSize(.small)
                 .font(.caption)
             } else {
-                Text(segment.text)
-                    .font(bodyFont)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, isSearchHit ? 4 : 0)
-                    .background(
-                        isSearchHit ? Color.yellow.opacity(0.28) : .clear,
-                        in: .rect(cornerRadius: 4)
-                    )
-                    // On the line itself, because that is where a misattribution is spotted —
-                    // reading a sentence and knowing it was somebody else who said it.
-                    .contextMenu {
-                        segmentActionMenuItems
+                VStack(alignment: .leading, spacing: 5) {
+                    if let translatedText, !showsOriginalWithTranslation {
+                        Text(Self.highlightedText(
+                            translatedText, query: searchQuery, isActiveMatch: isActiveSearchHit))
+                            .font(bodyFont)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(Self.highlightedText(
+                            segment.text, query: searchQuery, isActiveMatch: isActiveSearchHit))
+                            .font(bodyFont)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let translatedText {
+                            Text(Self.highlightedText(
+                                translatedText, query: searchQuery, isActiveMatch: isActiveSearchHit))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.leading, 8)
+                                .overlay(alignment: .leading) {
+                                    Capsule()
+                                        .fill(Color.accentColor.opacity(0.45))
+                                        .frame(width: 2)
+                                }
+                        }
                     }
-                    .onTapGesture(count: 2) { beginEditing() }
+                }
+                .contextMenu {
+                    segmentActionMenuItems
+                }
+                .onTapGesture(count: 2) { beginEditing() }
             }
         }
         // The band marks the line being heard. It is drawn behind the whole row rather than
@@ -2330,6 +2532,13 @@ private struct SegmentRow: View {
         .background(
             rowBackgroundColor,
             in: .rect(cornerRadius: 8)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(
+                    isActiveSearchHit ? Color.orange.opacity(0.75) : Color.clear,
+                    lineWidth: 1.5
+                )
         )
         .onHover { isHovered = $0 }
         .overlay(alignment: .leading) {
@@ -2470,6 +2679,28 @@ private struct SegmentRow: View {
                 onMergeWithNext()
             }
         }
+    }
+
+    /// Highlights every case-insensitive occurrence of `query` inside `text`, distinguishing the
+    /// currently focused Find match (`⌘G` / `⇧⌘G`) in warm orange from background hits in yellow.
+    private static func highlightedText(
+        _ text: String, query: String, isActiveMatch: Bool
+    ) -> AttributedString {
+        var attributed = AttributedString(text)
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return attributed }
+
+        let tint = isActiveMatch ? Color.orange.opacity(0.45) : Color.yellow.opacity(0.38)
+        var searchStart = attributed.startIndex
+        while searchStart < attributed.endIndex,
+            let range = attributed[searchStart..<attributed.endIndex].range(
+                of: needle, options: [.caseInsensitive, .diacriticInsensitive])
+        {
+            attributed[range].backgroundColor = tint
+            attributed[range].foregroundColor = .primary
+            searchStart = range.upperBound
+        }
+        return attributed
     }
 
     private func beginEditing() {

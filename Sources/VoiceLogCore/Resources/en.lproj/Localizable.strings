@@ -951,3 +951,11 @@
 "empty.shortcut.record" = "Record";
 "empty.shortcut.bookmark" = "Bookmark";
 "empty.shortcut.askAll" = "Ask AI";
+
+/* Round 2 UX Polish (Translation Inline View & 1-Click Speaker Menu) */
+"translation.view.original" = "Original";
+"translation.view.show" = "View";
+"translation.view.bilingual" = "Original + Translation";
+"translation.view.only" = "Translation Only";
+"translation.view.help" = "Switch between original and translated transcript";
+"segment.speaker.clickHelp" = "Click to change speaker";

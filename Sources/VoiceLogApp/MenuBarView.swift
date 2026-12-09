@@ -240,6 +240,26 @@ struct MenuBarPopoverView: View {
                     }
                 }
 
+                if let warning = model.healthWarning {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: warning.systemImage)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(warning.title)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.orange)
+                            Text(warning.detail)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(7)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 7))
+                }
+
                 HStack(spacing: 8) {
                     Button {
                         Task { await model.togglePause() }
@@ -356,29 +376,10 @@ struct MenuBarPopoverView: View {
                 .foregroundStyle(.secondary)
 
             ForEach(recentRecordings) { recording in
-                Button {
+                MenuBarRecentRow(recording: recording) {
                     model.selectedRecordingID = recording.id
                     focusMainWindow()
-                } label: {
-                    HStack(spacing: 6) {
-                        if recording.pinned {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 9))
-                                .foregroundStyle(.orange)
-                        }
-                        Text(recording.title)
-                            .font(.callout)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(MenuBarLabelView.timecode(recording.duration))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -414,5 +415,40 @@ struct MenuBarPopoverView: View {
         } else {
             openWindow(id: "main")
         }
+    }
+}
+
+private struct MenuBarRecentRow: View {
+    let recording: Recording
+    let onSelect: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 6) {
+                if recording.pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.orange)
+                }
+                Text(recording.title)
+                    .font(.callout)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(MenuBarLabelView.timecode(recording.duration))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                isHovered ? Color.primary.opacity(0.08) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }

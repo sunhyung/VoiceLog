@@ -11,8 +11,16 @@ struct IntelligencePanel: View {
     @Bindable var model: RecorderViewModel
     @Bindable var intelligence: IntelligenceViewModel
     let recording: Recording
+    /// Resizable panel width supplied by `TranscriptView`.
+    var width: CGFloat = 340
+    /// Currently displayed translation language in the transcript pane, if any.
+    var activeTranslationID: String? = nil
     /// Invoked when the user clicks a `[mm:ss]` timestamp citation inside an AI note.
     var onSeekToTimestamp: ((TimeInterval) -> Void)? = nil
+    /// Invoked when the user selects a completed translation to view inline in the transcript.
+    var onSelectTranslation: ((String?) -> Void)? = nil
+    /// Routes transient completion notices to the window's unified floating toast.
+    var onToast: ((String) -> Void)? = nil
 
     private enum PanelTab: String, CaseIterable, Identifiable {
         case ai
@@ -27,7 +35,6 @@ struct IntelligencePanel: View {
     @State private var question = ""
     @State private var isShowingSettings = false
     @State private var copiedNoteID: UUID?
-    @State private var actionExtractToast: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -45,7 +52,7 @@ struct IntelligencePanel: View {
                 memoTabContent
             }
         }
-        .frame(width: 340)
+        .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .background(.background.secondary)
         .onAppear {
@@ -297,11 +304,6 @@ struct IntelligencePanel: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    if let toast = actionExtractToast {
-                        Label(toast, systemImage: "checklist.checked")
-                            .font(.caption)
-                            .foregroundStyle(.green)
-                    }
                     if recording.hasUserMemo, !recording.segments.isEmpty,
                         !(recording.notes ?? []).contains(where: {
                             $0.promptTitle == PromptLibrary.enhanceNotes.title
@@ -408,12 +410,13 @@ struct IntelligencePanel: View {
     /// language. Showing the number is the only way the user finds out before sending it on.
     private func translationRow(_ translation: TranslatedTranscript) -> some View {
         let coverage = translation.coverage(of: recording.segments)
+        let isViewing = activeTranslationID == translation.languageIdentifier
         return HStack(spacing: 6) {
             Image(systemName: "character.bubble")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isViewing ? Color.accentColor : .secondary)
                 .accessibilityHidden(true)
             Text(translation.displayName)
-                .font(.callout)
+                .font(.callout.weight(isViewing ? .semibold : .regular))
             if coverage < 1 {
                 Text("\(Int(coverage * 100))%")
                     .font(.caption)
@@ -421,7 +424,17 @@ struct IntelligencePanel: View {
                     .help(L10n.tr("일부 구간이 번역되지 않아 원문 그대로 남아 있습니다."))
             }
             Spacer(minLength: 0)
+            if let onSelectTranslation {
+                Button(isViewing ? L10n.tr("translation.view.original") : L10n.tr("translation.view.show")) {
+                    onSelectTranslation(isViewing ? nil : translation.languageIdentifier)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
             Button(role: .destructive) {
+                if isViewing {
+                    onSelectTranslation?(nil)
+                }
                 Task {
                     await model.deleteTranslation(
                         for: translation.languageIdentifier, from: recording)
@@ -436,7 +449,11 @@ struct IntelligencePanel: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.25), in: .rect(cornerRadius: 8))
+        .background(
+            isViewing
+                ? AnyShapeStyle(Color.accentColor.opacity(0.12))
+                : AnyShapeStyle(.quaternary.opacity(0.25)),
+            in: .rect(cornerRadius: 8))
     }
 
     private var enhanceMemoBanner: some View {
@@ -686,9 +703,7 @@ struct IntelligencePanel: View {
                     added > 0
                     ? L10n.tr("actions.extractAI.added", added)
                     : L10n.tr("actions.harvest.none")
-                actionExtractToast = msg
-                try? await Task.sleep(for: .seconds(4))
-                if actionExtractToast == msg { actionExtractToast = nil }
+                onToast?(msg)
             }
         }
     }
@@ -697,6 +712,7 @@ struct IntelligencePanel: View {
         Task {
             if let translation = await intelligence.translate(recording, to: language) {
                 await model.addTranslation(translation, to: recording)
+                onSelectTranslation?(translation.languageIdentifier)
             }
         }
     }
@@ -728,12 +744,23 @@ struct MarkdownNoteView: View {
 
     private enum Block: Identifiable {
         case heading(id: Int, level: Int, text: String)
+        case checkbox(id: Int, checked: Bool, text: String)
         case bullet(id: Int, marker: String, text: String)
+        case quote(id: Int, text: String)
+        case codeBlock(id: Int, code: String)
+        case divider(id: Int)
         case paragraph(id: Int, text: String)
 
         var id: Int {
             switch self {
-            case .heading(let id, _, _), .bullet(let id, _, _), .paragraph(let id, _): return id
+            case .heading(let id, _, _),
+                .checkbox(let id, _, _),
+                .bullet(let id, _, _),
+                .quote(let id, _),
+                .codeBlock(let id, _),
+                .divider(let id),
+                .paragraph(let id, _):
+                return id
             }
         }
     }
@@ -747,6 +774,19 @@ struct MarkdownNoteView: View {
                         .font(level <= 2 ? .callout.weight(.semibold) : .callout.weight(.medium))
                         .padding(.top, 4)
                         .fixedSize(horizontal: false, vertical: true)
+                case .checkbox(_, let checked, let content):
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                            .font(.callout)
+                            .foregroundStyle(checked ? Color.green : Color.secondary)
+                            .padding(.top, 1)
+                        inlineText(content)
+                            .font(.callout)
+                            .strikethrough(checked)
+                            .foregroundStyle(checked ? .secondary : .primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.leading, 2)
                 case .bullet(_, let marker, let content):
                     HStack(alignment: .top, spacing: 6) {
                         Text(marker)
@@ -757,6 +797,29 @@ struct MarkdownNoteView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, 4)
+                case .quote(_, let content):
+                    HStack(alignment: .top, spacing: 8) {
+                        Capsule()
+                            .fill(Color.accentColor.opacity(0.5))
+                            .frame(width: 3)
+                        inlineText(content)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
+                case .codeBlock(_, let code):
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        Text(code)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .padding(8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
+                case .divider:
+                    Divider()
+                        .padding(.vertical, 2)
                 case .paragraph(_, let content):
                     inlineText(content)
                         .font(.callout)
@@ -791,17 +854,49 @@ struct MarkdownNoteView: View {
         var blocks: [Block] = []
         let lines = text.components(separatedBy: .newlines)
         var nextID = 0
+        var inCodeFence = false
+        var codeLines: [String] = []
 
         for rawLine in lines {
             let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+
+            if trimmed.hasPrefix("```") {
+                if inCodeFence {
+                    blocks.append(.codeBlock(id: nextID, code: codeLines.joined(separator: "\n")))
+                    nextID += 1
+                    codeLines.removeAll()
+                    inCodeFence = false
+                } else {
+                    inCodeFence = true
+                }
+                continue
+            }
+
+            if inCodeFence {
+                codeLines.append(rawLine)
+                continue
+            }
+
             guard !trimmed.isEmpty else { continue }
 
-            if trimmed.hasPrefix("### ") {
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                blocks.append(.divider(id: nextID))
+            } else if trimmed.hasPrefix("### ") {
                 blocks.append(.heading(id: nextID, level: 3, text: String(trimmed.dropFirst(4))))
             } else if trimmed.hasPrefix("## ") {
                 blocks.append(.heading(id: nextID, level: 2, text: String(trimmed.dropFirst(3))))
             } else if trimmed.hasPrefix("# ") {
                 blocks.append(.heading(id: nextID, level: 1, text: String(trimmed.dropFirst(2))))
+            } else if trimmed.hasPrefix("- [x] ") || trimmed.hasPrefix("- [X] ")
+                || trimmed.hasPrefix("* [x] ") || trimmed.hasPrefix("* [X] ")
+            {
+                blocks.append(
+                    .checkbox(id: nextID, checked: true, text: String(trimmed.dropFirst(6))))
+            } else if trimmed.hasPrefix("- [ ] ") || trimmed.hasPrefix("* [ ] ") {
+                blocks.append(
+                    .checkbox(id: nextID, checked: false, text: String(trimmed.dropFirst(6))))
+            } else if trimmed.hasPrefix("> ") {
+                blocks.append(.quote(id: nextID, text: String(trimmed.dropFirst(2))))
             } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("• ") {
                 blocks.append(.bullet(id: nextID, marker: "•", text: String(trimmed.dropFirst(2))))
             } else if let dotRange = trimmed.range(of: ". "),
@@ -813,6 +908,10 @@ struct MarkdownNoteView: View {
                 blocks.append(.paragraph(id: nextID, text: trimmed))
             }
             nextID += 1
+        }
+
+        if inCodeFence && !codeLines.isEmpty {
+            blocks.append(.codeBlock(id: nextID, code: codeLines.joined(separator: "\n")))
         }
         return blocks
     }
