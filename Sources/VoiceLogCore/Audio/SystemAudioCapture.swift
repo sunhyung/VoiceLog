@@ -67,6 +67,7 @@ public final class SystemAudioCapture: @unchecked Sendable {
     private var rebuildWorkItem: DispatchWorkItem?
 
     private static let rebuildDebounceSeconds: TimeInterval = 0.3
+    private static let maxRebuildRetries = 6
 
     public init(
         writer: TrackWriter,
@@ -302,22 +303,39 @@ public final class SystemAudioCapture: @unchecked Sendable {
         )
     }
 
-    private func scheduleRebuildLocked(reason: String) {
+    private func scheduleRebuildLocked(reason: String, attempt: Int = 0) {
         rebuildWorkItem?.cancel()
+        let delay =
+            attempt == 0
+            ? Self.rebuildDebounceSeconds
+            : min(5.0, Double(attempt))
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isRunning else { return }
-            self.log.info("Rebuilding system audio tap (\(reason, privacy: .public)).")
+            self.log.info(
+                "Rebuilding system audio tap (\(reason, privacy: .public), attempt \(attempt + 1)).")
             self.teardownTapLocked()
             do {
                 try self.buildAndStartTapLocked()
             } catch {
                 self.log.error(
-                    "System audio tap rebuild failed: \(error.localizedDescription, privacy: .public)"
+                    "System audio tap rebuild failed (attempt \(attempt + 1)): \(error.localizedDescription, privacy: .public)"
                 )
+                // Always keep watching for the default output device to come back, and retry
+                // transient CoreAudio/Bluetooth switch failures instead of going permanently silent.
+                self.addListenerLocked(
+                    AudioObjectID(kAudioObjectSystemObject),
+                    kAudioHardwarePropertyDefaultOutputDevice
+                ) { [weak self] in
+                    guard let self, self.isRunning else { return }
+                    self.scheduleRebuildLocked(reason: "default output device changed after failure")
+                }
+                if attempt + 1 < Self.maxRebuildRetries {
+                    self.scheduleRebuildLocked(reason: reason, attempt: attempt + 1)
+                }
             }
         }
         rebuildWorkItem = work
-        controlQueue.asyncAfter(deadline: .now() + Self.rebuildDebounceSeconds, execute: work)
+        controlQueue.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func addListenerLocked(

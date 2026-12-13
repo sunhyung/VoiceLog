@@ -121,6 +121,45 @@ struct AudioPreprocessorTests {
         #expect(buffer.frameLength == AVAudioFrameCount(frames))
     }
 
+    @Test("silence masking keeps short quiet dips inside speech intact")
+    func silenceMaskingKeepsShortDipsInsideSpeech() {
+        let frames = 16_000  // 1 s: 400 ms tone, 100 ms near-silence, 500 ms tone
+        let buffer = makeBuffer(frames: frames)
+        let samples = buffer.floatChannelData![0]
+        for i in 0..<frames {
+            let inDip = (6_400..<8_000).contains(i)
+            let amplitude: Float = inDip ? 0.001 : 0.3
+            samples[i] = amplitude * sin(Float(2.0 * Double.pi * 400.0 * Double(i) / 16_000.0))
+        }
+
+        AudioPreprocessor.processBuffer(buffer, silenceThreshold: 0.005)
+
+        // The 100 ms dip (5 windows) is shorter than the 300 ms minimum run, so it survives.
+        var dipEnergy: Float = 0
+        for i in 6_700..<7_700 { dipEnergy += abs(samples[i]) }
+        #expect(dipEnergy > 0)
+    }
+
+    @Test("default silence masking preserves quiet distant speakers when a loud speaker caps normalization")
+    func defaultSilenceMaskingPreservesQuietDistantSpeakers() {
+        let frames = 16_000 * 2  // 2 s: 1 s loud speaker (0.9 peak), 1 s quiet distant speaker (0.0045 peak ≈ 0.0032 RMS)
+        let buffer = makeBuffer(frames: frames)
+        let samples = buffer.floatChannelData![0]
+        for i in 0..<frames {
+            let amplitude: Float = i < 16_000 ? 0.9 : 0.0045
+            samples[i] = amplitude * sin(Float(2.0 * Double.pi * 400.0 * Double(i) / 16_000.0))
+        }
+
+        AudioPreprocessor.processBuffer(buffer)
+
+        var quietPeak: Float = 0
+        for i in 20_000..<28_000 {
+            quietPeak = max(quietPeak, abs(samples[i]))
+        }
+        // Previously, 0.005 RMS silence masking wiped the entire quiet second to 0.0.
+        #expect(quietPeak >= 0.003)
+    }
+
     @Test("normalization still elevates quiet speech even when a single transient click hits 0.95")
     func normalizesQuietSpeechDespiteSingleTransientSpike() {
         let frames = 16_000 // 1 second (50 windows of 20 ms)

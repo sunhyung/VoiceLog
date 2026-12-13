@@ -37,6 +37,17 @@ public enum AudioPreprocessor {
     /// Crossfade ramp duration at silence mask boundaries (4 ms) to prevent step discontinuities.
     public static let silenceRampSeconds: Double = 0.004
 
+    /// Shortest run of quiet windows that is masked (15 × 20 ms = 300 ms).
+    public static let minSilentRunWindows = 15
+
+    /// RMS silence-masking threshold (~-56.5 dBFS RMS).
+    ///
+    /// Kept well below ``AudioProbe/silenceThreshold`` (`0.005`, which is a *peak* amplitude
+    /// floor): conversational speech has a 12–15 dB crest factor, so a distant speaker in an
+    /// in-person room whose peaks reach 0.015–0.025 sits around 0.002–0.004 RMS and would be
+    /// erased by a 0.005 RMS gate whenever a closer speaker caps normalization gain.
+    public static let defaultSilenceRMSThreshold: Float = 0.0015
+
     public enum PreprocessorError: Error, LocalizedError {
         case bufferAllocationFailed
 
@@ -54,7 +65,7 @@ public enum AudioPreprocessor {
     public static func processFile(
         at inputURL: URL,
         outputURL: URL,
-        silenceThreshold: Float = AudioProbe.silenceThreshold
+        silenceThreshold: Float = defaultSilenceRMSThreshold
     ) throws -> URL {
         let inputFile = try AVAudioFile(forReading: inputURL)
         let format = inputFile.processingFormat
@@ -95,7 +106,7 @@ public enum AudioPreprocessor {
     public static func processBuffer(
         _ buffer: AVAudioPCMBuffer,
         sampleRate: Double = CanonicalAudio.sampleRate,
-        silenceThreshold: Float = AudioProbe.silenceThreshold
+        silenceThreshold: Float = defaultSilenceRMSThreshold
     ) {
         guard let channelData = buffer.floatChannelData else { return }
         let channelCount = Int(buffer.format.channelCount)
@@ -251,6 +262,25 @@ public enum AudioPreprocessor {
             }
             let rms = sqrt(sumSquared / Float(currentWindow))
             isSilent[w] = (rms < threshold)
+        }
+
+        // Only sustained silence is masked. Single quiet 20 ms windows occur *inside* speech —
+        // stop closures, unvoiced consonants, a distant speaker's softer syllables — and zeroing
+        // those chops words into fragments that Whisper then skips or mis-hears. Requiring a run
+        // of `minSilentRunWindows` keeps every syllable intact while still blanking real pauses,
+        // which is what suppresses hallucination.
+        var runStart = 0
+        while runStart < numWindows {
+            guard isSilent[runStart] else {
+                runStart += 1
+                continue
+            }
+            var runEnd = runStart
+            while runEnd < numWindows && isSilent[runEnd] { runEnd += 1 }
+            if runEnd - runStart < minSilentRunWindows {
+                for w in runStart..<runEnd { isSilent[w] = false }
+            }
+            runStart = runEnd
         }
 
         let rampFrames = max(1, min(windowSize / 2, Int(sampleRate * silenceRampSeconds)))

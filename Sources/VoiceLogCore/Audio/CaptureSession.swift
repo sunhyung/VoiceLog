@@ -3,6 +3,7 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 import OSLog
+import os
 
 /// What a finished capture produced.
 public struct CaptureResult: Sendable {
@@ -35,9 +36,12 @@ public actor CaptureSession {
         case alreadyRunning
         case notRunning
         case noTracksEnabled
+        case microphoneUnavailable
 
         public var errorDescription: String? {
             switch self {
+            case .microphoneUnavailable:
+                return "The microphone reported no usable input format."
             case .microphonePermissionDenied:
                 return """
                     Microphone access was denied. Grant it in \
@@ -286,13 +290,37 @@ public struct CapturedAudio: @unchecked Sendable {
 }
 
 /// Taps the selected (or default) input device and appends it to a track file.
+///
+/// `AVAudioEngine` stops itself — silently, with no error — whenever the audio hardware
+/// configuration changes: AirPods connecting or switching to HFP, a call app reformatting the
+/// input, the default input device changing, or the Mac waking from sleep. Without recovery the
+/// rest of the meeting is simply never written, and the transcript ends wherever the engine died.
+/// Two independent guards restart it on the same track file (``TrackWriter`` pads the gap with
+/// silence so *file time == session time* holds):
+/// 1. `AVAudioEngineConfigurationChange` notifications.
+/// 2. A watchdog that restarts the engine if no buffer has arrived for ``stallTimeout`` seconds,
+///    covering stops that never post a notification.
 final class MicrophoneCapture: @unchecked Sendable {
 
-    private let engine = AVAudioEngine()
+    /// No buffer for this long means the engine is no longer delivering audio.
+    static let stallTimeout: TimeInterval = 4
+    private static let watchdogInterval: TimeInterval = 2
+    private static let restartDebounce: TimeInterval = 0.3
+
+    private var engine = AVAudioEngine()
     private let writer: TrackWriter
     private let deviceUID: String?
     private let log = Logger(subsystem: "app.voicelog", category: "MicrophoneCapture")
+    /// Serializes start, stop, and restarts. Everything below is touched only on this queue.
+    private let controlQueue = DispatchQueue(label: "app.voicelog.mic.control", qos: .userInitiated)
     private var isTapped = false
+    private var isRunning = false
+    private var sessionStartHostSeconds: TimeInterval = 0
+    private var configObserver: NSObjectProtocol?
+    private var watchdog: DispatchSourceTimer?
+    private var pendingRestart: DispatchWorkItem?
+    /// Host time (seconds) of the last buffer delivered by the tap. Written on the audio thread.
+    private let lastBufferHostSeconds = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
 
     /// Sees each buffer after it has been written, for live captions.
     private let observer: (@Sendable (CapturedAudio) -> Void)?
@@ -311,7 +339,30 @@ final class MicrophoneCapture: @unchecked Sendable {
     }
 
     func start(sessionStartHostSeconds: TimeInterval) throws {
+        try controlQueue.sync {
+            self.sessionStartHostSeconds = sessionStartHostSeconds
+            try startEngineLocked()
+            isRunning = true
+            startWatchdogLocked()
+        }
+    }
+
+    func stop() {
+        controlQueue.sync {
+            isRunning = false
+            pendingRestart?.cancel()
+            pendingRestart = nil
+            watchdog?.cancel()
+            watchdog = nil
+            stopEngineLocked()
+        }
+    }
+
+    // MARK: - Engine lifecycle (`controlQueue` only)
+
+    private func startEngineLocked() throws {
         let input = engine.inputNode
+        let sessionStartHostSeconds = self.sessionStartHostSeconds
 
         // Bind a specific microphone if requested and currently connected; fall back silently
         // to the system default if the chosen device was unplugged.
@@ -336,16 +387,22 @@ final class MicrophoneCapture: @unchecked Sendable {
 
         // The tap format must match the hardware; resampling to 16 kHz happens in TrackWriter.
         let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw CaptureSession.SessionError.microphoneUnavailable
+        }
 
+        let lastBuffer = self.lastBufferHostSeconds
         input.installTap(onBus: 0, bufferSize: 4096, format: format) {
             [writer, observer, onLevel] buffer, time in
+            let hostSeconds =
+                time.isHostTimeValid
+                ? AVAudioTime.seconds(forHostTime: time.hostTime)
+                : AVAudioTime.seconds(forHostTime: mach_absolute_time())
+            lastBuffer.withLock { $0 = hostSeconds }
             if let onLevel {
                 onLevel(AudioLevels.normalizedLevel(from: buffer))
             }
-            let sessionTime =
-                time.isHostTimeValid
-                ? AVAudioTime.seconds(forHostTime: time.hostTime) - sessionStartHostSeconds
-                : 0
+            let sessionTime = hostSeconds - sessionStartHostSeconds
             // Writing the file comes first. The observer drives live captions, which are a
             // convenience — the recording is the part that cannot be recreated, so nothing the
             // observer does may come before persisting the audio.
@@ -354,16 +411,75 @@ final class MicrophoneCapture: @unchecked Sendable {
         }
         isTapped = true
 
+        // Counted from now, so the watchdog gives a freshly (re)started engine a full timeout.
+        let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        lastBuffer.withLock { $0 = now }
+
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in
+            self?.scheduleRestart(reason: "audio engine configuration changed")
+        }
+
         engine.prepare()
         try engine.start()
         log.info("Microphone capture started at \(format.sampleRate) Hz.")
     }
 
-    func stop() {
+    private func stopEngineLocked() {
+        if let configObserver {
+            NotificationCenter.default.removeObserver(configObserver)
+            self.configObserver = nil
+        }
         if isTapped {
             engine.inputNode.removeTap(onBus: 0)
             isTapped = false
         }
         if engine.isRunning { engine.stop() }
+    }
+
+    private func scheduleRestart(reason: String) {
+        controlQueue.async { [weak self] in
+            guard let self, self.isRunning else { return }
+            self.pendingRestart?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.restartLocked(reason: reason) }
+            self.pendingRestart = work
+            self.controlQueue.asyncAfter(deadline: .now() + Self.restartDebounce, execute: work)
+        }
+    }
+
+    private func restartLocked(reason: String) {
+        guard isRunning else { return }
+        pendingRestart = nil
+        log.notice("Restarting microphone capture (\(reason, privacy: .public)).")
+        stopEngineLocked()
+        // A fresh engine picks up the new hardware format and default device cleanly; reusing
+        // one whose configuration changed underneath it can start yet deliver nothing.
+        engine = AVAudioEngine()
+        do {
+            try startEngineLocked()
+        } catch {
+            // The device may still be settling (Bluetooth renegotiating). The watchdog retries.
+            log.error(
+                "Microphone restart failed: \(error.localizedDescription, privacy: .public)")
+            stopEngineLocked()
+        }
+    }
+
+    private func startWatchdogLocked() {
+        let timer = DispatchSource.makeTimerSource(queue: controlQueue)
+        timer.schedule(
+            deadline: .now() + Self.watchdogInterval, repeating: Self.watchdogInterval)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.isRunning, self.pendingRestart == nil else { return }
+            let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+            let last = self.lastBufferHostSeconds.withLock { $0 }
+            if !self.engine.isRunning || now - last > Self.stallTimeout {
+                self.restartLocked(
+                    reason: String(format: "no audio buffers for %.1fs", now - last))
+            }
+        }
+        timer.resume()
+        watchdog = timer
     }
 }

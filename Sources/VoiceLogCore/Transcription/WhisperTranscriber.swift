@@ -127,20 +127,34 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
                 // speaker change.
                 wordTimestamps: true,
                 promptTokens: tokens,
+                // Disable WhisperKit's `firstTokenLogProbThreshold` (default -1.5). In WhisperKit's
+                // TextDecoder, `isFirstToken` fires at `tokenIndex == 0` — which is STILL inside
+                // the prefill sequence (`<|startofprev|>` when `promptTokens` is non-empty). The
+                // predicted log-prob right after `<|startofprev|>` is routinely below -1.5, which
+                // aborts the entire 30 s window with zero words and silently drops most of a long
+                // meeting when a custom vocabulary is configured.
+                firstTokenLogProbThreshold: nil,
                 chunkingStrategy: chunkingStrategy)
         }
 
+        var promptedWords: [TimedWord] = []
         if let promptTokens {
             let optionsWithPrompt = makeOptions(withPromptTokens: promptTokens)
             do {
                 let results = try await pipeline.transcribe(
                     audioPath: fileURL.path, decodeOptions: optionsWithPrompt)
-                let words = Self.timedWords(in: results)
-                if !words.isEmpty {
-                    log.info("Transcribed with prompt \(fileURL.lastPathComponent): \(words.count) timed word(s).")
-                    return words
+                promptedWords = Self.timedWords(in: results)
+                let coverage = Self.windowCoverage(
+                    of: promptedWords, duration: AudioProbe.duration(of: fileURL))
+                if !promptedWords.isEmpty, coverage >= Self.minPromptedCoverage {
+                    log.info("Transcribed with prompt \(fileURL.lastPathComponent): \(promptedWords.count) timed word(s).")
+                    return promptedWords
                 }
-                log.notice("Prompt decode produced 0 timed words; retrying with unprompted fallback.")
+                // A vocabulary prompt can make Whisper emit end-of-text on most 30 s windows of a
+                // long recording. That is not zero words — a handful of paragraphs survive — so an
+                // all-or-nothing check let a 90-minute meeting through as nine paragraphs.
+                log.notice(
+                    "Prompt decode covered \(Int(coverage * 100))% of windows (\(promptedWords.count) words); retrying unprompted.")
             } catch {
                 log.warning("Prompt decode failed (\(error.localizedDescription)); falling back to unprompted decode.")
             }
@@ -151,7 +165,25 @@ public final class WhisperTranscriber: Transcribing, @unchecked Sendable {
             audioPath: fileURL.path, decodeOptions: defaultOptions)
         let words = Self.timedWords(in: results)
         log.info("Transcribed \(fileURL.lastPathComponent): \(words.count) timed word(s).")
-        return words
+        // Keep whichever run recovered more speech; the prompted one still wins on genuinely
+        // sparse audio where both are short.
+        return promptedWords.count > words.count ? promptedWords : words
+    }
+
+    /// Below this share of 30 s windows containing words, a prompted decode is retried unprompted.
+    static let minPromptedCoverage: Double = 0.5
+
+    /// Share of Whisper's 30 s windows that contain at least one word start, 0…1.
+    ///
+    /// Returns 1 for recordings of two minutes or less (or unknown length): there are too few
+    /// windows for the ratio to mean anything, and a short clip with pauses is normal.
+    static func windowCoverage(of words: [TimedWord], duration: TimeInterval?) -> Double {
+        guard let duration, duration > 120 else { return 1 }
+        let windowLength: TimeInterval = 30
+        let total = Int((duration / windowLength).rounded(.up))
+        guard total > 0 else { return 1 }
+        let covered = Set(words.map { Int($0.range.start / windowLength) }).count
+        return min(1, Double(covered) / Double(total))
     }
 
     // MARK: - Helpers
