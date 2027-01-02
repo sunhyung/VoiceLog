@@ -18,5 +18,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Ensure Rust toolchain (TinyASR helper)
+        run: |
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          cargo --version
+
+      - name: Build TinyASR helper
+        run: Scripts/build-tinyasr-helper.sh
+
       - name: Run Swift tests
         run: swift test

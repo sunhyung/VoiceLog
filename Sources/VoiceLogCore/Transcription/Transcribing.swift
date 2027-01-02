@@ -36,6 +36,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
     case whisperLargeV3
     /// NVIDIA Parakeet TDT v3 on the Neural Engine, via FluidAudio.
     case parakeetV3
+    /// TinyASR: small INT4 models (~30–37 MiB per language pack) through a helper process.
+    case tinyasr
 
     public var id: String { rawValue }
 
@@ -44,6 +46,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return L10n.tr("Apple 음성 인식")
         case .whisperLargeV3: return "Whisper large-v3"
         case .parakeetV3: return L10n.tr("Parakeet v3 (빠름)")
+        case .tinyasr: return L10n.tr("engine.tinyasr.displayName")
         }
     }
 
@@ -55,6 +58,8 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
             return L10n.tr("engine.whisper.summary")
         case .parakeetV3:
             return L10n.tr("engine.parakeet.summary")
+        case .tinyasr:
+            return L10n.tr("engine.tinyasr.summary")
         }
     }
 
@@ -67,6 +72,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return AppleTranscriber()
         case .whisperLargeV3: return WhisperTranscriber()
         case .parakeetV3: return ParakeetTranscriber()
+        case .tinyasr: return TinyASRTranscriber()
         }
     }
 
@@ -76,6 +82,7 @@ public enum TranscriptionEngine: String, Codable, Sendable, CaseIterable, Identi
         case .apple: return await AppleTranscriber.supportedLocales()
         case .whisperLargeV3: return WhisperTranscriber.supportedLocales
         case .parakeetV3: return ParakeetTranscriber.supportedLocales
+        case .tinyasr: return TinyASRTranscriber.supportedLocales
         }
     }
 }

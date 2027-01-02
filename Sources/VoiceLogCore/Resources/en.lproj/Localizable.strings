@@ -37,6 +37,12 @@
 "engine.apple.summary" = "Fast and lightweight. Built into macOS with minimal extra downloads.";
 "engine.whisper.summary" = "Stronger accuracy and code-switching. Downloads ~630 MB on first run and takes longer to process.";
 "engine.parakeet.summary" = "Runs very fast on the Neural Engine. Great for long meetings in European languages (does not support Korean, Japanese, or Chinese).";
+"engine.tinyasr.displayName" = "TinyASR (Lightweight)";
+"engine.tinyasr.summary" = "Small ~36 MB on-device model. Fast, with good Korean/English term recognition and 75 languages (one model download per language). The engine and models are GPL-3.0 licensed.";
+"tinyasr.error.languageNotSupported" = "TinyASR does not support %@.";
+"tinyasr.error.helperMissing" = "The TinyASR engine binary (voicelog-tinyasr) is missing. Rebuild or reinstall the app.";
+"tinyasr.error.downloadFailed" = "Could not download the TinyASR model: %@";
+"tinyasr.error.transcriptionFailed" = "TinyASR transcription failed: %@";
 "llm.provider.cli.summary" = "Transcripts are sent to Anthropic through the claude CLI using your existing claude login.";
 "meetingMode.remote.summary" = "Zoom, Teams, Meet, etc. Records your mic and system audio on separate tracks for accurate speaker attribution.";
 "meetingMode.inPerson.summary" = "Records a room with one microphone and separates speakers. Rename whoever is \"Me\" after transcription.";
@@ -927,7 +933,7 @@
 "dictation.engine.followApp" = "Same as Meeting Engine";
 "dictation.engine.cohere2Nano" = "Cohere Transcribe 2 Nano (Ultra-Fast)";
 "dictation.engine.cohere2" = "Cohere Transcribe 2 (2B · Highest Accuracy)";
-"dictation.engine.followApp.summary" = "Uses the app's active meeting transcription engine (Whisper, Apple, or Parakeet).";
+"dictation.engine.followApp.summary" = "Uses the app's active meeting transcription engine (Whisper, Apple, Parakeet, or TinyASR).";
 "dictation.engine.cohere2Nano.summary" = "450M Core ML (~505 MB). Runs ultra-fast on the Neural Engine with built-in filler removal.";
 "dictation.engine.cohere2.summary" = "2B FP16 Core ML (~4 GB). Highest multilingual and code-switching accuracy.";
 

@@ -37,6 +37,12 @@
 "engine.apple.summary" = "빠르고 가볍습니다. 모델이 시스템에 포함되어 있어 추가 다운로드가 적습니다.";
 "engine.whisper.summary" = "한국어·영어 혼용에 더 강합니다. 첫 실행 시 약 630MB를 내려받고, 처리 시간도 더 깁니다.";
 "engine.parakeet.summary" = "Neural Engine에서 훨씬 빠르게 처리합니다. 긴 회의에 유리하지만 유럽 언어 전용이라 한국어·일본어·중국어는 지원하지 않습니다.";
+"engine.tinyasr.displayName" = "TinyASR (경량)";
+"engine.tinyasr.summary" = "약 36MB 초경량 온디바이스 모델. 빠르고 한국어·영어 용어 인식이 좋으며 75개 언어를 지원합니다(언어별 모델 다운로드). 모델과 엔진은 GPL-3.0 라이선스입니다.";
+"tinyasr.error.languageNotSupported" = "TinyASR는 %@ 언어를 지원하지 않습니다.";
+"tinyasr.error.helperMissing" = "TinyASR 엔진 파일(voicelog-tinyasr)을 찾을 수 없습니다. 앱을 다시 빌드하거나 설치하세요.";
+"tinyasr.error.downloadFailed" = "TinyASR 모델을 내려받지 못했습니다: %@";
+"tinyasr.error.transcriptionFailed" = "TinyASR 전사에 실패했습니다: %@";
 "llm.provider.cli.summary" = "전사 내용이 claude CLI를 통해 Anthropic으로 전송됩니다. (인증은 claude 로그인 그대로)";
 "meetingMode.remote.summary" = "Zoom·Teams 등. 내 마이크와 상대 음성을 각각 녹음해 화자를 정확히 나눕니다.";
 "meetingMode.inPerson.summary" = "한 공간에서 마이크 하나로 녹음하고 화자를 나눕니다. 누가 '나'인지는 전사 후 직접 지정하세요.";
@@ -927,7 +933,7 @@
 "dictation.engine.followApp" = "회의 전사 엔진과 동일";
 "dictation.engine.cohere2Nano" = "Cohere Transcribe 2 Nano (초고속)";
 "dictation.engine.cohere2" = "Cohere Transcribe 2 (2B · 최고 정확도)";
-"dictation.engine.followApp.summary" = "기본 회의 전사 엔진(Whisper · Apple · Parakeet)을 그대로 사용합니다.";
+"dictation.engine.followApp.summary" = "기본 회의 전사 엔진(Whisper · Apple · Parakeet · TinyASR)을 그대로 사용합니다.";
 "dictation.engine.cohere2Nano.summary" = "450M Core ML(약 505 MB). Neural Engine에서 초고속으로 동작하며 군더더기 제거 모드를 지원합니다.";
 "dictation.engine.cohere2.summary" = "2B FP16 Core ML(약 4 GB). 한국어 및 한영 혼용 정확도가 가장 높습니다.";
 

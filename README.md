@@ -9,7 +9,7 @@ A native macOS meeting recorder, transcriber, and speaker diarization app. Every
 | | |
 |---|---|
 | **Recording** | Dual-track microphone + system audio (or per-app audio) capture, **dual-track live captions (`[Me]` + `[Remote]`)**, **live muted-mic & silence warnings**, **opt-in prolonged-silence auto-stop & Calendar meeting-end reminder**, **crash recovery** for interrupted recordings, **recurring meeting context carryover** (auto-surfaces open tasks from the previous session), live meeting scratchpad, **Live Mid-Meeting AI Copilot** ("What did I just miss?" / "Summarize so far" / custom Q&A), live timestamp bookmarks (`⌘M`), **opt-in global recording hotkeys** (`⌃⌥R` / `⌃⌥P` / `⌃⌥M`, zero permissions) & **floating mini HUD**, upcoming Calendar event 1-click record card, opt-in video-call start detection & notifications, menu bar quick controls, pause/resume, microphone picker, live 2-channel level meters |
-| **Transcription** | 3 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
+| **Transcription** | 4 selectable on-device engines, 2-stage custom vocabulary (exact replacements + fuzzy matching), non-destructive audio preprocessing, speakerphone echo suppression |
 | **Speakers** | Automatic diarization + **local voiceprint library** (enroll speakers once, auto-match across future meetings), **speaker talk-ratio chart & speech coaching insights** (share %, duration, turns, WPM pace, filler words, overlaps, speech density), speaker merging, per-segment reassignment, opt-in macOS Calendar title & 1-click attendee rename suggestions, mid-sentence split detector (see real-world limits below) |
 | **Import** | **Apple Voice Memos (`⇧⌘I`, incl. iCloud-synced iPhone memos)** with inline preview, audio/video files, video URLs via `yt-dlp`, automatic watch-folder ingestion |
 | **Review & Edit** | **Synchronized dual-track mix mini player** (`Both` / `My Mic` / `Remote` toggle, combined waveform seek bar, **A-B loop playback**, bookmark pins, **Skip Silence**, 1x–2x speed, `←/→` 5s jump), **Focus Reading Mode (`⌃⌘D`)**, **in-transcript Find (`⌘F`, `⌘G`/`⇧⌘G`) & per-speaker filter**, **transcript Undo/Redo (`⌥⌘Z` / `⌥⇧⌘Z`)**, **per-segment audio clip export (`.m4a`) & audio start/end trim** (with timestamp shifting), **color segment highlights** (Key/Decision/Question/Quote) with filter & copy-highlights, clickable AI chapter TOC, **Unified Action Items Dashboard (`⇧⌘T`)** with 1-click **Apple Reminders** export, **Weekly Meeting Analytics & AI Weekly Report (`⇧⌘W`)**, personal meeting memo scratchpad, tags & pinning with sidebar filters, **local Auto-Classification Rules** (keyword → auto-tag / auto-pin / AI prompt), multi-select batch actions (tag, export, `.m4a` compress, delete), inline text editing, segment split/merge, find & replace |
@@ -51,26 +51,28 @@ Instead of three independent checkboxes (microphone / system audio / room diariz
 
 | Area | Choice | Why |
 |---|---|---|
-| Transcription | Whisper large-v3 · Apple `SpeechAnalyzer` · Parakeet v3 (selectable) | See comparison below |
+| Transcription | Whisper large-v3 · Apple `SpeechAnalyzer` · Parakeet v3 · TinyASR (selectable) | See comparison below |
 | Diarization | [FluidAudio](https://github.com/FluidInference/FluidAudio) offline pipeline | pyannote segmentation + WeSpeaker embeddings + VBx clustering on the Neural Engine |
 | System Audio | CoreAudio Process Tap (`AudioHardwareCreateProcessTap`) | Captures system audio excluding VoiceLog itself with System Audio Recording permission only (no Screen Recording permission), resilient to Bluetooth HFP sample-rate switches |
 | Microphone | `AVAudioEngine` | Input device selection and dedicated local track |
 
 Transcription and diarization run **offline on the complete recording after you stop**, which produces substantially cleaner speaker separation than real-time sliding windows.
 
-### Three Transcription Engines
+### Four Transcription Engines
 
 Each engine has real tradeoffs, so you can choose per workflow in Settings or the sidebar. Every recording stores which engine produced its transcript in `meta.json`.
 
-| | Whisper large-v3 (Default) | Apple `SpeechAnalyzer` | Parakeet v3 |
-|---|---|---|---|
-| Implementation | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) Core ML | Built into macOS 26 | [FluidAudio](https://github.com/FluidInference/FluidAudio) Core ML |
-| Speed | ~9x real time | ~143x real time | Very fast |
-| Extra Download | ~630 MB | Minimal | Moderate |
-| Strengths | **Accuracy & code-switching** | Instant start, lightweight | Long European-language meetings |
-| Korean / CJK | ✅ | ✅ | ❌ **Not supported** |
+| | Whisper large-v3 (Default) | Apple `SpeechAnalyzer` | Parakeet v3 | TinyASR |
+|---|---|---|---|---|
+| Implementation | [WhisperKit](https://github.com/argmaxinc/argmax-oss-swift) Core ML | Built into macOS 26 | [FluidAudio](https://github.com/FluidInference/FluidAudio) Core ML | [TinyASR](https://github.com/dkaraush/tinyasr) Rust helper (GPL-3.0) |
+| Speed | ~9x real time | ~143x real time | Very fast | ~75–80x real time (4 threads) |
+| Extra Download | ~630 MB | Minimal | Moderate | ~30–37 MiB per language pack |
+| Strengths | **Accuracy & code-switching** | Instant start, lightweight | Long European-language meetings | Small & fast, good term recognition, 75 languages |
+| Korean / CJK | ✅ | ✅ | ❌ **Not supported** | ✅ |
 
-Parakeet v3 targets European languages only — it has no CJK tokens and transliterates Korean phonetically (`안녕하세요 반갑습니다` → `AnjongaSayoPangapsNida`). For Korean/CJK meetings, Whisper large-v3 and Apple `SpeechAnalyzer` are the practical options.
+Parakeet v3 targets European languages only — it has no CJK tokens and transliterates Korean phonetically (`안녕하세요 반갑습니다` → `AnjongaSayoPangapsNida`). For Korean/CJK meetings, Whisper large-v3, Apple `SpeechAnalyzer`, and TinyASR are the practical options.
+
+TinyASR is an optional lightweight engine. On the FLEURS Korean test set its CER was 5.27% (382 clips), and on real meeting excerpts it kept terms such as `GitHub`, `CLI`, and `PR` better than Apple. The TinyASR library and its model files are **GPL-3.0-or-later**, so build and distribution must follow that license; the helper binary is built from `Tools/TinyASRRunner` with `Scripts/build-tinyasr-helper.sh` (requires Rust).
 
 Whisper is the default based on real measurements. On **five 60-second excerpts from a real 63.7-minute 7-speaker Korean sprint meeting**, scored across 29 unambiguous domain terms:
 
@@ -83,7 +85,7 @@ Whisper shines especially on **Korean/English code-switching**: where speakers s
 
 > **Whisper is not strictly deterministic on every clip.** Repeated filler words can trigger Whisper's repetition-compression fallback, raising temperature and making sampling stochastic. Running the same 60-second clip three times produced slight phrasing variations — so reprocessing can yield minor differences.
 
-Whisper runs the same model family as Python `mlx-whisper` setups, and diarization runs Core ML–converted pyannote, all natively inside a signed `.app` bundle with no Python runtime, `ffmpeg`, or Hugging Face token required. All three engines emit **word-level timestamps** so speaker transitions mid-sentence align accurately with diarization spans.
+Whisper runs the same model family as Python `mlx-whisper` setups, and diarization runs Core ML–converted pyannote, all natively inside a signed `.app` bundle with no Python runtime, `ffmpeg`, or Hugging Face token required. All four engines emit **word-level timestamps** so speaker transitions mid-sentence align accurately with diarization spans.
 
 ### Real-World Diarization Limits
 
@@ -134,7 +136,7 @@ open .build/out/Products/Release/VoiceLog.app
 open /Applications/VoiceLog.app
 ```
 
-The build script compiles both `VoiceLog` and the local MCP helper (`voicelog-mcp`), bundles localizations and SwiftPM resource bundles into `VoiceLog.app`, and signs the app.
+The build script compiles both `VoiceLog` and the local MCP helper (`voicelog-mcp`), builds the TinyASR helper when Rust (`cargo`) is available, bundles localizations and SwiftPM resource bundles into `VoiceLog.app`, and signs the app.
 
 Wrapping the executable in a signed `.app` bundle is required because macOS binds Microphone and System Audio Recording permissions to a signed bundle identity and reads TCC usage descriptions from `Info.plist`.
 
@@ -265,7 +267,7 @@ Canonical WAV tracks are **16 kHz · mono · 16-bit PCM** (~230 MB/hour for two 
 ```
 Sources/VoiceLogCore/
 ├── Audio/          Capture (Process Tap / AVAudioEngine), echo detection & masking, preprocessing, AAC compression
-├── Transcription/  3 transcription engines → word timestamps, 2-stage vocabulary correction
+├── Transcription/  4 transcription engines → word timestamps, 2-stage vocabulary correction
 ├── Diarization/    FluidAudio speaker spans + word-to-speaker alignment
 ├── Pipeline/       Orchestration, echo filtering, chronological assembly, diagnosis & attribution audit
 ├── Import/         File & URL (yt-dlp) import, watch folder scanner

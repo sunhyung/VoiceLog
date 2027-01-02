@@ -1,5 +1,6 @@
 # SwiftPM build products and the assembled VoiceLog.app
 .build/
+Tools/TinyASRRunner/target/
 .swiftpm/
 dist/
 

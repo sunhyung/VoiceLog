@@ -113,6 +113,8 @@ extension TranscriptionEngine {
         // Not measured but declared: this one is the library's own stated floor, so it is read
         // from there rather than copied, and cannot drift away from the check that enforces it.
         case .parakeetV3: return ParakeetTranscriber.minimumAudioDuration
+        // Not measured; TinyASR uses VAD internally, so very short clips may produce nothing.
+        case .tinyasr: return 0.30
         }
     }
 }

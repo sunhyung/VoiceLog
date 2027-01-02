@@ -14,7 +14,7 @@ func usage() -> Never {
     print(
         """
         usage: voicelog-eval <audio.wav> [locale] [--no-diarization] [--in-person]
-                             [--engine apple|whisperLargeV3|parakeetV3|cohere2Nano|cohere2|cohere]
+                             [--engine apple|whisperLargeV3|parakeetV3|tinyasr|cohere2Nano|cohere2|cohere]
                              [--cohere-mode clean|verbatim] [--cohere-auto-lang]
                voicelog-eval --url <링크> [locale] [나머지 플래그 동일]
 
@@ -29,7 +29,7 @@ func usage() -> Never {
                         microphone track, exactly as the app does for a
                         face-to-face meeting
           --engine      use only this engine. Supports `apple`, `whisperLargeV3`,
-                        `parakeetV3`, `cohere2Nano` (~505 MB), `cohere2` (~4 GB FP16),
+                        `parakeetV3`, `tinyasr`, `cohere2Nano` (~505 MB), `cohere2` (~4 GB FP16),
                         or `cohere` (both Cohere 2 variants).
           --cohere-mode Cohere Transcribe 2 출력 스타일 (`verbatim` 기본값, 또는 `clean`).
           --cohere-auto-lang

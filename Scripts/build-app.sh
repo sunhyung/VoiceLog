@@ -75,6 +75,16 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$BIN_PATH/VoiceLog" "$APP/Contents/MacOS/VoiceLog"
 cp "$BIN_PATH/voicelog-mcp" "$APP/Contents/Helpers/voicelog-mcp"
 chmod +x "$APP/Contents/Helpers/voicelog-mcp"
+
+# TinyASR helper (Rust). Optional: without cargo the app still builds, but the TinyASR engine
+# reports that its helper is missing.
+if command -v cargo >/dev/null 2>&1 || [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    "$ROOT/Scripts/build-tinyasr-helper.sh"
+    cp "$ROOT/Tools/TinyASRRunner/target/release/voicelog-tinyasr" "$APP/Contents/Helpers/voicelog-tinyasr"
+    chmod +x "$APP/Contents/Helpers/voicelog-tinyasr"
+else
+    echo "    warning: cargo not found; bundling without the TinyASR helper" >&2
+fi
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
@@ -151,6 +161,9 @@ sign_target() {
 }
 
 sign_target "$APP/Contents/Helpers/voicelog-mcp"
+if [[ -f "$APP/Contents/Helpers/voicelog-tinyasr" ]]; then
+    sign_target "$APP/Contents/Helpers/voicelog-tinyasr"
+fi
 sign_target "$APP"
 
 FINAL_APP="$APP"

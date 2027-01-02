@@ -9,7 +9,7 @@ struct TranscriptionEngineTests {
 
     @Test("every engine is selectable and describes itself")
     func enginesAreDescribed() {
-        #expect(TranscriptionEngine.allCases.count == 3)
+        #expect(TranscriptionEngine.allCases.count == 4)
         for engine in TranscriptionEngine.allCases {
             #expect(!engine.displayName.isEmpty)
             #expect(!engine.summary.isEmpty)
@@ -21,7 +21,9 @@ struct TranscriptionEngineTests {
         #expect(TranscriptionEngine.apple.rawValue == "apple")
         #expect(TranscriptionEngine.whisperLargeV3.rawValue == "whisperLargeV3")
         #expect(TranscriptionEngine.parakeetV3.rawValue == "parakeetV3")
+        #expect(TranscriptionEngine.tinyasr.rawValue == "tinyasr")
         #expect(TranscriptionEngine(rawValue: "apple") == .apple)
+        #expect(TranscriptionEngine(rawValue: "tinyasr") == .tinyasr)
         #expect(TranscriptionEngine(rawValue: "nonsense") == nil)
     }
 
@@ -225,6 +227,51 @@ struct WhisperLanguageTests {
         }
         #expect(codes.contains("ko"))
         #expect(codes.contains("en"))
+    }
+}
+
+@Suite("TinyASRTranscriber")
+struct TinyASRTranscriberTests {
+
+    @Test("Korean and English are supported with the expected model packs")
+    func koreanAndEnglishPacks() {
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "ko-KR")) == "ko")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "en-US")) == "en")
+        #expect(TinyASRTranscriber.modelPack(for: "ko") == "ko.tzf")
+        #expect(TinyASRTranscriber.modelPack(for: "en") == "en-ru-uk.tzf")
+    }
+
+    @Test("script and variant locales map to the codes TinyASR accepts")
+    func variantLanguageCodes() {
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "zh-Hans")) == "zh-Hans")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "zh-Hant-TW")) == "zh-Hant")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "sr-Latn")) == "sr_latn")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "uz-Cyrl")) == "uz-Cyrl")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "nb")) == "no-Bokmål")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "nn")) == "no-Nynorsk")
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "ckb")) == "ku-Sorani")
+    }
+
+    @Test("an unsupported language is rejected instead of silently guessed")
+    func unsupportedLanguageRejected() {
+        #expect(TinyASRTranscriber.languageCode(for: Locale(identifier: "tlh")) == nil)
+        #expect(!TinyASRTranscriber.supportedLocales.isEmpty)
+        #expect(
+            TinyASRTranscriber.supportedLocales.contains { $0.identifier(.bcp47) == "ko" })
+    }
+
+    @Test("helper words keep the join flag's spacing")
+    func helperWordSpacing() {
+        let words = TinyASRTranscriber.timedWords(from: [
+            .init(text: "사람", start: 0.0, end: 0.2, join: false),
+            .init(text: "이", start: 0.2, end: 0.3, join: true),
+            .init(text: "다", start: 0.4, end: 0.5, join: false),
+            .init(text: "Hello", start: 1.0, end: 1.2, join: false),
+        ])
+
+        #expect(words.map(\.text).joined() == "사람이 다 Hello")
+        #expect(words[0].range.start == 0.0)
+        #expect(words[3].range.end == 1.2)
     }
 }
 
